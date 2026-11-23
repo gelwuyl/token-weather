@@ -2,6 +2,7 @@
 # it. They are this build's, not this plugin's, and must never be committed.
 **/.claude-plugin/types/
 node_modules/
+.claude/
 
 # `plugin test` compiles each .ts beside it. Those siblings are build output,
 # rewritten on every run, and never the source of truth.

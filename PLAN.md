@@ -1,73 +1,146 @@
-# Band and status-line split — Approved Blueprint
+# Stacked environment band — Approved 0.5.0 Blueprint
 
 ## Problem / Objective
 
-The combined band repeats information that can be carried more clearly beside the
-model picker. Split context and cache-volume measurements from warming state and
-the price comparison. Make the README an exact command and display-grammar
-reference rather than a session log.
+Restore immediate awareness of the session's folder and Git branch above the
+context-weather row, without reducing the weather row's available width or
+repeating the host's permission mode or surface indicators.
 
-Approval: on 2026-10-11, the user selected **Your split**, **cache / usage**,
-**tokens of window (pct%)**, and **Keep the hints**. These supersede the previous
-combined-band presentation without changing pricing, cache accounting, or paid
-warming behaviour.
+Approved on 2026-11-23, with the clarification that the user uses Claude Desktop,
+not the CLI interface. The pre-deployment deliverable is an interactive,
+Desktop-focused Browser mockup and engine verification of the Desktop render
+contract. It is not a native Desktop runtime demonstration. No development mod
+is enabled, and the installed Windows plugin remains at 0.4.27 until separately
+approved. The prior band/status split remains a constraint; this blueprint
+supersedes the earlier execution plan, not its established telemetry semantics.
 
 ## Approach & Implementation Decisions
 
-The existing render and status interfaces remain the only UI seams. No new
-surface, provider probe, settings interface, or gateway change is introduced.
+### Band composition and display contract
 
-- **Band:** forecast, context tokens of window tokens with percentage in
-  parentheses, optional sparkline, optional trend, cache-served tokens this turn,
-  and cache-served tokens this session.
-- **State line:** warming on/off/stopped, remaining warming-window duration as a
-  separate slot, next-ping timing, the signed context price comparison, and hints.
-  The arm hint appears only while unarmed; the full-card hint remains present.
-- **Fallback:** the existing compact status readout remains when no connected
-  surface supports the band. Its turn-total label becomes `cache`.
-- **Notices:** retain precedence and existing turn-bound lifetimes on every
-  surface. A notice replaces the normal status form, not the band.
-- **Card:** use `cache` for the last turn's cache-served total and `usage` for the
-  cache-served session total. Preserve the explanation of repeated model calls.
+The existing AbovePrompt render interface remains the only band seam. A column
+with one shared horizontal inset contains an environment row above the existing
+weather row. The environment row is horizontal and non-wrapping; its absence
+leaves the weather row with its original inset. The weather grammar, forecast,
+colours, thresholds, notices, and status-line fallback remain unchanged.
 
-`usage` is not all input/output tokens or total spend. It accumulates cache-read
-counters across turns, resets on `/clear`, and survives compaction. `effect` is a
-hypothetical cache-read versus uncached-input comparison for one current context,
-not the turn's bill, accumulated savings, warming break-even, or proof of warmth.
-The status interface accepts plain text, so moving effect there gives up its
-colour while preserving the sign.
+The environment row contains dim, plain buttons labelled `📁  <folder>` and
+`🌿  <branch>`, separated by `  ·  `. The folder is the final segment of the
+session project root, not the repository's main checkout. The environment row
+has its own rendering helper so it can be removed without changing weather
+formatting. Missing roots omit the environment row. Missing branches omit both
+the branch button and separator. Existing command ownership, survey, and
+no-window gates continue to apply to the entire band.
 
-Token abbreviations retain their existing rounding and omit a trailing `.0`.
-Percentage and forecast continue to be derived from the measured compaction
-window, with the model window used only as the existing fallback.
+The environment row stays one line at narrow widths. A conservative character
+budget, non-wrapping row containers, and truncating Text children constrain the
+button labels. Emoji consume two terminal cells in the budget. Display labels
+may be shortened; accessible names and copy payloads retain the full values.
+No new maxLines requirement is introduced. Native Desktop button chrome cannot
+be measured by the Browser mockup and remains a runtime verification limit.
+
+### Environment readings
+
+Refresh at session start, main-turn completion, and clear. Read the current
+session project root each time, so a host directory/worktree move is reflected
+at the next refresh. A shell-only change of directory does not redefine the
+project root. A detected change invalidates the band even while warming is
+armed. Branch work never runs while rendering and never prevents weather or
+commands from starting when a read fails.
+
+Prefer the engine's optional version-control detection interface. A null answer
+means no repository and ends detection with no fallback filesystem reads or
+processes. For Git, a branch is shown verbatim; detached HEAD is shown as
+`@<7-character revision>`. Another version-control system's revision is not
+formatted as a Git SHA. A detection failure or an older host lacking that
+interface permits a read-only HEAD fallback, including Git worktree `gitdir:`
+indirection; the last fallback is bounded Git commands with successful exit
+codes required. No shell interpolation, writes, network requests, or settings
+changes are used. Failure clears an old branch instead of keeping stale data.
+
+### Copy interactions
+
+Buttons return their asynchronous handler's promise. Folder presses copy the
+full project-root path; branch presses copy the full branch name, or the short
+revision without the decorative `@` for detached HEAD. Route the copy to the
+press's surface rather than a surface captured when the tree was drawn.
+
+Every result gets a brief toast. Only a confirmed copy reports success;
+`unanswered` reports uncertainty, other negative results report unavailability,
+and exceptions use generic wording rather than echoing a host error. Negative
+feedback includes the original text for reference, but is not advertised as a
+selectable or working clipboard fallback on Desktop.
+
+### Packaging and compatibility
+
+Both plugin versions become 0.5.0. The worktree ignore is declared before any
+commit. Preserve existing terminal and bandless-surface behaviour and tests;
+new visual and interaction acceptance targets Desktop only. Do not add a
+terminal demo, older-host certification project, state migration, new settings,
+or public API. Optional newer interfaces and existing compatible primitives
+avoid needless breakage without claiming native tests on older hosts.
 
 ## Testing Decisions
 
-Use the existing engine event fixtures and real surface mount. Assert exact slot
-order and text, absence of warming/ping/money in the band, money on the state
-line, surface-roster selection, notice precedence, unknown/zero prices, no-context
-omission, and session-total reset and retention. No new test seam is required.
+Keep the highest existing test seam: the engine event fixtures and the engine's
+Desktop surface mount. Add call-recording answers beneath the plugin for root,
+version-control detection, filesystem reads, processes, clipboard, and toast.
+Assertions inspect the drawn Box hierarchy and keyed Buttons, then press those
+Buttons. Text-only concatenation is retained for weather assertions, not used
+as evidence for the environment row. Invalid trees must fail loudly; a valid
+empty pass is the only case treated as an absent band. This introduces test
+helpers, not a new production seam.
 
-Use the matching 2.1.293 plugin test and validate commands. Type-check against the
-engine-generated declarations, which are local build artifacts and not published.
-Verify installed and source copies agree byte-for-byte after synchronisation.
+Good tests describe visible behaviours and side-effect boundaries: folder plus
+branch on one row above weather; folder-only and unknown-root omission; short
+Git revision on detached HEAD; full copy text despite truncation; all copy
+results; refreshed branch/root on a completed main turn and clear; armed
+warming refresh; root separators and trailing slashes; worktree indirection;
+no fallback after an authoritative no-repository answer; and no failed process
+output used as a branch. Preserve the 112 existing telemetry and safety tests.
+Add the current isCollapsed render prop to fixtures.
 
-A live Desktop demonstration remains the primary acceptance gate. Mounted trees,
-validation, and type-checking verify behaviour but do not substitute for seeing
-the revised split in the running Desktop session. Do not restart Desktop or make
-paid provider calls automatically; explicitly report that limit.
+Use the bundled 2.1.330 engine for plugin test and validate. Using its executable
+as development tooling is not a live CLI interface test. Acceptance requires all
+tests passing, no hook or manifest validation failures, no TypeScript warnings,
+and a strict no-emit type-check against this build's declarations (including
+unused-local checking). Declarations and temporary compiler config remain
+unpublished build artifacts. Pre-existing directory-profile license/icon
+findings are outside this feature and must remain explicitly reported.
+
+The Browser mockup demonstrates a normal repository, detached HEAD, folder-only,
+narrow names, and copy feedback. Inspect screenshots at wide and narrow Desktop
+pane sizes, exercise its controls, and require zero Browser console errors.
+Where practical, use the implementation's layout/text rather than independently
+inventing a second model. Clearly label native rendering and clipboard as
+unverified. A Browser clipboard success does not certify Desktop ui.copy.
+
+### Quality bar and stopping condition
+
+Stage A ends with an interactive Desktop-focused Browser demonstration of the
+stacked row; tests do not replace that demonstration. Then a fresh judge audits
+the implementation and preview against this blueprint, and actionable gaps are
+fixed and rechecked. Stop with a committed, verified feature branch and preview
+for user review, or with a concrete blocker. Do not equate that checkpoint with
+native Desktop runtime approval, deployment, or integration. Main and
+origin/main stay at 1b1279d; Windows installed plugin stays at 0.4.27. No paid
+model calls, reload of the installed plugin, restart, merge, rebase, or push.
 
 ## User Stories / Scope
 
-| Ticket | End-to-end behaviour | Blocking edges | Acceptance and failure modes |
+| Ticket | End-to-end behaviour | Blocking edges | Acceptance; failure modes and mitigations |
 | --- | --- | --- | --- |
-| Split the readout | A user sees context and cache volume in the band, and warming and money beside the picker, with no duplicated fields | Approved choices | Mounted band and status match the chosen grammar; unknown rates remain unknown; plain-text prices retain their signs |
-| Make the grammar referable | A user can identify each slot and run an exact supported command from the README | Split the readout | Tables and scenario templates match the implementation; no session logs; `usage`, warming budget, effect, and break-even remain distinct |
-| Stage the verified update | The updated plugin is available in the local installed copies without restarting the app | Both tickets | Tests, validation, and type-check pass; copies agree; actual runtime reload remains explicitly unverified until the user restarts |
+| 1. Establish verifiable environment-band packaging | The 0.5.0 candidate is identifiable and the existing engine seam can expose both valid environment trees and failures. | Approval | Matching versions, worktree ignored, isCollapsed fixture fixed, call-recording fixtures, invalid trees not swallowed, existing tests green. Stage only named files; generated outputs stay ignored. |
+| 2. Show the stacked environment row | A Desktop user sees folder and branch on one line above unchanged weather, including narrow panes. | 1 | Separate horizontal children in the column, single inset, keyed dim buttons, deterministic truncation, clean omission and existing gates. Avoid unsupported props; verify Desktop mount. |
+| 3. Keep the environment truthful | A Desktop user sees the current project folder and branch or detached revision after a turn or clear. | 1 | Primary detection, authoritative null, HEAD/worktree/process fallbacks, successful exit checks, root and branch changes with warming armed, failed reads clear stale values. No reads or processes during render. |
+| 4. Copy the complete environment value | A Desktop user pressing a shortened folder/branch gets the complete copy payload and honest result feedback. | 2 | Promise-returning handlers, press surface, complete path/branch/revision payloads, success, uncertainty, unavailable and exception feedback tested. Do not claim unconfirmed Desktop clipboard success. |
+| 5. Demonstrate and harden the Desktop candidate | The user can review the stacked Desktop design and its states before deciding on installation. | 2, 3, 4 | Interactive labelled Browser preview, inspected wide/narrow screenshots, zero console errors, docs matching behaviour, all verification gates and fresh judge pass. Native runtime remains explicitly unverified. |
 
 ## Out of Scope
 
-Gateway changes; editing or printing `.env`; paid model probes; automatic warming
-or restarts; implementing an unbounded `always` window; removing bandless-surface
-support; new public APIs; and merging or publishing the feature without the
-required integration approval.
+Changing main or origin/main; syncing or updating the Windows installation;
+starting development mods; terminal/CLI visual demos; claiming a browser is the
+native Desktop renderer; paid warming/probes; changing telemetry, rates, cache
+accounting or permissions; settings/lockfiles/migrations; a plugin-directory
+submission or licensing decision; integration, pushing, or a pull request before
+integration approval.
