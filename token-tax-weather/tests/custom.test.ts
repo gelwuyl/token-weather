@@ -2,7 +2,8 @@ import { describe, expect, mock, test, tier } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type {
   CommandRunInput, CommandSpec, ContextCategory, ModelForkResult, On, PromptSubmitInput, RenderSurface,
-  ContextWindowSource, SessionContextUsage, SessionEndInput, SessionStartInput, Settings, SettingsSource, TurnCompleteInput, TurnUsage,
+  ContextWindowSource, ProcessRunInit, ProcessRunResult, SessionContextUsage, SessionStartInput, Settings, SettingsSource,
+  TurnCompleteInput, TurnUsage, UiCopyResult, VcsDetectResult,
 } from 'claude-code'
 
 import { RATES, costSlotText, fmtClock, fmtShare, fmtSignedUsd, fmtSpeed, hitPct, ratesFor, savedPct } from '../hooks/register'
@@ -100,6 +101,25 @@ function world(on: On, opts: {
   /** Output tokens returned on each simulated turn.step call, if any. */
   stepOutputTokens?: number
   surfaces?: readonly RenderSurface[]
+  /**
+   * The environment beneath the band, each answer call-recorded (see the returned
+   * `roots`, `detects`, `reads`, `runs`, `copies`, `toasts`). An `Error` makes that
+   * call reject, as the host's would; a left-out answer is the quiet default.
+   *
+   * `root`: what `$.session.root()` reports; default '/work', '' for none.
+   */
+  root?: string | Error
+  /** `$.vcs.detect` answer; default null, the authoritative "no repository here". */
+  vcs?: VcsDetectResult | Error
+  /** `$.fs.read` answers by path; a path left out rejects as a missing file would. */
+  files?: Record<string, string | Error>
+  /**
+   * `$.process.run` answer per call; default exit 128 with nothing on stdout, the
+   * shape `git` answers outside a repository. A returned object is filled out.
+   */
+  run?: (argv: readonly string[], init?: ProcessRunInit) => Partial<ProcessRunResult> | Error
+  /** `$.ui.copy` answer; default a confirmed copy. */
+  copy?: UiCopyResult | Error
 } = {}) {
   const store = opts.store
   const sets: string[] = []
@@ -189,40 +209,90 @@ function world(on: On, opts: {
     const value: ModelForkResult = { isAnswered: true, text: 'warm', usage: { input_tokens: a.input ?? 2, output_tokens: a.out ?? 1, cache_read_input_tokens: a.read, cache_creation_input_tokens: a.write } }
     return { value }
   })
-  return { store, sets, deletes, forks, status, logs, entered, commands, usageArgs, invalidations }
+  // The environment row's inputs. Every call is recorded so a test can say what the
+  // mod asked, in order, and each answer is scripted per test above.
+  const roots: number[] = []
+  const detects: string[] = []
+  const reads: string[] = []
+  const runs: Array<{ argv: readonly string[]; cwd?: string }> = []
+  const copies: Array<{ text: string; surface?: RenderSurface }> = []
+  const toasts: Array<{ text: string; timeoutMs?: number }> = []
+  on('session.root', () => {
+    roots.push(roots.length)
+    if (opts.root instanceof Error) throw opts.root
+    return { value: opts.root ?? '/work' }
+  })
+  on('vcs.detect', ($, e) => {
+    detects.push(e.path)
+    if (opts.vcs instanceof Error) throw opts.vcs
+    // The hook answers the working copy itself, not a `{ value }`; null is "none here".
+    return opts.vcs ?? null
+  })
+  on('fs.read', ($, e) => {
+    reads.push(e.path)
+    const file = opts.files?.[e.path]
+    if (file instanceof Error) throw file
+    if (file === undefined) throw new Error(`ENOENT: no such file or directory, open '${e.path}'`)
+    return { value: file }
+  })
+  on('process.run', ($, e) => {
+    runs.push({ argv: e.argv, cwd: e.init?.cwd })
+    const answer = opts.run ? opts.run(e.argv, e.init) : { exitCode: 128, stderr: 'fatal: not a git repository' }
+    if (answer instanceof Error) throw answer
+    const value: ProcessRunResult = { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false, ...answer }
+    return { value }
+  })
+  on('ui.copy', ($, e) => {
+    copies.push({ text: e.text, surface: e.surface })
+    if (opts.copy instanceof Error) throw opts.copy
+    return { value: opts.copy ?? { isCopied: true } }
+  })
+  on('ui.toast', ($, e) => { toasts.push({ text: e.text, timeoutMs: e.timeoutMs }); return { value: undefined } })
+  return { store, sets, deletes, forks, status, logs, entered, commands, usageArgs, invalidations, roots, detects, reads, runs, copies, toasts }
 }
 
 // What one `AbovePrompt` band would draw, as the surface would draw it. The
 // mount supplies the real element table, so an invalid tree is refused here
-// rather than passing a stub. Null means the hook passed: the band stays empty.
-async function bandOf($: Engine, over: { surface?: RenderSurface; hasSurvey?: boolean; columns?: number } = {}) {
-  try {
-    const ui = await $.ui.mount({
-      plugin: 'token-tax-weather',
-      surface: over.surface ?? 'desktop',
-      component: 'AbovePrompt',
-      requestId: 'band',
-      props: {
-        hasSurvey: over.hasSurvey ?? false,
-        isWorking: false,
-        bodyColumns: over.columns ?? 120,
-        maxRows: 10,
-        scroll: { bodyRows: 10, offset: 0 },
-        view: {},
-      },
-    })
-    const parts = await ui.findAll({ type: 'Text' })
-    if (!parts.length) return null
-    return {
-      text: parts.map(part => part.text).join(''),
-      colors: parts
-        .filter(part => part.props.color)
-        .map(part => ({ text: part.text, color: String(part.props.color) })),
-    }
-  } catch {
-    // The hook passed, so nothing drew the band and the mount has no drawing to
-    // hold: the band is empty, which is what every caller of this asks about.
-    return null
+// rather than passing a stub: a refused tree rejects, it is never an empty band.
+// Null means the hook passed and drew nothing, the one valid empty case.
+//
+// `text` and `colors` read the Text elements only: the weather row's assertions.
+// The environment row is read structurally, never from that text: `buttons` are
+// the keyed Buttons in document order (a Button's value is its `label`, which the
+// Text query cannot see), `tree` is the drawn Box hierarchy, and `press` presses a
+// Button by key as a person on this surface does, resolving once its handler settled.
+async function bandOf($: Engine, over: { surface?: RenderSurface; hasSurvey?: boolean; isCollapsed?: boolean; columns?: number } = {}) {
+  const surface = over.surface ?? 'desktop'
+  const ui = await $.ui.mount({
+    plugin: 'token-tax-weather',
+    surface,
+    component: 'AbovePrompt',
+    requestId: 'band',
+    props: {
+      hasSurvey: over.hasSurvey ?? false,
+      isCollapsed: over.isCollapsed ?? false,
+      isWorking: false,
+      bodyColumns: over.columns ?? 120,
+      maxRows: 10,
+      scroll: { bodyRows: 10, offset: 0 },
+      view: {},
+    },
+  })
+  const parts = await ui.findAll({ type: 'Text' })
+  const buttons = (await ui.findAll({ type: 'Button' })).map(button => ({
+    key: button.key,
+    label: button.text,
+    props: button.props,
+  }))
+  if (!parts.length && !buttons.length) return null
+  return {
+    text: parts.map(part => part.text).join(''),
+    colors: parts
+      .filter(part => part.props.color)
+      .map(part => ({ text: part.text, color: String(part.props.color) })),
+    buttons,
+    tree: await ui.drawn(),
+    press: (key: string) => ui.press({ key }),
   }
 }
 
@@ -415,7 +485,7 @@ describe('/keepwarm', () => {
   test('bare arms a six-hour window', async ($, on) => {
     mock.clock(on, { now: START })
     const store = new Map<string, unknown>()
-    const w = world(on, { store })
+    world(on, { store })
     await $.session.start(session)
     const result = await $.command.run(run('keepwarm', ''))
     expect(result.text).toMatch(/^keepwarm on for 6h00m, a ping 50m after each idle stretch/)
@@ -424,7 +494,7 @@ describe('/keepwarm', () => {
 
   test('90m arms ninety minutes', async ($, on) => {
     mock.clock(on, { now: START })
-    const w = world(on, {})
+    world(on, {})
     await $.session.start(session)
     const result = await $.command.run(run('keepwarm', '90m'))
     expect(result.text).toMatch(/on for 1h30m/)
@@ -432,7 +502,7 @@ describe('/keepwarm', () => {
 
   test('2h30m arms a combined two-and-a-half-hour window', async ($, on) => {
     mock.clock(on, { now: START })
-    const w = world(on, {})
+    world(on, {})
     await $.session.start(session)
     const result = await $.command.run(run('keepwarm', '2h30m'))
     expect(result.text).toMatch(/keepwarm on for 2h30m/)
@@ -440,7 +510,7 @@ describe('/keepwarm', () => {
 
   test('a malformed window is rejected', async ($, on) => {
     mock.clock(on, { now: START })
-    const w = world(on, {})
+    world(on, {})
     await $.session.start(session)
     const result = await $.command.run(run('keepwarm', 'soon'))
     expect(result.text).toBe('keepwarm takes a window such as 6h or 90m, or always, off, or status')
@@ -448,7 +518,7 @@ describe('/keepwarm', () => {
 
   test('a two-minute period is accepted', async ($, on) => {
     mock.clock(on, { now: START })
-    const w = world(on, {})
+    world(on, {})
     await $.session.start(session)
     const result = await $.command.run(run('keepwarm', '6h every 2m'))
     expect(result.text).toMatch(/a ping 2m after each idle stretch/)
@@ -456,7 +526,7 @@ describe('/keepwarm', () => {
 
   test('a thirty-second period is rejected', async ($, on) => {
     mock.clock(on, { now: START })
-    const w = world(on, {})
+    world(on, {})
     await $.session.start(session)
     const result = await $.command.run(run('keepwarm', '6h every 30s'))
     expect(result.text).toBe('every takes a period of at least 1m')
@@ -465,7 +535,7 @@ describe('/keepwarm', () => {
   test('off clears the window', async ($, on) => {
     mock.clock(on, { now: START })
     const store = new Map<string, unknown>()
-    const w = world(on, { store })
+    world(on, { store })
     await $.session.start(session)
     await $.command.run(run('keepwarm', ''))
     expect(store.has(DEADLINE_KEY)).toBe(true)
@@ -476,7 +546,7 @@ describe('/keepwarm', () => {
 
   test('status reports off when nothing is armed', async ($, on) => {
     mock.clock(on, { now: START })
-    const w = world(on, {})
+    world(on, {})
     await $.session.start(session)
     const result = await $.command.run(run('keepwarm', 'status'))
     expect(result.text).toBe('keepwarm is off')
@@ -795,7 +865,7 @@ describe('user-supplied rates', () => {
 
   test('command output never leaks another settings value', async ($, on) => {
     mock.clock(on, { now: START })
-    const w = world(on, { model: MODEL, settings: {
+    world(on, { model: MODEL, settings: {
       policy: { modelPricing: { multiplier: 1, overrides: {} }, env: { SYNTHETIC_SECRET: 'never-display-this' } },
     } })
     await $.session.start(session)
@@ -967,6 +1037,51 @@ describe('the band above the prompt', () => {
     await $.session.start(bandSession)
     expect(await bandOf($)).toBe(null)
   })
+
+  // The seam's own readiness: an invalid tree must fail the test loudly, and only
+  // a valid empty pass reads as an absent band.
+  test('a tree the surface refuses fails the mount instead of reading as an absent band', async ($, on) => {
+    mock.clock(on, { now: START })
+    world(on, { live: { tokens: 200000 }, rawMax: 362000 })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    await expect(bandOf($, { surface: 'no-such-surface' as RenderSurface })).rejects.toThrow()
+  })
+
+  test('the environment row is read as keyed Buttons, and a press reaches the copy answer', async ($, on) => {
+    mock.clock(on, { now: START })
+    const w = world(on, {
+      live: { tokens: 200000 }, rawMax: 362000,
+      root: '/home/dev/proj',
+      run: () => ({ stdout: 'feat/x\n' }),
+    })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const band = await bandOf($)
+    // Text-only reading cannot see a Button's label; the structural query can.
+    expect(band?.buttons.map(b => b.key)).toEqual(['env-folder', 'env-branch'])
+    expect(band?.buttons.map(b => b.label)).toEqual([expect.stringContaining('proj'), expect.stringContaining('feat/x')])
+    expect(w.roots.length).toBeGreaterThan(0)
+    expect(w.runs.map(r => r.cwd)).toContain('/home/dev/proj')
+    await band?.press('env-folder')
+    expect(w.copies).toEqual([{ text: '/home/dev/proj', surface: 'desktop' }])
+  })
+
+  // The test engine's `$` raises only the engine's own events: `vcs.detect` is
+  // reachable directly, while `fs.read`, `process.run`, `ui.copy` and `ui.toast`
+  // are asked only by the mod, so their recorders are read through what it does.
+  test('the version-control answer is call-recorded and scripted', async ($, on) => {
+    const copy = { vcs: 'git', root: '/r', mainRoot: null, revision: 'abc1234', branch: null, defaultBranch: null, remote: null }
+    const w = world(on, { vcs: copy })
+    expect(await $.vcs.detect({ path: '/r/sub' })).toEqual(copy)
+    expect(w.detects).toEqual(['/r/sub'])
+  })
+
+  test('the default environment answers no repository, authoritatively', async ($, on) => {
+    const w = world(on)
+    expect(await $.vcs.detect({ path: '/work' })).toBe(null)
+    expect(w.detects).toEqual(['/work'])
+  })
 })
 
 // The surface that decides the status line is asked fresh each paint, not read
@@ -1020,7 +1135,7 @@ describe('the cache read is a per-turn quantity, not a size held', () => {
 
   test('a long agentic turn reports the calls it made, so its read reads as a total', async ($, on) => {
     mock.clock(on, { now: START })
-    const w = world(on, { live: { tokens: 155200 }, rawMax: 362000 })
+    world(on, { live: { tokens: 155200 }, rawMax: 362000 })
     await $.session.start(bandSession)
     // Fourteen model calls, each re-reading the same 155.2k context from cache.
     for (let i = 0; i < 14; i++) await callStep($, i)
@@ -1526,7 +1641,7 @@ describe('approved band and status split', () => {
 
   test('a turn that served nothing reports the zero rather than going silent', async ($, on) => {
     mock.clock(on, { now: START })
-    const w = world(on, { live: { tokens: 200000 }, rawMax: 362000 })
+    world(on, { live: { tokens: 200000 }, rawMax: 362000 })
     await $.session.start(bandSession)
     // A cold turn: the calls happened, and none of them found a cache.
     await $.turn.complete(turn({ usage: usage({ cache_read_input_tokens: 0 }) }))
