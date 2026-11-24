@@ -6,7 +6,7 @@ tier('user')
 // A surface the band is not raised on: these tests are about the status line,
 // which is the fallback there. The band has its own session and its own tests.
 const session = { surface: 'vscode' as const, isInteractive: true, cwd: '/synthetic' }
-const run: CommandRunInput = { command: 'cache-tax-diagnostic', args: '',
+const run: CommandRunInput = { command: 'ttw-cache-tax-diagnostic', args: '',
   origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 100 } }
 const zeroPricing = { multiplier: 2, overrides: {
   'gateway-alias': { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -40,13 +40,13 @@ function world(on: On, sources: Partial<Record<SettingsSource | 'merged', Settin
 // session start, none on again, and paints no status line of its own.
 function assertNoInference(w: ReturnType<typeof world>) {
   expect(w.commands).toEqual([
-    { name: 'keepwarm',
+    { name: 'ttw-keepwarm',
       description: 'Keep the prompt cache warm: bare for 6h, a window such as 90m, always, off, or status (token-tax-weather)',
       argumentHint: '[6h | always | off | status]', immediate: true },
-    { name: 'cache-tax',
+    { name: 'ttw-cache-tax',
       description: "Prompt cache state, cold price and this session's cold writes (token-tax-weather)",
       argumentHint: '[status]', immediate: true },
-    { name: 'cache-tax-diagnostic',
+    { name: 'ttw-cache-tax-diagnostic',
       description: 'Read-only pricing provenance diagnostic; no inference or warming.', immediate: true },
   ])
   // Only the command run itself reads settings: session start never does.

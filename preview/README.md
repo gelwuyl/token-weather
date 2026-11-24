@@ -15,7 +15,7 @@ with the matching engine before ending the turn that stages it.
 The preview preserves the candidate's renderer, real project readings, refresh
 and clipboard handlers. The generator makes only development-safety adaptations:
 
-- Separate plugin name and `preview-` command names avoid installed command
+- Separate plugin name and `/preview-ttw-…` command names avoid installed command
   ownership conflicts and isolate persistent store values.
 - The warming command refuses to arm, and the paid fork call is removed as a
   second safeguard. No preview model request is sent.

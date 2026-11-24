@@ -168,13 +168,13 @@ export type State = {
   /**
    * Tokens the window has left, from the breakdown's `free` row. The band does not
    * draw it — it measures nearly the same thing as `compactAt` and so read as a
-   * near-duplicate — but `/cache-tax` reports it, because the card is where the
+   * near-duplicate — but `/ttw-cache-tax` reports it, because the card is where the
    * complete set of figures belongs. Zero when the host reports no breakdown.
    */
   free: number
   /**
    * The token count auto-compaction fires at, as the engine reports it, or null
-   * when it is off or unreported. Kept so `/cache-tax` can show the engine's own
+   * when it is off or unreported. Kept so `/ttw-cache-tax` can show the engine's own
    * threshold rather than a guess derived from the window.
    */
   compactAt: number | null
@@ -246,7 +246,7 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
  * measures forward decays the moment it is set: `6h00m left`, read forty minutes
  * later, is forty minutes wrong, and wrong in the direction that overstates what
  * is left. An absolute time says the same thing at every reading. It is the one
- * form that survives being held, which is why the row uses it and the `/cache-tax`
+ * form that survives being held, which is why the row uses it and the `/ttw-cache-tax`
  * card — a printout read as it is written — keeps its durations.
  *
  * Null when the host cannot format a clock, which leaves the caller its duration.
@@ -389,7 +389,7 @@ export function fmtShare(usd: number | null, base: number | null): string {
  * cannot move is not a reading. Both replacements do move, and both read higher
  * as cheaper, which the cost ratio did not.
  *
- * The prices themselves are not lost: `/cache-tax` prints all three, each against
+ * The prices themselves are not lost: `/ttw-cache-tax` prints all three, each against
  * the uncached baseline, where there is room to say what a sign means.
  */
 /** Formats generation speed in tokens per second, or empty string if not measured. */
@@ -446,7 +446,7 @@ function isCold(s: State, now: number): boolean {
 // One line, because the status line is one line in a slot the app fixes the
 // width of. What fits is how long the cache has been gone and what sending
 // anyway costs; the rates behind that figure, and what a warm turn would have
-// cost instead, are in /cache-tax, which has room for them.
+// cost instead, are in /ttw-cache-tax, which has room for them.
 function guardText(s: State, now: number): string {
   return `cold ${fmtDuration(now - s.lastRequestAt - TTL_MS)} · re-write ≈${fmtUsd(coldUsd(s))}`
 }
@@ -496,7 +496,7 @@ export function seedFromResume(s: State, e: ResumeFields, now: number): string |
   const usd = typeof e.estimated_cache_write_usd === 'number' ? fmtUsd(e.estimated_cache_write_usd) : fmtUsd(coldUsd(s))
   // Same one-line budget as the guard. The advice that used to ride along here
   // -- /clear and paste a summary if you only need the conclusions -- is in the
-  // /cache-tax card, which is where there is room to read it.
+  // /ttw-cache-tax card, which is where there is room to read it.
   return usd === 'n/a'
     ? 'cold resume · the next message re-writes the context'
     : `cold resume · first message ≈${usd}`
@@ -577,7 +577,7 @@ function nextPingText(s: State, now: number): string | null {
 //          wording that would explain it is what the card is for.
 //
 // The model itself is left out: the picker beside this line already names it, and
-// `/cache-tax` prints the exact ID the rates are keyed on. That model comes from
+// `/ttw-cache-tax` prints the exact ID the rates are keyed on. That model comes from
 // the last turn's own usage and never from a session lookup — at session start
 // the host may not yet have chosen one, and a footer must not be left waiting.
 function statusText(s: State, now: number): string {
@@ -596,8 +596,8 @@ function statusText(s: State, now: number): string {
 // Desktop clips long status strings and reveals their full text on hover.
 function hintsFor(s: State): string[] {
   const hints: string[] = []
-  if (!s.deadline) hints.push('/keepwarm to arm the window')
-  hints.push('/cache-tax for the full card')
+  if (!s.deadline) hints.push('/ttw-keepwarm to arm the window')
+  hints.push('/ttw-cache-tax for the full card')
   return hints
 }
 
@@ -1185,7 +1185,7 @@ function card(s: State, now: number, surfaces: readonly RenderSurface[] | null):
     // The three figures for one read of the context in hand, each as a share of
     // the uncached price. Providers publish rates per million tokens, but a
     // person reads a bill for the context they actually have, so the comparison
-    // is shown as costs and the rates stay in /cache-tax-diagnostic, which is
+    // is shown as costs and the rates stay in /ttw-cache-tax-diagnostic, which is
     // the command whose subject they are.
     const uncached = uncachedUsd(s)
     const warm = warmUsd(s)
@@ -1202,8 +1202,8 @@ function card(s: State, now: number, surfaces: readonly RenderSurface[] | null):
   }
   // The line the shortened notices gave up. Said here, where there is room, and
   // only when it applies.
-  if (isCold(s, now)) lines.push('cold note   the next message re-writes the context at the write rate. /keepwarm holds it; /clear and paste a summary if you only need the conclusions.')
-  const armed = s.deadline ? `on, ${warmingText(s, now)}` : 'off (/keepwarm to arm it for 6h00m)'
+  if (isCold(s, now)) lines.push('cold note   the next message re-writes the context at the write rate. /ttw-keepwarm holds it; /clear and paste a summary if you only need the conclusions.')
+  const armed = s.deadline ? `on, ${warmingText(s, now)}` : 'off (/ttw-keepwarm to arm it for 6h00m)'
   lines.push(`keepwarm    ${s.stopped ? `stopped, ${s.stopped}` : armed}`)
   if (s.last) {
     // The outcome is a fact about the provider's expiry clock, which nothing in
@@ -1480,7 +1480,7 @@ function display(d: Diagnostic, model: string): string {
   }
   lines.push('Source snapshots (pricing fields only):', ...d.sources.map(source => `  ${source}`),
     'Matching: exact model ID only; canonical matching is unimplemented.',
-    'Behavior: nothing here warms or sends on its own — a model call happens only while a /keepwarm window is armed. No prompt is ever dropped, and no settings are written.',
+    'Behavior: nothing here warms or sends on its own — a model call happens only while a /ttw-keepwarm window is armed. No prompt is ever dropped, and no settings are written.',
     'Prompt Cache / Response Cache observations: not exposed to a plugin by this engine build; the gateway-side response-cache controls are a separate ticket.')
   return lines.join('\n')
 }
@@ -1493,6 +1493,7 @@ async function refresh($: EngineInterface, s: State): Promise<string> {
 
 export const register: Register = on => {
   const s = freshState()
+  const claimed = new Set<string>()
 
   on('session.start', async ($, e, next) => {
     const r = await next(e)
@@ -1510,33 +1511,27 @@ export const register: Register = on => {
     s.guard = savedGuard === 'warn' ? 'warn' : 'warn'
     const usage = await $.session.usage()
     if (usage.context.tokens) s.ctx = usage.context.tokens
-    // Registering a name another plugin already owns would double the hook.
-    // While the Original Mod is enabled its names are taken, so say so once.
     const taken = new Set((await $.command.list()).map(c => c.name))
-    let claimed = false
+    claimed.clear()
     const specs: CommandSpec[] = [
-      { name: 'keepwarm',
+      { name: 'ttw-keepwarm',
         description: 'Keep the prompt cache warm: bare for 6h, a window such as 90m, always, off, or status (token-tax-weather)',
         argumentHint: '[6h | always | off | status]', immediate: true },
-      { name: 'cache-tax',
+      { name: 'ttw-cache-tax',
         description: 'Prompt cache state, cold price and this session\'s cold writes (token-tax-weather)',
         argumentHint: '[status]', immediate: true },
+      { name: 'ttw-cache-tax-diagnostic',
+        description: 'Read-only pricing provenance diagnostic; no inference or warming.', immediate: true },
     ]
     for (const spec of specs) {
       if (taken.has(spec.name)) {
-        $.ui.log(`/token-tax-weather: /${spec.name} is already registered by another plugin, so this mod did not claim it. Disable the Original Mod (cache-tax) to use this mod's /${spec.name}.`)
+        $.ui.log(`/token-tax-weather: /${spec.name} is already registered, so this mod did not claim it.`)
         continue
       }
       await $.command.register(spec)
-      claimed = true
+      claimed.add(spec.name)
     }
-    const diagnostic: CommandSpec = { name: 'cache-tax-diagnostic',
-      description: 'Read-only pricing provenance diagnostic; no inference or warming.', immediate: true }
-    await $.command.register(diagnostic)
-    // The under-composer line has one slot per plugin and the Original Mod also
-    // draws into it, so paint only when this mod owns the session — otherwise
-    // the two footers clobber each other and truncate.
-    s.owns = claimed
+    s.owns = claimed.has('ttw-keepwarm') || claimed.has('ttw-cache-tax')
     // The window /autocompact measures against, so the band's percentage is the
     // one compaction will actually fire on rather than the model's raw limit.
     await refreshWindow($, s)
@@ -1588,7 +1583,8 @@ export const register: Register = on => {
     return r
   })
 
-  on('command.run', { command: 'keepwarm' }, async ($, e) => {
+  on('command.run', { command: 'ttw-keepwarm' }, async ($, e, next) => {
+    if (!claimed.has(e.command)) return next(e)
     const words = String(e.args ?? '').trim().split(/\s+/).filter(Boolean)
     const now = await $.clock.now()
     if (words[0] === 'off') {
@@ -1599,7 +1595,7 @@ export const register: Register = on => {
       // Kept for parity with the Original Mod, but nothing arms itself here:
       // `always` only pre-arms this session, it is not remembered across them.
       await startWindow($, s, DEFAULT_WINDOW_MS, PING_AFTER_MS)
-      return { text: `keepwarm on for ${fmtDuration(DEFAULT_WINDOW_MS)} this session. This mod never re-arms itself at session start, so run /keepwarm again in a new session.` }
+      return { text: `keepwarm on for ${fmtDuration(DEFAULT_WINDOW_MS)} this session. This mod never re-arms itself at session start, so run /ttw-keepwarm again in a new session.` }
     }
     if (!words.length) {
       await startWindow($, s, DEFAULT_WINDOW_MS, PING_AFTER_MS)
@@ -1620,7 +1616,8 @@ export const register: Register = on => {
     return { text: s.deadline || s.stopped ? statusText(s, now) : 'keepwarm is off' }
   })
 
-  on('command.run', { command: 'cache-tax' }, async ($, e) => {
+  on('command.run', { command: 'ttw-cache-tax' }, async ($, e, next) => {
+    if (!claimed.has(e.command)) return next(e)
     const words = String(e.args ?? '').trim().split(/\s+/).filter(Boolean)
     const now = await $.clock.now()
     if (words[0] === 'guard') {
@@ -1629,7 +1626,8 @@ export const register: Register = on => {
     return { text: card(s, now, await liveSurfaces($)) }
   })
 
-  on('command.run', { command: 'cache-tax-diagnostic' }, async $ => {
+  on('command.run', { command: 'ttw-cache-tax-diagnostic' }, async ($, e, next) => {
+    if (!claimed.has(e.command)) return next(e)
     return { text: await refresh($, s) }
   })
 
@@ -1733,8 +1731,8 @@ export const register: Register = on => {
         const usd = rates ? write * rates.cacheWrite / 1e6 : null
         s.misses.push({ at: now, tokens: write, usd })
         // No warming is armed here: a cold write is recorded and reported, never
-        // answered with spending. /keepwarm is the only thing that arms a window.
-        notice = `cold write ${fmtTok(write)}${usd == null ? '' : ` · ${fmtUsd(usd)}`} · /keepwarm`
+        // answered with spending. /ttw-keepwarm is the only thing that arms a window.
+        notice = `cold write ${fmtTok(write)}${usd == null ? '' : ` · ${fmtUsd(usd)}`} · /ttw-keepwarm`
       }
     }
     s.coldWritePending = false

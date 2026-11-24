@@ -29,8 +29,8 @@ const NO_MODEL_FOOTER = 'off · no context yet'
 const IDLE_FOOTER = 'off · ctx 200.5k · 1 call / 200k cache / 99% · 200k session, 93% saved'
 // The line where the band is raised: the band carries the readout, so this slot
 // carries the warming state, signed money, and hints.
-const HINT_FOOTER = 'off · 200k session, 93% saved · /keepwarm to arm the window · /cache-tax for the full card'
-const NO_CONTEXT_HINT_FOOTER = 'off · /keepwarm to arm the window · /cache-tax for the full card'
+const HINT_FOOTER = 'off · 200k session, 93% saved · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card'
+const NO_CONTEXT_HINT_FOOTER = 'off · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card'
 
 // The band above the prompt is raised on `desktop` and `terminal` only, so the
 // shared session is a `vscode` one: the status line is the fallback there, and
@@ -355,23 +355,30 @@ describe('warming', () => {
     expect(mine.status).toEqual([NO_MODEL_FOOTER])
   })
 
-  test('session start paints nothing while the Original Mod owns the command names', async ($, on) => {
+  test('session start paints nothing when neither primary command can be claimed', async ($, on) => {
     mock.clock(on, { now: START })
-    const w = world(on, { commands: ['keepwarm', 'cache-tax'] })
+    const w = world(on, { commands: ['ttw-keepwarm', 'ttw-cache-tax'] })
     await $.session.start(session)
-    // Painting into the shared slot would clobber the Original Mod's footer.
     expect(w.status).toEqual([])
   })
 
-  test('no path paints while the Original Mod owns the command names', async ($, on) => {
-    mock.clock(on, { now: START })
-    const w = world(on, { commands: ['keepwarm', 'cache-tax'] })
+  test('occupied commands neither paint telemetry nor arm warming', async ($, on) => {
+    const clock = mock.clock(on, { now: START })
+    const occupied = ['ttw-keepwarm', 'ttw-cache-tax', 'ttw-cache-tax-diagnostic']
+    const w = world(on, { commands: occupied })
+    on('command.run', ($, e) => ({ text: `Handled by the owner of ${e.command}` }))
     await $.session.start(session)
     await $.prompt.submit(prompt('hi'))
     await $.turn.complete(turn())
-    await $.command.run(run('keepwarm', '6h'))
-    await $.command.run(run('cache-tax', ''))
+    for (const command of occupied) {
+      const result = await $.command.run(run(command, command === 'ttw-keepwarm' ? '6h' : ''))
+      expect(result.text).toBe(`Handled by the owner of ${command}`)
+    }
+    await clock.advance(2 * HOUR)
     expect(w.status).toEqual([])
+    expect(w.commands).toEqual([])
+    expect(w.sets).not.toContain(DEADLINE_KEY)
+    expect(w.forks).toEqual([])
   })
 
   test('a prompt repaints the footer, so a paint lost at session start comes back', async ($, on) => {
@@ -412,7 +419,7 @@ describe('warming', () => {
     const w = world(on, { forks: ['unanswered'] })
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('keepwarm', '6h'))
+    await $.command.run(run('ttw-keepwarm', '6h'))
     await clock.advance(50 * MIN + 1)
     await flush()
     expect(w.status.at(-1)).toMatch(/^stopped: /)
@@ -425,7 +432,7 @@ describe('warming', () => {
     const w = world(on, {})
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('keepwarm', '6h'))
+    await $.command.run(run('ttw-keepwarm', '6h'))
     expect(w.status.at(-1)).toBe('ends 7:00pm · ping at 1:50pm · ctx 200.5k · 1 call / 200k cache / 99% · 200k session, 93% saved')
   })
 
@@ -434,7 +441,7 @@ describe('warming', () => {
     const w = world(on, { model: UNCONFIGURED })
     await $.session.start(session)
     await $.turn.complete(turn({ usage: usage({ model: UNCONFIGURED }) }))
-    await $.command.run(run('keepwarm', '6h'))
+    await $.command.run(run('ttw-keepwarm', '6h'))
     expect(w.status.at(-1)).toBe('ends 7:00pm · ping at 1:50pm · ctx 200.5k · 1 call / 200k cache / 99% · n/a')
   })
 
@@ -446,10 +453,10 @@ describe('warming', () => {
     expect(w.status.at(-1)).toBe('off · no context yet')
     await $.turn.complete(turn())
     expect(w.status.at(-1)).toBe(IDLE_FOOTER)
-    await $.command.run(run('keepwarm', '6h'))
+    await $.command.run(run('ttw-keepwarm', '6h'))
     expect(w.status.at(-1)).toBe('ends 7:00pm · ping at 1:50pm · ctx 200.5k · 1 call / 200k cache / 99% · 200k session, 93% saved')
     await clock.advance(60 * MIN)
-    await $.command.run(run('keepwarm', 'off'))
+    await $.command.run(run('ttw-keepwarm', 'off'))
     expect(w.status.at(-1)).toBe(IDLE_FOOTER)
   })
 
@@ -476,7 +483,7 @@ describe('warming', () => {
     expect(w.forks).toEqual([])
     expect(w.sets.filter(k => k.includes('deadline'))).toEqual([])
     // The pricing label is informational; no warming status may be painted.
-    expect(w.status.join('|')).not.toMatch(/keepwarm/)
+    expect(w.status.join('|')).not.toMatch(/ttw-keepwarm/)
     await clock.advance(12 * HOUR)
     await flush()
     expect(w.forks).toEqual([])
@@ -484,29 +491,29 @@ describe('warming', () => {
 })
 
 describe('command registration', () => {
-  test('three commands register when none are taken', async ($, on) => {
+  test('registers only the three prefixed names even when legacy names are taken', async ($, on) => {
     mock.clock(on, { now: START })
-    const w = world(on, { commands: [] })
+    const w = world(on, { commands: ['keepwarm', 'cache-tax', 'cache-tax-diagnostic'] })
     await $.session.start(session)
-    expect(w.commands.map(c => c.name)).toEqual(['keepwarm', 'cache-tax', 'cache-tax-diagnostic'])
+    expect(w.commands.map(c => c.name)).toEqual(['ttw-keepwarm', 'ttw-cache-tax', 'ttw-cache-tax-diagnostic'])
   })
 
   test('a taken keepwarm name is skipped with an explanation', async ($, on) => {
     mock.clock(on, { now: START })
-    const w = world(on, { commands: ['keepwarm'] })
+    const w = world(on, { commands: ['ttw-keepwarm'] })
     await $.session.start(session)
-    expect(w.commands.map(c => c.name)).toEqual(['cache-tax', 'cache-tax-diagnostic'])
-    expect(w.logs.join('\n')).toMatch(/\/keepwarm is already registered by another plugin/)
+    expect(w.commands.map(c => c.name)).toEqual(['ttw-cache-tax', 'ttw-cache-tax-diagnostic'])
+    expect(w.logs.join('\n')).toMatch(/\/ttw-keepwarm is already registered/)
   })
 })
 
-describe('/keepwarm', () => {
+describe('/ttw-keepwarm', () => {
   test('bare arms a six-hour window', async ($, on) => {
     mock.clock(on, { now: START })
     const store = new Map<string, unknown>()
     world(on, { store })
     await $.session.start(session)
-    const result = await $.command.run(run('keepwarm', ''))
+    const result = await $.command.run(run('ttw-keepwarm', ''))
     expect(result.text).toMatch(/^keepwarm on for 6h00m, a ping 50m after each idle stretch/)
     expect(store.has(DEADLINE_KEY)).toBe(true)
   })
@@ -515,7 +522,7 @@ describe('/keepwarm', () => {
     mock.clock(on, { now: START })
     world(on, {})
     await $.session.start(session)
-    const result = await $.command.run(run('keepwarm', '90m'))
+    const result = await $.command.run(run('ttw-keepwarm', '90m'))
     expect(result.text).toMatch(/on for 1h30m/)
   })
 
@@ -523,7 +530,7 @@ describe('/keepwarm', () => {
     mock.clock(on, { now: START })
     world(on, {})
     await $.session.start(session)
-    const result = await $.command.run(run('keepwarm', '2h30m'))
+    const result = await $.command.run(run('ttw-keepwarm', '2h30m'))
     expect(result.text).toMatch(/keepwarm on for 2h30m/)
   })
 
@@ -531,7 +538,7 @@ describe('/keepwarm', () => {
     mock.clock(on, { now: START })
     world(on, {})
     await $.session.start(session)
-    const result = await $.command.run(run('keepwarm', 'soon'))
+    const result = await $.command.run(run('ttw-keepwarm', 'soon'))
     expect(result.text).toBe('keepwarm takes a window such as 6h or 90m, or always, off, or status')
   })
 
@@ -539,7 +546,7 @@ describe('/keepwarm', () => {
     mock.clock(on, { now: START })
     world(on, {})
     await $.session.start(session)
-    const result = await $.command.run(run('keepwarm', '6h every 2m'))
+    const result = await $.command.run(run('ttw-keepwarm', '6h every 2m'))
     expect(result.text).toMatch(/a ping 2m after each idle stretch/)
   })
 
@@ -547,7 +554,7 @@ describe('/keepwarm', () => {
     mock.clock(on, { now: START })
     world(on, {})
     await $.session.start(session)
-    const result = await $.command.run(run('keepwarm', '6h every 30s'))
+    const result = await $.command.run(run('ttw-keepwarm', '6h every 30s'))
     expect(result.text).toBe('every takes a period of at least 1m')
   })
 
@@ -556,9 +563,9 @@ describe('/keepwarm', () => {
     const store = new Map<string, unknown>()
     world(on, { store })
     await $.session.start(session)
-    await $.command.run(run('keepwarm', ''))
+    await $.command.run(run('ttw-keepwarm', ''))
     expect(store.has(DEADLINE_KEY)).toBe(true)
-    const result = await $.command.run(run('keepwarm', 'off'))
+    const result = await $.command.run(run('ttw-keepwarm', 'off'))
     expect(result.text).toBe('keepwarm is off')
     expect(store.has(DEADLINE_KEY)).toBe(false)
   })
@@ -567,7 +574,7 @@ describe('/keepwarm', () => {
     mock.clock(on, { now: START })
     world(on, {})
     await $.session.start(session)
-    const result = await $.command.run(run('keepwarm', 'status'))
+    const result = await $.command.run(run('ttw-keepwarm', 'status'))
     expect(result.text).toBe('keepwarm is off')
   })
 })
@@ -578,7 +585,7 @@ describe('pinging', () => {
     const w = world(on, { forks: [{ read: 200000, write: 0 }] })
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('keepwarm', '6h'))
+    await $.command.run(run('ttw-keepwarm', '6h'))
     await clock.advance(50 * MIN + 1)
     await flush()
     expect(w.forks).toEqual([WARM_PROMPT])
@@ -592,10 +599,10 @@ describe('pinging', () => {
     world(on, { forks: [{ read: 200000, write: 0 }] })
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('keepwarm', '6h'))
+    await $.command.run(run('ttw-keepwarm', '6h'))
     await clock.advance(50 * MIN + 1)
     await flush()
-    const card = await $.command.run(run('cache-tax', ''))
+    const card = await $.command.run(run('ttw-cache-tax', ''))
     expect(card.text).toMatch(/last ping   read 200k from cache, wrote 0, \$0\.0060 \(warm after 50m idle, so the provider's TTL is at least that\)/)
   })
 
@@ -604,14 +611,14 @@ describe('pinging', () => {
     const w = world(on, { forks: [{ read: 0, write: 102800 }] })
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('keepwarm', '6h'))
+    await $.command.run(run('ttw-keepwarm', '6h'))
     await clock.advance(50 * MIN + 1)
     await flush()
     // The ceiling is now 50m and the floor is still nothing, so the midpoint is
     // half of it — and the window is still armed, because the rewrite the ping
     // just paid for has already been paid.
     expect(w.status.at(-1)).toBe('ends 7:00pm · ping at 2:15pm (went at 50m) · ctx 200.5k · 1 call / 200k cache / 99% · 200k session, 93% saved')
-    const card = await $.command.run(run('cache-tax', ''))
+    const card = await $.command.run(run('ttw-cache-tax', ''))
     expect(card.text).toMatch(/last ping   read 0 from cache, wrote 102\.8k, \$0\.0000 \(the cache was gone after 50m idle, so the provider's TTL is under that\)/)
   })
 
@@ -625,7 +632,7 @@ describe('pinging', () => {
     })
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('keepwarm', '6h'))
+    await $.command.run(run('ttw-keepwarm', '6h'))
     await clock.advance(50 * MIN + 1)
     await flush()
     expect(w.status.at(-1)).toContain('ping at 2:15pm (went at 50m)')
@@ -643,7 +650,7 @@ describe('pinging', () => {
     const w = world(on, { forks: [{ read: 0, write: 0 }] })
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('keepwarm', '6h'))
+    await $.command.run(run('ttw-keepwarm', '6h'))
     await clock.advance(50 * MIN + 1)
     await flush()
     // Neither read nor written: this is not a cold cache but an absent one, so
@@ -656,7 +663,7 @@ describe('pinging', () => {
     const w = world(on, { forks: [{ read: 0, write: 102800 }] })
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('keepwarm', '6h every 1m'))
+    await $.command.run(run('ttw-keepwarm', '6h every 1m'))
     await clock.advance(MIN + 1)
     await flush()
     expect(w.status.at(-1)).toMatch(/^stopped: ping read 0, wrote 102\.8k \(\$0\.0000\): the cache was gone after 1m idle, and 1m is the shortest interval, so there is nothing here to keep warm/)
@@ -667,7 +674,7 @@ describe('pinging', () => {
     const w = world(on, { forks: [{ read: 200000, write: 0 }] })
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('keepwarm', '6h'))
+    await $.command.run(run('ttw-keepwarm', '6h'))
     // Before any ping has run there is nothing proved, so the slot is only a time.
     expect(w.status.at(-1)).toContain('ping at 1:50pm ·')
     expect(w.status.at(-1)).not.toContain('held')
@@ -681,7 +688,7 @@ describe('pinging', () => {
     const w = world(on, { forks: ['unanswered'] })
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('keepwarm', '6h'))
+    await $.command.run(run('ttw-keepwarm', '6h'))
     await clock.advance(50 * MIN + 1)
     await flush()
     expect(w.status.at(-1)).toBe('stopped: ping not sent (nothing-to-fork) · ctx 200.5k · 1 call / 200k cache / 99% · 200k session, 93% saved')
@@ -769,7 +776,7 @@ describe('the clock the row names', () => {
     const w = world(on, {})
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('keepwarm', '6h'))
+    await $.command.run(run('ttw-keepwarm', '6h'))
     const painted = w.status.at(-1)
     // Ten minutes of idle with the ping still forty minutes out: nothing repaints.
     await clock.advance(10 * MIN)
@@ -785,7 +792,7 @@ describe('the clock the row names', () => {
     const w = world(on, {})
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('keepwarm', '6h'))
+    await $.command.run(run('ttw-keepwarm', '6h'))
     expect(w.status.at(-1)).toContain('ping at 1:50pm')
     // A turn at 1:20pm re-arms the ping from itself, fifty minutes on.
     await clock.advance(20 * MIN)
@@ -801,7 +808,7 @@ describe('the clock the row names', () => {
     await $.session.start(session)
     await $.turn.complete(turn())
     // Armed at 1:00pm for twelve hours, so it ends at 1:00am the next morning.
-    await $.command.run(run('keepwarm', '12h'))
+    await $.command.run(run('ttw-keepwarm', '12h'))
     expect(w.status.at(-1)).toContain('ends Tue 1:00am')
   })
 })
@@ -815,12 +822,12 @@ describe('user-supplied rates', () => {
     expect(ratesFor(MODEL)).toEqual(RATES[MODEL])
   })
 
-  test('/cache-tax on a configured model shows all four rates, labeled user-supplied', async ($, on) => {
+  test('/ttw-cache-tax on a configured model shows all four rates, labeled user-supplied', async ($, on) => {
     mock.clock(on, { now: START })
     world(on, { model: MODEL })
     await $.session.start(session)
     await $.turn.complete(turn())
-    const result = await $.command.run(run('cache-tax', ''))
+    const result = await $.command.run(run('ttw-cache-tax', ''))
     // The comparison is shown as costs for the context in hand, each against the
     // uncached price, so no per-million rate appears in the card at all.
     expect(result.text).toMatch(/cost        for 200\.5k tokens   no cache \$0\.09 = 100%/)
@@ -844,7 +851,7 @@ describe('user-supplied rates', () => {
     world(on, { model: 'claude-opus-5-5' })
     await $.session.start(session)
     await $.turn.complete(turn({ usage: usage({ model: 'claude-opus-5-5' }) }))
-    const result = await $.command.run(run('cache-tax', ''))
+    const result = await $.command.run(run('ttw-cache-tax', ''))
     expect(result.text).toMatch(/cost        for 200\.5k tokens   no cache \$0\.0070 = 100%/)
     // The Opus read rate is about a seventh of its input rate, which the share
     // makes plain: the cache is a saving here, and the figure says so without a
@@ -857,13 +864,13 @@ describe('user-supplied rates', () => {
     expect(result.text).not.toMatch(/USD\/MTok/)
   })
 
-  test('/cache-tax on an unconfigured model shows no cost line', async ($, on) => {
+  test('/ttw-cache-tax on an unconfigured model shows no cost line', async ($, on) => {
     mock.clock(on, { now: START })
     world(on, { model: UNCONFIGURED })
     await $.session.start(session)
     // The turn's own usage carries the model, so it must be the unconfigured one.
     await $.turn.complete(turn({ usage: usage({ model: UNCONFIGURED }) }))
-    const result = await $.command.run(run('cache-tax', ''))
+    const result = await $.command.run(run('ttw-cache-tax', ''))
     expect(result.text).toMatch(/cost        none configured for this model/)
     expect(result.text).not.toMatch(/cache effect/)
   })
@@ -878,7 +885,7 @@ describe('user-supplied rates', () => {
     const warning = w.status.at(-1) ?? ''
     expect(warning).toMatch(/n\/a/)
     expect(warning).not.toMatch(/NaN|Infinity/)
-    const card = (await $.command.run(run('cache-tax', ''))).text
+    const card = (await $.command.run(run('ttw-cache-tax', ''))).text
     expect(card).not.toMatch(/NaN|Infinity/)
   })
 
@@ -888,7 +895,7 @@ describe('user-supplied rates', () => {
       policy: { modelPricing: { multiplier: 1, overrides: {} }, env: { SYNTHETIC_SECRET: 'never-display-this' } },
     } })
     await $.session.start(session)
-    const result = await $.command.run(run('cache-tax-diagnostic', ''))
+    const result = await $.command.run(run('ttw-cache-tax-diagnostic', ''))
     expect(result.text).not.toMatch(/never-display-this|SYNTHETIC_SECRET/)
   })
 })
@@ -966,7 +973,7 @@ describe('the band above the prompt', () => {
     world(on, { live: { tokens: 282800 }, rawMax: 512000, categories: liveRows, breakdownTotalTokens: 214610 })
     await $.session.start(session)
     await $.turn.complete(turn())
-    const card = (await $.command.run(run('cache-tax', ''))).text ?? ''
+    const card = (await $.command.run(run('ttw-cache-tax', ''))).text ?? ''
     // 190.7k + 6.4k + 4.8k + 4.5k + 3.9k + 3.3k + 722 + 305 = 214,627 by the rows.
     expect(card).toContain('rows        214,627 tokens by the breakdown\'s own rows (41.9%)')
     expect(card).toContain('context     282,800 tokens')
@@ -1002,7 +1009,7 @@ describe('the band above the prompt', () => {
     const band = await bandOf($)
     expect(band?.text).not.toContain('($0.12)')
     expect(band?.text).not.toMatch(/[-+]\$/)
-    expect(w.status.at(-1)).toBe('off · 141.9k session, 93% saved · /keepwarm to arm the window · /cache-tax for the full card')
+    expect(w.status.at(-1)).toBe('off · 141.9k session, 93% saved · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card')
   })
 
   // No row in the table has a read rate above its input rate any more, so the
@@ -1017,7 +1024,7 @@ describe('the band above the prompt', () => {
     const band = await bandOf($)
     expect(band?.text).not.toContain('$0.0015')
     expect(band?.text).not.toMatch(/[-+]\$/)
-    expect(w.status.at(-1)).toBe('off · 200k session, 86% saved · /keepwarm to arm the window · /cache-tax for the full card')
+    expect(w.status.at(-1)).toBe('off · 200k session, 86% saved · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card')
   })
 
   test('a survey holds the band, and the hook yields to it', async ($, on) => {
@@ -1028,12 +1035,9 @@ describe('the band above the prompt', () => {
     expect(await bandOf($, { hasSurvey: true })).toBe(null)
   })
 
-  test('the band is not drawn while the Original Mod owns the session', async ($, on) => {
+  test('the band is not drawn when both primary command names are occupied', async ($, on) => {
     mock.clock(on, { now: START })
-    // The Original Mod has already registered these names, so this mod claims
-    // none — and must then stay silent rather than speak for a session it does
-    // not own.
-    world(on, { live: { tokens: 200000 }, rawMax: 362000, commands: ['keepwarm', 'cache-tax', 'cache-tax-diagnostic'] })
+    world(on, { live: { tokens: 200000 }, rawMax: 362000, commands: ['ttw-keepwarm', 'ttw-cache-tax'] })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
     expect(await bandOf($)).toBe(null)
@@ -1349,7 +1353,7 @@ describe('the band above the prompt', () => {
     // Use the mutable environment answers on each lifecycle event.
     await $.session.start({ ...bandSession, cwd: '/first/alpha' })
     expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  alpha', '🌿  one'])
-    await $.command.run(run('keepwarm', '6h'))
+    await $.command.run(run('ttw-keepwarm', '6h'))
     const beforeTurn = w.invalidations.length
     env.root = '/second/beta'
     env.vcs = gitCopy('/second/beta', 'two')
@@ -1523,7 +1527,7 @@ describe('the cache read is a per-turn quantity, not a size held', () => {
     const band = await bandOf($)
     // The count is what stops `2.2M` reading as a miscount beside a 155.2k context.
     expect(band?.text).toContain('14 calls / 2.2M cache / 99%')
-    const text = (await $.command.run(run('cache-tax', ''))).text
+    const text = (await $.command.run(run('ttw-cache-tax', ''))).text
     expect(text).toMatch(/cache       2,200,000 tokens served from cache this turn over 14 calls — 99% of the turn's prompt, ≈14 × the 155\.2k context/)
     // The old line claimed a share of context and capped it at 100%; that claim is gone.
     expect(text).not.toMatch(/% of context/)
@@ -1544,7 +1548,7 @@ describe('the cache read is a per-turn quantity, not a size held', () => {
     world(on, { live: { tokens: 200000 } })
     await $.session.start(session)
     await $.turn.complete(turn())
-    const text = (await $.command.run(run('cache-tax', ''))).text
+    const text = (await $.command.run(run('ttw-cache-tax', ''))).text
     expect(text).toMatch(/cache       200,000 tokens served from cache this turn over 1 call — 99% of the turn's prompt\n/)
     // A multiple is only named when the call count explains it; one call cannot.
     expect(text).not.toMatch(/≈1 ×/)
@@ -1557,7 +1561,7 @@ describe('the card reports both surfaces', () => {
     mock.clock(on, { now: START })
     world(on, { live: { tokens: 200000 }, surfaces: ['desktop', 'vscode'] })
     await $.session.start(session)
-    const text = (await $.command.run(run('cache-tax', ''))).text
+    const text = (await $.command.run(run('ttw-cache-tax', ''))).text
     expect(text).toMatch(/surfaces    captured vscode · live desktop, vscode/)
   })
 
@@ -1565,7 +1569,7 @@ describe('the card reports both surfaces', () => {
     mock.clock(on, { now: START })
     world(on, { live: { tokens: 200000 }, surfaces: [] })
     await $.session.start({ ...session, surface: null })
-    const text = (await $.command.run(run('cache-tax', ''))).text
+    const text = (await $.command.run(run('ttw-cache-tax', ''))).text
     expect(text).toMatch(/surfaces    captured \(none\) · live \(none\)/)
   })
 })
@@ -1592,7 +1596,7 @@ describe('status-line notices', () => {
     // No cold write this turn, so the notice is cleared and the line is the hint
     // line again — which is what the band surface shows when no notice is up.
     // Two turns in this session accumulated 400k cached tokens.
-    expect(w.status.at(-1)).toBe('off · 400k session, 93% saved · /keepwarm to arm the window · /cache-tax for the full card')
+    expect(w.status.at(-1)).toBe('off · 400k session, 93% saved · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card')
   })
 
   test('a notice outranks the fallback on a surface the band never reaches', async ($, on) => {
@@ -1683,10 +1687,10 @@ describe('status-line notices', () => {
 
   test('the command-name clash stays a transcript line, never a status notice', async ($, on) => {
     mock.clock(on, { now: START })
-    const w = world(on, { commands: ['keepwarm'] })
+    const w = world(on, { commands: ['ttw-keepwarm'] })
     await $.session.start(session)
     // The setup diagnostic is read back later, so it keeps to the transcript.
-    expect(w.logs.join('\n')).toMatch(/\/keepwarm is already registered by another plugin/)
+    expect(w.logs.join('\n')).toMatch(/\/ttw-keepwarm is already registered/)
     expect(w.status.join('\n')).not.toMatch(/already registered/)
   })
 })
@@ -1709,10 +1713,10 @@ describe('the line the band frees', () => {
     const w = world(on, { live: { tokens: 200000 }, rawMax: 362000 })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    await $.command.run(run('keepwarm', '6h'))
+    await $.command.run(run('ttw-keepwarm', '6h'))
     // Armed and warm: a ping is already coming, so there is nothing to suggest
     // and the line does not invent one.
-    expect(w.status.at(-1)).toBe('on · ends 7:00pm · ping at 1:50pm · 200k session, 93% saved · /cache-tax for the full card')
+    expect(w.status.at(-1)).toBe('on · ends 7:00pm · ping at 1:50pm · 200k session, 93% saved · /ttw-cache-tax for the full card')
   })
 
   test('a window that stopped says why, and offers to start another', async ($, on) => {
@@ -1720,14 +1724,14 @@ describe('the line the band frees', () => {
     const w = world(on, { live: { tokens: 200000 }, rawMax: 362000 })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    await $.command.run(run('keepwarm', '6h'))
+    await $.command.run(run('ttw-keepwarm', '6h'))
     // The first ping fires 50m in, and this build's fork answers nothing-to-fork,
     // so the window stops there. A stopped window is not an unarmed one, and the
     // line is the only place that difference is visible outside the card.
     await clock.advance(51 * MIN)
     await flush()
     expect(w.status.at(-1)).toBe(
-      'stopped: ping not sent (nothing-to-fork) · 200k session, 93% saved · /keepwarm to arm the window · /cache-tax for the full card',
+      'stopped: ping not sent (nothing-to-fork) · 200k session, 93% saved · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card',
     )
   })
 
@@ -1752,7 +1756,7 @@ describe('the session read total', () => {
     await $.session.start(session)
     await $.turn.complete(turn())
     await $.turn.complete(turn())
-    const card = await $.command.run(run('cache-tax', ''))
+    const card = await $.command.run(run('ttw-cache-tax', ''))
     // Two turns of the fixture's 200k read each.
     expect(card.text).toMatch(/usage       400,000 tokens served from cache over 2 turns since \/clear/)
   })
@@ -1762,7 +1766,7 @@ describe('the session read total', () => {
     world(on, { live: { tokens: 200000 } })
     await $.session.start(session)
     await $.turn.complete(turn())
-    const card = await $.command.run(run('cache-tax', ''))
+    const card = await $.command.run(run('ttw-cache-tax', ''))
     expect(card.text).toMatch(/over 1 turn since \/clear/)
   })
 
@@ -1792,7 +1796,7 @@ describe('the session read total', () => {
     await $.session.start(session)
     await $.turn.complete(turn())
     await $.session.end({ reason: 'clear', sessionId: 'S1', resume: {} as any })
-    const card = await $.command.run(run('cache-tax', ''))
+    const card = await $.command.run(run('ttw-cache-tax', ''))
     expect(card.text).not.toMatch(/usage/)
     expect(card.text).not.toMatch(/session read/)
   })
@@ -1811,14 +1815,14 @@ describe('approved band and status split', () => {
     // 362k less 20k against a 200k context leaves 142k to go.
     expect(band?.text).toBe('☂  Showers  200k / 362k (55%)  ·  ▄▄  ·  steady  ·  142k to go (39.2%)  ·  1 call / 200k cache / 99%')
     // No warming state, ping, money, or hints in band
-    expect(band?.text).not.toMatch(/keepwarm|ping|left|\$|\/keepwarm|\/cache-tax/)
+    expect(band?.text).not.toMatch(/ttw-keepwarm|ping|left|\$|\/ttw-keepwarm|\/ttw-cache-tax/)
 
-    // 2. Status unarmed: off · signed effect · /keepwarm to arm the window · /cache-tax for the full card
-    expect(w.status.at(-1)).toBe('off · 400k session, 93% saved · /keepwarm to arm the window · /cache-tax for the full card')
+    // 2. Status unarmed: off · signed effect · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card
+    expect(w.status.at(-1)).toBe('off · 400k session, 93% saved · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card')
 
-    // 3. Status armed: on · ends <clock> · [ping] · signed effect · /cache-tax for the full card
-    await $.command.run(run('keepwarm', '6h'))
-    expect(w.status.at(-1)).toBe('on · ends 7:00pm · ping at 1:50pm · 400k session, 93% saved · /cache-tax for the full card')
+    // 3. Status armed: on · ends <clock> · [ping] · signed effect · /ttw-cache-tax for the full card
+    await $.command.run(run('ttw-keepwarm', '6h'))
+    expect(w.status.at(-1)).toBe('on · ends 7:00pm · ping at 1:50pm · 400k session, 93% saved · /ttw-cache-tax for the full card')
     // Separate state and time with middot not comma
     expect(w.status.at(-1)).not.toContain('keepwarm on,')
   })
@@ -1909,7 +1913,7 @@ describe('approved band and status split', () => {
     // The distance follows the history, so the fill is no longer beside it.
     expect(band?.text).toContain('142k to go (39.2%)')
     expect(band?.text).not.toContain('136.6k')
-    const card = (await $.command.run(run('cache-tax', ''))).text
+    const card = (await $.command.run(run('ttw-cache-tax', ''))).text
     expect(card).toMatch(/free        136,600 tokens left in the window \(37\.7%\)/)
   })
 
@@ -1959,10 +1963,10 @@ describe('approved band and status split', () => {
     const band = await bandOf($)
     expect(band?.text).not.toContain('n/a')
     expect(band?.text).not.toMatch(/[-+]\$/)
-    expect(w.status.at(-1)).toBe('off · n/a · /keepwarm to arm the window · /cache-tax for the full card')
+    expect(w.status.at(-1)).toBe('off · n/a · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card')
 
-    await $.command.run(run('keepwarm', '6h'))
-    expect(w.status.at(-1)).toBe('on · ends 7:00pm · ping at 1:50pm · n/a · /cache-tax for the full card')
+    await $.command.run(run('ttw-keepwarm', '6h'))
+    expect(w.status.at(-1)).toBe('on · ends 7:00pm · ping at 1:50pm · n/a · /ttw-cache-tax for the full card')
   })
 
   // A zero effect cannot be reached through the engine fixtures: it needs a model
@@ -2014,7 +2018,7 @@ describe('approved band and status split', () => {
     expect(band?.text).toBe('☀  Clear  0 / 362k (0%)')
     expect(band?.text).not.toContain('cache')
     expect(band?.text).not.toContain('usage')
-    expect(band?.text).not.toMatch(/keepwarm|ping|left|\$|\/keepwarm|\/cache-tax/)
+    expect(band?.text).not.toMatch(/ttw-keepwarm|ping|left|\$|\/ttw-keepwarm|\/ttw-cache-tax/)
     // Effect is omitted when ctx is 0
     expect(w.status.at(-1)).toBe(NO_CONTEXT_HINT_FOOTER)
   })
@@ -2032,7 +2036,7 @@ describe('approved band and status split', () => {
     // The session total is on the status line, not the band.
     expect(band?.text).not.toContain('session')
 
-    const card = await $.command.run(run('cache-tax', ''))
+    const card = await $.command.run(run('ttw-cache-tax', ''))
     expect(card.text).toMatch(/cache       none served from cache over 1 call — the last turn reported nothing/)
   })
 })

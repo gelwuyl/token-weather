@@ -15,13 +15,14 @@ function once(source, before, after) {
   return source.replace(before, after)
 }
 let source = original.replaceAll('token-tax-weather', name)
-  .replaceAll('cache-tax', 'preview-cache-tax').replaceAll('keepwarm', 'preview-keepwarm')
+  .replaceAll('ttw-', 'preview-ttw-')
 source = once(source, 'export const register: Register = on => {', 'const registerCandidate: Register = on => {')
 source = once(source, "const PING_PROMPT = 'Reply with the single word: warm'\n", '')
 source = once(source, 'reply = await $.model.fork({ prompt: PING_PROMPT })',
   "reply = await Promise.resolve<Awaited<ReturnType<EngineInterface['model']['fork']>>>({ isAnswered: false, reason: 'nothing-to-fork' })")
-source = once(source, "  on('command.run', { command: 'preview-keepwarm' }, async ($, e) => {",
-  "  on('command.run', { command: 'preview-keepwarm' }, async ($, e) => {\n    if (e.command === 'preview-keepwarm') return { text: 'Paid warming is disabled in this development preview.' }")
+const warmingHandler = "  on('command.run', { command: 'preview-ttw-keepwarm' }, async ($, e, next) => {\n    if (!claimed.has(e.command)) return next(e)"
+source = once(source, warmingHandler,
+  `${warmingHandler}\n    if (e.command === 'preview-ttw-keepwarm') return { text: 'Paid warming is disabled in this development preview.' }`)
 source = once(source, '$.ui.status(text)', 'void text')
 source = once(source, '    $.clock.after(3000, () => { void publish($, s) })\n    return r',
   "    $.clock.after(3000, () => { void publish($, s) })\n    $.ui.toast('0.5.0 development preview enabled. Installed 0.4.27 is unchanged.')\n    return r")

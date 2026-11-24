@@ -81,6 +81,15 @@ terminal demo, older-host certification project, state migration, new settings,
 or public API. Optional newer interfaces and existing compatible primitives
 avoid needless breakage without claiming native tests on older hosts.
 
+### Slash command names
+
+The 0.5.0 candidate registers `/ttw-keepwarm`, `/ttw-cache-tax`, and
+`/ttw-cache-tax-diagnostic` instead of the unprefixed names. Argument handling,
+warming, reports, and store keys stay unchanged. No legacy aliases are added.
+The mod skips occupied names and does not answer calls for names it did not
+claim. The session-local native development preview keeps a distinct
+`/preview-ttw-` namespace and does not arm warming.
+
 ## Testing Decisions
 
 Keep the highest existing test seam: the engine event fixtures and the engine's

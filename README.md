@@ -5,7 +5,7 @@
 Every long-running agent session lives under atmospheric pressure. Context accumulates turn by turn, the prompt cache cools in the silence between human thoughts, and autocompaction looms at the window's edge. `token-tax-weather` gives this invisible physics a visible, unobtrusive horizon right where you compose your next thought:
 
 - **The AbovePrompt band** charts the live weather of your context window: current atmospheric fill, remaining headroom before `/autocompact`, a 3-bar trajectory sparkline, directional delta trend, turn cache efficiency, and token generation speed.
-- **The status line** anchors persistent telemetry beside the model picker: whether `/keepwarm` is armed, absolute clock times for the next ping and window expiry, cumulative session tokens saved, and the model's rate discount — or, where no connected surface can paint the band, the context facts themselves.
+- **The status line** anchors persistent telemetry beside the model picker: whether `/ttw-keepwarm` is armed, absolute clock times for the next ping and window expiry, cumulative session tokens saved, and the model's rate discount — or, where no connected surface can paint the band, the context facts themselves.
 - **A notice** briefly supersedes the status line when a threshold is breached or an action demands attention: cold resumes, expiring caches, and unbudgeted writes.
 
 ## Install
@@ -31,18 +31,18 @@ claude plugin install token-tax-weather@token-tax-weather
 
 | Command | What it does |
 | --- | --- |
-| `/keepwarm` | Arms a six-hour warming window, pinging after 50 minutes of idle |
-| `/keepwarm 90m`, `/keepwarm 2h30m`, `/keepwarm 6h` | Arms a window of that length |
-| `/keepwarm 6h every 20m` | Starts the search at a 20-minute idle interval; the window must precede `every`. The interval then converges as pings bracket the provider TTL |
-| `/keepwarm always` | Six-hour window, for `cache-tax` compatibility; not unbounded, not remembered across sessions |
-| `/keepwarm off` | Disarms warming |
-| `/keepwarm status` | Reports what is armed |
-| `/cache-tax` | The full card: cache state, context, window, autocompact threshold, token counts, rates, price comparison, warming break-even |
-| `/cache-tax-diagnostic` | Read-only report of whether the host exposes pricing; prints no settings values |
+| `/ttw-keepwarm` | Arms a six-hour warming window, pinging after 50 minutes of idle |
+| `/ttw-keepwarm 90m`, `/ttw-keepwarm 2h30m`, `/ttw-keepwarm 6h` | Arms a window of that length |
+| `/ttw-keepwarm 6h every 20m` | Starts the search at a 20-minute idle interval; the window must precede `every`. The interval then converges as pings bracket the provider TTL |
+| `/ttw-keepwarm always` | Six-hour window, for `cache-tax` compatibility; not unbounded, not remembered across sessions |
+| `/ttw-keepwarm off` | Disarms warming |
+| `/ttw-keepwarm status` | Reports what is armed |
+| `/ttw-cache-tax` | The full card: cache state, context, window, autocompact threshold, token counts, rates, price comparison, warming break-even |
+| `/ttw-cache-tax-diagnostic` | Read-only report of whether the host exposes pricing; prints no settings values |
 
-- **There is no `/keepwarm on`.** Run bare `/keepwarm` to arm it. A displayed `on` is an operational state label, not an executable command.
+- **There is no `/ttw-keepwarm on`.** Run bare `/ttw-keepwarm` to arm it. A displayed `on` is an operational state label, not an executable command.
 
-### How `/keepwarm` works
+### How `/ttw-keepwarm` works
 
 **Warming is an actual model request, not an HTTP header.** It is a conversation kept alive across silence. Prompt caching is provider-side: the host keeps the processed token prefix in memory, bills a fraction of the input rate to read it, and evicts it after an unadvertised idle duration. Re-sending the prefix resets that timer. A ping does not petition a server to preserve state — it *exercises* the cache, which is the singular physical event that keeps it warm.
 
@@ -54,7 +54,7 @@ claude plugin install token-tax-weather@token-tax-weather
   The call is tool-less, routed through your session's existing authenticated path, and the trailing ping word is never cached.
 - **Survival is verified empirically, never assumed.** The reply returns the engine's verified token counts:
   - `read > 0` and `write < 10% read`: The prefix was served warm; the window remains safely armed.
-  - `read 0` or a write comparable to the read: The cache has evaporated; the window disarms immediately, logging `the cache was gone` to the status line and `/cache-tax`.
+  - `read 0` or a write comparable to the read: The cache has evaporated; the window disarms immediately, logging `the cache was gone` to the status line and `/ttw-cache-tax`.
 
 ### How the ping interval converges
 
@@ -151,7 +151,7 @@ The composer is where intent becomes a prompt. The band sits directly above it, 
 - **The turn cache slot unifies three interdependent facts** — model calls, cache volume, and hit rate. Dividing cache volume by calls reveals the effective context carried per step.
 - **`cache` reports zero rather than fading into silence.** A cold turn explicitly prints `0 cache / 0%`, confirming the cache served nothing rather than leaving the operator to wonder if telemetry dropped.
 - **The session token count lives on the status line**, keeping the AbovePrompt band dedicated to the tactical dynamics of the current turn.
-- **The fill is the engine's reported input side, not a synthetic sum of category estimates.** It represents the exact input tokens the model processed (uncached, cache-read, and cache-written combined). `/cache-tax` prints both `context` and `rows` side by side so discrepancies in local category estimates remain transparent.
+- **The fill is the engine's reported input side, not a synthetic sum of category estimates.** It represents the exact input tokens the model processed (uncached, cache-read, and cache-written combined). `/ttw-cache-tax` prints both `context` and `rows` side by side so discrepancies in local category estimates remain transparent.
 - **Headroom is reported solely as `to go` to compaction.** Rather than confusing users with multiple conflicting free-space numbers, `to go` measures the true operational distance from current fill to the autocompact threshold.
 
 ## The status line
@@ -176,9 +176,9 @@ The composer is where intent becomes a prompt. The band sits directly above it, 
 | a resumed session | a cold-resume notice has to be shown before any turn runs |
 | a prompt is sent | the surface is certainly live by then, and a guard notice belongs to the prompt it warns about |
 | a turn finishes | the context, the cache figure and the price have all changed |
-| `/keepwarm` is run, and when a window arms or stops | the state it reports is the thing that just changed |
+| `/ttw-keepwarm` is run, and when a window arms or stops | the state it reports is the thing that just changed |
 
-**So the row names moments, not waits.** A countdown written into a row that does not tick decays where it sits: `6h00m left`, read forty minutes later, overstates what is left by forty minutes, and nothing on the row corrects it. A clock time says the same thing at every reading, which is why the row writes `ends 7:00pm` and `ping at 1:50pm` and stays true until the next paint. **The `/cache-tax` card keeps its durations** — it is a printout, read as it is written, and there the wait is the useful figure.
+**So the row names moments, not waits.** A countdown written into a row that does not tick decays where it sits: `6h00m left`, read forty minutes later, overstates what is left by forty minutes, and nothing on the row corrects it. A clock time says the same thing at every reading, which is why the row writes `ends 7:00pm` and `ping at 1:50pm` and stays true until the next paint. **The `/ttw-cache-tax` card keeps its durations** — it is a printout, read as it is written, and there the wait is the useful figure.
 
 **Switching to another session shows that session's own row**, painted at its own last event. Because a notice is put on this row and taken off again at the end of its turn, it is a **thing to read now** rather than a durable state: visible for at least the turn it belongs to, and a cold-write notice for the turn after it as well.
 
@@ -190,38 +190,38 @@ The composer is where intent becomes a prompt. The band sits directly above it, 
 | --- | --- | --- | --- |
 | **resume** | `cold resume · first message ≈<usd>` | a resumed or forked session's prompt cache is likely expired | at the end of the turn it belongs to |
 | **guard** | `cold <age> · re-write ≈<usd> · sending` | a prompt is sent after the estimated cache lifetime has elapsed | at the end of the turn it belongs to |
-| **cold write** | `cold write <tokens> · <usd> · /keepwarm` | a turn records a large fresh cache write | at the end of the turn *after* it, since it is raised at the end of its own |
+| **cold write** | `cold write <tokens> · <usd> · /ttw-keepwarm` | a turn records a large fresh cache write | at the end of the turn *after* it, since it is raised at the end of its own |
 
 ```text
 cold resume · first message ≈$4.01
 cold 2h00m · re-write ≈$4.01 · sending
-cold write 200.5k · $4.01 · /keepwarm
+cold write 200.5k · $4.01 · /ttw-keepwarm
 ```
 
-**A figure the plugin cannot price reads `n/a`**, and the resume form then falls back to `cold resume · the next message re-writes the context`. A guard never blocks or drops a prompt. The rates behind each figure are in `/cache-tax`.
+**A figure the plugin cannot price reads `n/a`**, and the resume form then falls back to `cold resume · the next message re-writes the context`. A guard never blocks or drops a prompt. The rates behind each figure are in `/ttw-cache-tax`.
 
 ### The desktop and terminal form, while the band is drawing
 
 ```text
-<state> · [ends <clock>] · [ping] · [<cost>] · [/keepwarm to arm the window] · /cache-tax for the full card
+<state> · [ends <clock>] · [ping] · [<cost>] · [/ttw-keepwarm to arm the window] · /ttw-cache-tax for the full card
 ```
 
 | # | Slot | Forms | Shown when | What it means |
 | --- | --- | --- | --- | --- |
 | 1 | **state** | `off` · `on` · `stopped: <reason>` | Always | `stopped` names why a window gave up **early**, which is what tells a failure from a window that simply ran out its hours — that one reads `off`, as an unarmed window does |
-| 2 | **window** | `ends <clock>` | A warming window is armed | When the window `/keepwarm` armed runs out — a budget this plugin chose, not a cache lifetime a provider promised |
+| 2 | **window** | `ends <clock>` | A warming window is armed | When the window `/ttw-keepwarm` armed runs out — a budget this plugin chose, not a cache lifetime a provider promised |
 | 3 | **ping** | `ping at <clock>` · `(held <gap>)` · `(went at <gap>)` · `ping after first turn` · `ping after next turn` | A warming window is armed | The gap is what the last ping proved about the provider's TTL, and it moved the interval the next ping uses. The two `ping after` forms stand in for the time while there is no warm reading to count from |
 | 4 | **cost** | `<tokens> session, <saving>% saved` · `n/a` | A context exists | **Session savings and rate discount.** Shows total cache tokens saved across all turns since `/clear`, paired with the model's rate discount. Displays `0 session, 93% saved` before any turn has hit cache. |
-| 5 | **arm hint** | `/keepwarm to arm the window` | No warming window is armed | The command that changes the state in slot 1 |
-| 6 | **card hint** | `/cache-tax for the full card` | Always | Everything this row has no width for |
+| 5 | **arm hint** | `/ttw-keepwarm to arm the window` | No warming window is armed | The command that changes the state in slot 1 |
+| 6 | **card hint** | `/ttw-cache-tax for the full card` | Always | Everything this row has no width for |
 
 ```text
-off · 41.6M session, 93% saved · /keepwarm to arm the window · /cache-tax for the full card
-on · ends 7:00pm · ping at 1:50pm · 41.6M session, 93% saved · /cache-tax for the full card
-on · ends 7:00pm · ping at 2:40pm (held 50m) · 41.6M session, 93% saved · /cache-tax for the full card
-on · ends 7:00pm · ping at 2:15pm (went at 50m) · 41.6M session, 93% saved · /cache-tax for the full card
-on · ends 7:00pm · ping after first turn · 93% saved · /cache-tax for the full card
-stopped: ping not sent (nothing-to-fork) · 41.6M session, 93% saved · /keepwarm to arm the window · /cache-tax for the full card
+off · 41.6M session, 93% saved · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card
+on · ends 7:00pm · ping at 1:50pm · 41.6M session, 93% saved · /ttw-cache-tax for the full card
+on · ends 7:00pm · ping at 2:40pm (held 50m) · 41.6M session, 93% saved · /ttw-cache-tax for the full card
+on · ends 7:00pm · ping at 2:15pm (went at 50m) · 41.6M session, 93% saved · /ttw-cache-tax for the full card
+on · ends 7:00pm · ping after first turn · 93% saved · /ttw-cache-tax for the full card
+stopped: ping not sent (nothing-to-fork) · 41.6M session, 93% saved · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card
 ```
 
 **The cost slot pairs session tokens with the rate discount.** The **session tokens** count what the cache has saved across all completed turns since `/clear` (`0 session` before the first cached turn). The **saving** is what a carried token costs against an uncarried one. **A surcharge or a zero keeps its signed money** — `+$0.03`, `+$0.00` — because a percentage could not say it. **No rates at all is `n/a`**.
@@ -254,7 +254,7 @@ off · no context yet
 
 ## Rates and price comparison
 
-**Providers quote rates per million tokens, but a rate is not a bill.** `/cache-tax` translates raw rates into concrete dollars for the exact context currently in memory, comparing three distinct scenarios against the uncached baseline:
+**Providers quote rates per million tokens, but a rate is not a bill.** `/ttw-cache-tax` translates raw rates into concrete dollars for the exact context currently in memory, comparing three distinct scenarios against the uncached baseline:
 
 ```text
 cost        for 66.7k tokens   no cache $0.03 = 100%
@@ -292,7 +292,7 @@ export const RATES: Record<string, Rates> = {
 
 - **Local token counts and the engine's free context breakdown.** That is what the readout is built from.
 - **Diagnostics print no settings values.**
-- **No automatic warming, and no provider probe.** An explicitly armed `/keepwarm` window does send model requests.
+- **No automatic warming, and no provider probe.** An explicitly armed `/ttw-keepwarm` window does send model requests.
 - **Prompt-cache observations do not establish an OpenRouter response-cache hit.** This plugin neither controls nor reports that separate cache's TTL or HIT/MISS.
 
 ## Development
@@ -320,4 +320,4 @@ findings are separate from hook, manifest, and TypeScript validation.
 
 ## Relation to cache-tax
 
-**This supersedes [`cache-tax`](https://www.npmjs.com/package/cache-tax) 2.1.3** and registers the same `/keepwarm` and `/cache-tax` commands. Enable only one; a plugin that finds the names already taken skips them and reports the conflict.
+**This supersedes [`cache-tax`](https://www.npmjs.com/package/cache-tax) 2.1.3.** Starting with 0.5.0, type `/ttw-` to find all three Token Tax Weather commands. The old unprefixed commands are not registered as aliases. Enable only one cache plugin to avoid duplicate telemetry.
