@@ -1,0 +1,45 @@
+# Native Desktop development preview
+
+The acceptance preview runs inside the **actual Desktop composer**, not in a
+Browser reconstruction. It is a separate session-local development plugin;
+the installed `token-tax-weather` marketplace copy is not updated.
+
+## Staging
+
+`stage-native.mjs` reads the candidate hooks module and writes a new preview
+plugin folder. Pass the current plugin-authoring skill's absolute session folder
+plus `token-tax-weather-preview` as its argument. It refuses an existing target
+rather than silently overwriting another preview. Validate the generated plugin
+with the matching engine before ending the turn that stages it.
+
+The preview preserves the candidate's renderer, real project readings, refresh
+and clipboard handlers. The generator makes only development-safety adaptations:
+
+- Separate plugin name and `preview-` command names avoid installed command
+  ownership conflicts and isolate persistent store values.
+- The warming command refuses to arm, and the paid fork call is removed as a
+  second safeguard. No preview model request is sent.
+- The installed status line is left alone; the preview does not write a duplicate.
+- While a valid preview band exists, an AbovePromptList hook leaves out the old
+  plugin's band in this session only. If the preview produces no band, the old
+  one is retained. Other plugins' rows are unchanged.
+- A load toast identifies the development preview, not a completed native test.
+
+The preview manifest records the candidate source hash for reproducibility.
+None of these preview-only adaptations is made to the release module.
+
+## What counts as evidence
+
+The plugin-authoring engine loads or asks to enable the staged mod at turn end.
+A staged folder or successful validation is not a successful load. A successful
+load notice is not proof of correct paint or clipboard delivery either.
+
+Inspect the native composer: folder and branch must share a line above weather,
+with no double inset or broken narrow labels. Press folder and branch and inspect
+the toast and pasted clipboard text. Existing commands and telemetry must remain
+usable. Only observed outcomes count; record any refusal or missing behaviour.
+Do not start the Stage B judge until Stage A has a meaningful native demonstration.
+
+Removal or refresh of the development copy is separate from an installed plugin
+update. No global settings, CLI interface demo, installed copy reload, Desktop
+restart, merge or push is part of this preview.

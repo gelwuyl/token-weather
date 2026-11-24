@@ -1,5 +1,6 @@
 import type {
   BoxProps,
+  ButtonProps,
   CommandSpec,
   ElementConstructor,
   EngineInterface,
@@ -9,6 +10,8 @@ import type {
   SettingsReadArgs,
   SettingsSource,
   TextProps,
+  UiPressArgument,
+  VcsDetectResult,
 } from 'claude-code'
 
 // token-tax-weather — supersedes the Original Mod (cache-tax 2.1.3).
@@ -186,6 +189,20 @@ export type State = {
   now: number
   /** The surface this session runs on: the band is raised on `desktop` and `terminal` only. */
   surface: string
+  /**
+   * The project root, absolute, and its last path segment: the environment row's
+   * folder, which a press copies whole. Empty where the host reports no root.
+   */
+  rootPath: string
+  folder: string
+  /**
+   * The branch checked out in the session's repository, or empty outside one (or
+   * when no reading succeeds). A detached Git HEAD reads `@<7-character revision>`.
+   * Re-read at session start, on each completed main turn and on clear.
+   */
+  branch: string
+  /** What a branch press copies: the branch itself, or the bare short revision when detached. */
+  branchCopy: string
   /**
    * The one-off line pinned on the status line ahead of the readout, or null for
    * none. It carries a cache-state notice — a cold resume, a cold send, a recorded
@@ -737,6 +754,96 @@ async function refreshWindow($: EngineInterface, s: State) {
   }
 }
 
+// Terminal cells a character takes: two for emoji and East Asian wide forms, one
+// otherwise. Coarse on purpose — the display budget only has to be safe, not exact.
+function cells(ch: string): number {
+  const cp = ch.codePointAt(0) ?? 0
+  const wide = (cp >= 0x1100 && cp <= 0x115f) || (cp >= 0x2e80 && cp <= 0xa4cf) ||
+    (cp >= 0xac00 && cp <= 0xd7a3) || (cp >= 0xf900 && cp <= 0xfaff) ||
+    (cp >= 0xfe30 && cp <= 0xfe6f) || (cp >= 0xff00 && cp <= 0xff60) ||
+    (cp >= 0xffe0 && cp <= 0xffe6) || (cp >= 0x1f300 && cp <= 0x1faff) ||
+    (cp >= 0x20000 && cp <= 0x3fffd)
+  return wide ? 2 : 1
+}
+const widthOf = (text: string) => [...text].reduce((n, ch) => n + cells(ch), 0)
+
+/** The text cut to `max` cells, its last cell an ellipsis when anything was dropped. */
+function clip(text: string, max: number): string {
+  if (widthOf(text) <= max) return text
+  let out = ''
+  let used = 0
+  for (const ch of text) {
+    if (used + cells(ch) > Math.max(max - 1, 0)) break
+    out += ch
+    used += cells(ch)
+  }
+  return `${out}…`
+}
+
+// The environment row's width budget, in cells. The band's column insets both sides
+// by one; a Button draws chrome the Browser mockup cannot measure, so each reserves a
+// fixed allowance; the emoji is two cells and the two spaces after it two more.
+const ENV_INSET = 2
+const ENV_CHROME = 4
+const ENV_SEPARATOR = '  ·  '
+const ENV_LEAD = 4
+const ENV_MIN_NAME = 4
+
+/**
+ * The folder and branch buttons, as one non-wrapping row for the band to stack above
+ * the weather row. Null where the host reports no folder: with no root there is no
+ * row, and with no branch there is no branch button and no separator. Each plain,
+ * dim Button keeps its full text as its accessible name; the display text is cut to
+ * the budget so the row stays on one line, the folder first — a branch that cannot
+ * keep a few characters beside it is dropped whole rather than left dangling. A Text
+ * child truncates at the end as the backstop where the real width runs shorter.
+ */
+function envRow(
+  Box: ElementConstructor<BoxProps>,
+  Text: ElementConstructor<TextProps>,
+  Button: ElementConstructor<ButtonProps>,
+  columns: number,
+  s: State,
+  copy: (text: string, press: UiPressArgument, label: string) => Promise<void>,
+): RenderElement | null {
+  if (!s.rootPath && !s.folder) return null
+  const folder = s.folder || s.rootPath
+  const branch = s.branch
+  const room = columns - ENV_INSET
+  const aloneName = Math.max(room - ENV_CHROME - ENV_LEAD, ENV_MIN_NAME)
+  const pairName = room - 2 * (ENV_CHROME + ENV_LEAD) - widthOf(ENV_SEPARATOR)
+  let folderShown = clip(folder, aloneName)
+  let branchShown = ''
+  if (branch && pairName >= widthOf(folder) + widthOf(branch)) {
+    folderShown = folder
+    branchShown = branch
+  } else if (branch && pairName >= 2 * ENV_MIN_NAME) {
+    // The folder keeps what it needs, down to the floor the branch is owed.
+    const folderRoom = Math.min(widthOf(folder), pairName - ENV_MIN_NAME)
+    folderShown = clip(folder, folderRoom)
+    branchShown = clip(branch, pairName - folderRoom)
+  }
+  const button = (key: string, icon: string, full: string, shown: string, text: string) =>
+    Box({
+      flexShrink: 1, minWidth: 0,
+      children: [
+        Button({
+          key, label: `${icon}  ${full}`, plain: true, dimColor: true,
+          onPress: press => copy(text, press, key === 'env-folder' ? 'Folder path' : 'Branch'),
+          children: [Text({ dimColor: true, wrap: 'truncate-end', children: `${icon}  ${shown}` })],
+        }),
+      ],
+    })
+  const children: RenderElement[] = [button('env-folder', '📁', folder, folderShown, s.rootPath || s.folder)]
+  if (branchShown) {
+    children.push(
+      Box({ flexShrink: 0, children: [Text({ dimColor: true, children: ENV_SEPARATOR })] }),
+      button('env-branch', '🌿', branch, branchShown, s.branchCopy || branch),
+    )
+  }
+  return Box({ flexDirection: 'row', flexWrap: 'nowrap', minWidth: 0, children })
+}
+
 /**
  * Width is the band's own box, not the viewport; a docked pane reduces it.
  * Only the sparkline and trend are dropped for width, never the token counts.
@@ -752,8 +859,10 @@ async function refreshWindow($: EngineInterface, s: State) {
 function band(
   Box: ElementConstructor<BoxProps>,
   Text: ElementConstructor<TextProps>,
+  Button: ElementConstructor<ButtonProps>,
   props: { bodyColumns: number },
   s: State,
+  copy: (text: string, press: UiPressArgument, label: string) => Promise<void>,
 ) {
   const columns = props.bodyColumns || 80
   const f = forecastFor(s.percent)
@@ -801,7 +910,13 @@ function band(
   if (s.calls > 0) parts.push(dim(`  ·  ${turnCacheText(s)}`))
   const speed = fmtSpeed(s.speedToksPerSec)
   if (speed) parts.push(dim(`  ·  ${speed}`))
-  return Box({ flexDirection: 'row', paddingX: 1, children: parts })
+  const weather = Box({ flexDirection: 'row', children: parts })
+  // Stacked band: the environment row on top, the weather row below. The column
+  // carries the one inset both rows share, so neither pads again; each row is its own
+  // line, so a long folder name never squeezes the sparkline. With no environment row
+  // the weather row sits alone under the same inset it always had.
+  const env = envRow(Box, Text, Button, columns, s, copy)
+  return Box({ flexDirection: 'column', paddingX: 1, children: env ? [env, weather] : [weather] })
 }
 
 // Status text is shared across connected surfaces. Use the fallback only when
@@ -1118,6 +1233,128 @@ export function freshState(): State {
     owns: false,
     window: 0, percent: 0, windowSource: null, free: 0, compactAt: null,
     history: [], now: 0, surface: '', notice: null,
+    rootPath: '', folder: '', branch: '', branchCopy: '',
+  }
+}
+
+// --- Environment readings ----------------------------------------------------
+// The folder and branch behind the band's environment row. Read only at session
+// start, on a completed main turn and on clear, never while rendering, and a
+// failed reading clears what it would have set rather than keeping a stale value.
+// Read-only throughout: no shell, no writes, no network, no settings.
+
+type EnvBranch = { label: string; copy: string }
+
+const FULL_REV = /^[0-9a-f]{7,64}$/i
+const GIT_COMMAND_MS = 5000
+
+function namedBranch(name: string): EnvBranch | undefined {
+  const n = name.trim()
+  return n && n.length <= 255 && !/[\r\n]/.test(n) ? { label: n, copy: n } : undefined
+}
+
+function detachedRev(rev: string): EnvBranch | undefined {
+  const r = rev.trim()
+  return FULL_REV.test(r) ? { label: `@${r.slice(0, 7)}`, copy: r.slice(0, 7) } : undefined
+}
+
+/** The last path segment of a project root, accepting Windows or POSIX separators. */
+function folderOf(root: string): string {
+  const segments = root.split(/[\\/]+/).filter(Boolean)
+  const last = segments.at(-1) ?? root
+  return segments.length === 1 && /^[A-Za-z]:$/.test(last) ? `${last}\\` : last
+}
+
+/** `rel` under `base`, with `.` and `..` resolved and base's separator style kept. */
+function joinPath(base: string, rel: string): string {
+  const windows = base.includes('\\') && !base.includes('/')
+  const lead = base.startsWith('\\\\') ? '\\\\' : /^[\\/]/.test(base) ? '/' : ''
+  const parts = base.split(/[\\/]+/).filter(Boolean)
+  for (const part of rel.split(/[\\/]+/)) {
+    if (!part || part === '.') continue
+    if (part === '..') parts.pop()
+    else parts.push(part)
+  }
+  return lead + parts.join(windows ? '\\' : '/')
+}
+
+/** HEAD read from the files, following a worktree's `.git` file to its own git directory. */
+async function branchFromHead($: EngineInterface, root: string): Promise<EnvBranch | undefined> {
+  try {
+    const dot = joinPath(root, '.git')
+    let head: string
+    try {
+      head = await $.fs.read(joinPath(dot, 'HEAD'))
+    } catch {
+      const pointer = /^gitdir:\s*(.+?)\s*$/m.exec(await $.fs.read(dot))?.[1]
+      if (!pointer) return undefined
+      const dir = /^([A-Za-z]:[\\/]|[\\/])/.test(pointer) ? pointer : joinPath(root, pointer)
+      head = await $.fs.read(joinPath(dir, 'HEAD'))
+    }
+    if (head.length > 1024) return undefined
+    const line = head.trim()
+    const ref = /^ref:\s*refs\/heads\/(.+)$/.exec(line)?.[1]
+    return ref ? namedBranch(ref) : detachedRev(line)
+  } catch {
+    return undefined
+  }
+}
+
+/** The last resort: two bounded Git commands, each trusted only on a clean exit. */
+async function branchFromGit($: EngineInterface, root: string): Promise<EnvBranch | undefined> {
+  const git = async (argv: string[]) => {
+    const r = await $.process.run(argv, { cwd: root, timeoutMs: GIT_COMMAND_MS })
+    return r.exitCode === 0 && !r.isStdoutTruncated && !r.isStderrTruncated ? r.stdout : undefined
+  }
+  try {
+    const name = await git(['git', 'symbolic-ref', '--short', '-q', 'HEAD'])
+    if (name !== undefined) {
+      const branch = namedBranch(name)
+      if (branch) return branch
+    }
+    const rev = await git(['git', 'rev-parse', '--short=7', 'HEAD'])
+    return rev === undefined ? undefined : detachedRev(rev)
+  } catch {
+    return undefined
+  }
+}
+
+async function readBranch($: EngineInterface, root: string): Promise<EnvBranch | undefined> {
+  let found: VcsDetectResult | undefined
+  try {
+    // Absent on an older host or rejected by this one; either leaves fallbacks open.
+    found = await $.vcs.detect({ path: root })
+  } catch { /* fall back to the files */ }
+  // Null is the host's answer that no repository is here: nothing else is asked.
+  if (found === null) return undefined
+  if (found) {
+    if (found.branch) return { label: found.branch, copy: found.branch }
+    // Only Git's revision is a SHA to shorten; another system's is not.
+    return found.vcs === 'git' && found.revision ? detachedRev(found.revision) : undefined
+  }
+  return (await branchFromHead($, root)) ?? (await branchFromGit($, root))
+}
+
+/**
+ * Re-reads the session's project root and branch into the state. `startCwd` is the
+ * session-start directory, used only when the root cannot be read at start; a root
+ * the host reports as empty is a session with none. Never rejects.
+ */
+async function refreshEnv($: EngineInterface, s: State, startCwd = '') {
+  try {
+    let root: string
+    try { root = await $.session.root() } catch { root = startCwd }
+    if (!root) {
+      s.rootPath = s.folder = s.branch = s.branchCopy = ''
+      return
+    }
+    s.rootPath = root
+    s.folder = folderOf(root)
+    const found = await readBranch($, root)
+    s.branch = found?.label ?? ''
+    s.branchCopy = found?.copy ?? ''
+  } catch {
+    s.branch = s.branchCopy = ''
   }
 }
 
@@ -1263,6 +1500,7 @@ export const register: Register = on => {
     // Keep the captured surface as a fallback if the live roster cannot be read.
     s.surface = e.surface ?? ''
     const now = await $.clock.now()
+    await refreshEnv($, s, e.cwd)
     await prune($, s, now)
     const saved = await $.store.get(deadlineKey(s))
     const savedEvery = await $.store.get(everyKey(s))
@@ -1317,8 +1555,22 @@ export const register: Register = on => {
   // this band and the Original Mod's status line would both speak for one session.
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
     if (!s.owns || e.props.hasSurvey || !s.window) return next(e)
-    const { Box, Text } = $.ui.resolve(e)
-    return band(Box, Text, e.props, s)
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const copy = async (text: string, press: UiPressArgument, label: string) => {
+      let message: string
+      try {
+        const result = await $.ui.copy({ text, surface: press.surface })
+        message = result.isCopied ? `${label} copied`
+          : result.reason === 'unanswered' ? `Copy not confirmed; it may have copied. ${label}: ${text}`
+          : result.reason === 'refused' ? `Copy was refused. ${label}: ${text}`
+          : result.reason === 'no-surface' ? `Copy unavailable on this surface. ${label}: ${text}`
+          : `Clipboard unavailable. ${label}: ${text}`
+      } catch {
+        message = `Could not copy ${label.toLowerCase()}. ${text}`
+      }
+      $.ui.toast(message, { timeoutMs: 4000 })
+    }
+    return band(Box, Text, Button, e.props, s, copy)
   })
 
   // When a /clear runs, session.end fires with reason 'clear'. Reset the session's
@@ -1330,6 +1582,7 @@ export const register: Register = on => {
       s.stopped = null
       resetForClear(s)
       s.sid = await $.session.id()
+      await refreshEnv($, s)
       await publish($, s)
     }
     return r
@@ -1496,6 +1749,8 @@ export const register: Register = on => {
     // The band's history: one reading per completed turn, oldest first.
     s.history.push(s.ctx)
     if (s.history.length > HISTORY) s.history = s.history.slice(-HISTORY)
+    // Before arm(): its paint, armed or not, is what redraws the band with the new values.
+    await refreshEnv($, s)
     await arm($, s)
     if (!s.deadline) await publish($, s)
     return r

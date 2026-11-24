@@ -1,5 +1,5 @@
 {
-  "description": "token-tax-weather: session.start, session.end, ui.render{AbovePrompt}, command.run{command=keepwarm|cache-tax|cache-tax-diagnostic}, prompt.submit, turn.step, turn.complete. A coloured band above the prompt, drawn on the desktop and terminal surfaces, with the status line as the fallback elsewhere. Supersedes cache-tax 2.1.3: user-supplied rates, warn-only guard, no automatic warming.",
+  "description": "token-tax-weather: session.start, session.end, ui.render{AbovePrompt}, command.run{command=keepwarm|cache-tax|cache-tax-diagnostic}, prompt.submit, turn.step, turn.complete. A coloured band above the prompt, drawn on the desktop and terminal surfaces, with the status line as the fallback elsewhere. Supersedes cache-tax 2.1.3: user-supplied rates, warn-only guard, no automatic warming. The band now opens with an environment row (click-to-copy folder path and branch) stacked above the weather row.",
   "modules": [
     "./register.ts"
   ]

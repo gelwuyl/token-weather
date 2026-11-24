@@ -79,6 +79,43 @@ The search halts once the bracket narrows to a two-minute margin, locking into t
 
 ## The band
 
+### Environment row (0.5.0)
+
+The band stacks the environment above the context weather, with both rows sharing
+one horizontal inset:
+
+```text
+📁  observatory  ·  🌿  feat/environment-band
+☁  Cloudy  164.1k / 362k (45%)
+```
+
+The folder is the last segment of the **session's project root**, including its
+own worktree, not the main checkout. Pressing it copies the full root path.
+The branch button copies the full branch name; detached Git HEAD is shown as
+`@1b1279d` and copies `1b1279d` without the decorative `@`. A folder outside a
+repository has no branch button or separator. If the host reports no root,
+only the weather row remains.
+
+Long labels shorten to keep the environment row on one line; their accessible
+names and copy payloads remain complete. Environment readings refresh at start,
+after a completed main turn, and on `/clear`, including while warming is armed.
+A host directory move appears at the next refresh. A shell-only `cd` does not
+change the session project root.
+
+Copies target the surface on which the button was pressed. A brief toast
+confirms a successful copy, distinguishes an unconfirmed result from failure,
+and reports when the clipboard is unavailable. Text included in a failure toast
+is for reference, not a guaranteed selectable clipboard fallback. No copy is
+reported successful without confirmation from the engine.
+
+See [the native Desktop development preview](preview/README.md) for the
+pre-deployment approach. It loads a separately named, warming-disabled copy into
+the actual Desktop session without updating the installed plugin. Native button
+sizing, host routing, and OS clipboard delivery require observation in that app;
+a Browser reconstruction is not acceptance evidence.
+
+### Context weather
+
 The composer is where intent becomes a prompt. The band sits directly above it, transforming the hidden physics of the engine into quiet peripheral awareness — so you sense the weight of the conversation and the proximity of compaction before you press Return.
 
 ```text
@@ -260,15 +297,26 @@ export const RATES: Record<string, Rates> = {
 
 ## Development
 
-```bash
-npx -y @anthropic-ai/claude-code@2.1.293 plugin test ./token-tax-weather
+Use the **2.1.330 engine executable** for these development commands; an older
+`claude` on PATH may not implement the same hooks. These commands run development
+tooling, not an interactive CLI demonstration.
+
+```powershell
+claude plugin test ./token-tax-weather
 ```
 
-```bash
-npx -y @anthropic-ai/claude-code@2.1.293 plugin validate ./token-tax-weather
+```powershell
+claude plugin validate ./token-tax-weather
 ```
 
-**Tests mount the real surface and inspect its drawn tree.** The engine generates API declarations under `.claude-plugin/types/` when it loads the plugin; they are gitignored. Type-check after those declarations exist.
+**Tests mount the engine's Desktop element contract and inspect and press its
+drawn tree.** They do not run the native Desktop painter or OS clipboard. The
+engine generates API declarations under `.claude-plugin/types/` when it loads
+the plugin; they are gitignored. For an unloaded worktree, type-check using the
+matching plugin-authoring declarations and the compiler options in their header
+from a temporary external config. Strict no-emit checking includes unused locals.
+The directory submission profile's pre-existing missing-license and missing-icon
+findings are separate from hook, manifest, and TypeScript validation.
 
 ## Relation to cache-tax
 
