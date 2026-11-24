@@ -7,10 +7,11 @@ context-weather row, without reducing the weather row's available width or
 repeating the host's permission mode or surface indicators.
 
 Approved on 2026-11-23, with the clarification that the user uses Claude Desktop,
-not the CLI interface. The pre-deployment deliverable is an interactive,
-Desktop-focused Browser mockup and engine verification of the Desktop render
-contract. It is not a native Desktop runtime demonstration. No development mod
-is enabled, and the installed Windows plugin remains at 0.4.27 until separately
+not the CLI interface. On 2026-11-24 the user rejected the Browser reconstruction
+as acceptance evidence and approved a temporary native Desktop development
+preview under a separate identity. The candidate must be seen in the actual
+Desktop composer; engine verification supports, but does not replace, that
+observation. The installed Windows plugin remains at 0.4.27 until separately
 approved. The prior band/status split remains a constraint; this blueprint
 supersedes the earlier execution plan, not its established telemetry semantics.
 
@@ -108,17 +109,23 @@ unused-local checking). Declarations and temporary compiler config remain
 unpublished build artifacts. Pre-existing directory-profile license/icon
 findings are outside this feature and must remain explicitly reported.
 
-The Browser mockup demonstrates a normal repository, detached HEAD, folder-only,
-narrow names, and copy feedback. Inspect screenshots at wide and narrow Desktop
-pane sizes, exercise its controls, and require zero Browser console errors.
-Where practical, use the implementation's layout/text rather than independently
-inventing a second model. Clearly label native rendering and clipboard as
-unverified. A Browser clipboard success does not certify Desktop ui.copy.
+The native preview uses a session-local development plugin and the candidate's
+actual renderer and real project readings, not a Browser reconstruction. Give it
+a separate plugin and command identity to coexist with the installed 0.4.27
+copy without changing settings or taking its commands. The preview must not
+arm warming or make paid model calls. Stage it in the current plugin-authoring
+session folder and validate before reporting it ready to load. Loading happens
+at turn end under the engine's own enablement gate. Verify the load notice and
+the actual Desktop band, inspect native screenshots at wide and narrow pane
+sizes, and press the folder/branch controls. A validation pass, staged files, or
+an enablement notice alone does not prove successful native paint or clipboard.
+Keep any unobserved native behaviour explicitly unverified. The rejected Browser
+prototype is not an acceptance deliverable.
 
 ### Quality bar and stopping condition
 
-Stage A ends with an interactive Desktop-focused Browser demonstration of the
-stacked row; tests do not replace that demonstration. Then a fresh judge audits
+Stage A ends with an interactive native Desktop demonstration of the stacked
+row; tests and the rejected Browser prototype do not replace that demonstration. Then a fresh judge audits
 the implementation and preview against this blueprint, and actionable gaps are
 fixed and rechecked. Stop with a committed, verified feature branch and preview
 for user review, or with a concrete blocker. Do not equate that checkpoint with
@@ -134,12 +141,13 @@ model calls, reload of the installed plugin, restart, merge, rebase, or push.
 | 2. Show the stacked environment row | A Desktop user sees folder and branch on one line above unchanged weather, including narrow panes. | 1 | Separate horizontal children in the column, single inset, keyed dim buttons, deterministic truncation, clean omission and existing gates. Avoid unsupported props; verify Desktop mount. |
 | 3. Keep the environment truthful | A Desktop user sees the current project folder and branch or detached revision after a turn or clear. | 1 | Primary detection, authoritative null, HEAD/worktree/process fallbacks, successful exit checks, root and branch changes with warming armed, failed reads clear stale values. No reads or processes during render. |
 | 4. Copy the complete environment value | A Desktop user pressing a shortened folder/branch gets the complete copy payload and honest result feedback. | 2 | Promise-returning handlers, press surface, complete path/branch/revision payloads, success, uncertainty, unavailable and exception feedback tested. Do not claim unconfirmed Desktop clipboard success. |
-| 5. Demonstrate and harden the Desktop candidate | The user can review the stacked Desktop design and its states before deciding on installation. | 2, 3, 4 | Interactive labelled Browser preview, inspected wide/narrow screenshots, zero console errors, docs matching behaviour, all verification gates and fresh judge pass. Native runtime remains explicitly unverified. |
+| 5. Demonstrate and harden the Desktop candidate | The user can review the running native Desktop band before deciding on installation. | 2, 3, 4 | Session-local development identity, actual composer paint and presses observed, native screenshots, no hook refusal, docs matching behaviour, all verification gates and fresh judge pass. Unobserved native behaviours stay explicitly unverified. |
 
 ## Out of Scope
 
 Changing main or origin/main; syncing or updating the Windows installation;
-starting development mods; terminal/CLI visual demos; claiming a browser is the
+enabling development mods outside the approved session preview; terminal/CLI
+visual demos; claiming a browser is the
 native Desktop renderer; paid warming/probes; changing telemetry, rates, cache
 accounting or permissions; settings/lockfiles/migrations; a plugin-directory
 submission or licensing decision; integration, pushing, or a pull request before
