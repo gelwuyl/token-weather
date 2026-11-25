@@ -1182,58 +1182,71 @@ describe('the band above the prompt', () => {
     const band = await bandOf($, { columns: 120 })
     expect(band?.tree).toMatchObject({
       type: 'Box',
-      props: { key: 'band-root', flexDirection: 'column', position: 'relative', paddingX: 1 },
+      props: { key: 'band-root', flexDirection: 'column', paddingX: 1 },
       children: [
         {
           type: 'Box',
-          props: { key: 'waterline-tint', position: 'absolute', top: 0, bottom: 0, left: 0, width: '55%', backgroundColor: '#27354a' },
-        },
-        {
-          type: 'Box',
-          props: { key: 'env-row', flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'space-between', minWidth: 0 },
+          props: { key: 'waterline-frame', position: 'relative', flexDirection: 'column' },
           children: [
             {
               type: 'Box',
-              props: { key: 'env-left', flexDirection: 'row', flexWrap: 'nowrap', flexShrink: 1, minWidth: 0 },
-              children: [
-                {
-                  type: 'Box',
-                  props: { flexShrink: 1, minWidth: 0 },
-                  children: [{
-                    type: 'Button',
-                    props: { key: 'env-folder', label: '📁  proj', plain: true, dimColor: true },
-                    children: [{ type: 'Text', props: { dimColor: true, wrap: 'truncate-end' }, children: ['📁  proj'] }],
-                  }],
-                },
-                { type: 'Box', props: { flexShrink: 0 }, children: [{ type: 'Text', props: { dimColor: true }, children: ['  ·  '] }] },
-                {
-                  type: 'Box',
-                  props: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 1 },
-                  children: [
-                    { type: 'Svg', props: { alt: 'Branch', width: 14, height: 14 } },
-                    {
-                      type: 'Button',
-                      props: { key: 'env-branch', label: 'feat/x', plain: true, dimColor: true },
-                      children: [{ type: 'Text', props: { dimColor: true, wrap: 'truncate-end' }, children: ['feat/x'] }],
-                    },
-                  ],
-                },
-              ],
+              props: { key: 'waterline-tint', position: 'absolute', top: 0, bottom: 0, left: 0, width: '55%', backgroundColor: 'rgba(124, 167, 233, 0.11)' },
             },
             {
               type: 'Box',
-              props: { key: 'env-actions', flexDirection: 'row', flexShrink: 0 },
+              props: { key: 'band-content', position: 'relative', flexDirection: 'column' },
+              children: [
+                {
+                  type: 'Box',
+                  props: { key: 'env-row', flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'space-between', minWidth: 0 },
+                  children: [
+                    {
+                      type: 'Box',
+                      props: { key: 'env-left', flexDirection: 'row', flexWrap: 'nowrap', flexShrink: 1, minWidth: 0 },
+                      children: [
+                        {
+                          type: 'Box',
+                          props: { flexShrink: 1, minWidth: 0 },
+                          children: [{
+                            type: 'Button',
+                            props: { key: 'env-folder', label: '📁  proj', plain: true, dimColor: true },
+                            children: [{ type: 'Text', props: { dimColor: true, wrap: 'truncate-end' }, children: ['📁  proj'] }],
+                          }],
+                        },
+                        { type: 'Box', props: { flexShrink: 0 }, children: [{ type: 'Text', props: { dimColor: true }, children: ['  ·  '] }] },
+                        {
+                          type: 'Box',
+                          props: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 1 },
+                          children: [
+                            { type: 'Svg', props: { alt: 'Branch', width: 14, height: 14 } },
+                            {
+                              type: 'Button',
+                              props: { key: 'env-branch', label: 'feat/x', plain: true, dimColor: true },
+                              children: [{ type: 'Text', props: { dimColor: true, wrap: 'truncate-end' }, children: ['feat/x'] }],
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                    {
+                      type: 'Box',
+                      props: { key: 'env-actions', flexDirection: 'row', flexShrink: 0 },
+                    },
+                  ],
+                },
+                { type: 'Box', props: { key: 'weather-row', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 2 } },
+              ],
             },
           ],
         },
-        { type: 'Box', props: { key: 'weather-row', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 2 } },
         { type: 'Svg', props: { height: 6, isInteractive: true } },
       ],
     })
     // The weather row pads nothing of its own: the column's inset is the only one.
-    const rows = isNode(band?.tree) ? band.tree.children ?? [] : []
-    expect(rows).toHaveLength(4)
-    expect(isNode(rows[2]) ? rows[2].props : null).toEqual({
+    const contentNode = findByKey(band?.tree, 'band-content')
+    const rows = isNode(contentNode) ? contentNode.children ?? [] : []
+    expect(rows).toHaveLength(2)
+    expect(isNode(rows[1]) ? rows[1].props : null).toEqual({
       key: 'weather-row', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 2,
     })
     // Weather grammar is untouched, and no row asks for a line limit.
@@ -1263,14 +1276,24 @@ describe('the band above the prompt', () => {
     expect(band?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'band-cache'])
     expect(band?.tree).toMatchObject({
       type: 'Box',
-      props: { key: 'band-root', flexDirection: 'column', position: 'relative', paddingX: 1 },
+      props: { key: 'band-root', flexDirection: 'column', paddingX: 1 },
       children: [
-        { type: 'Box', props: { key: 'waterline-tint', position: 'absolute' } },
-        { type: 'Box', props: { key: 'weather-row', flexDirection: 'row' } },
+        {
+          type: 'Box',
+          props: { key: 'waterline-frame', position: 'relative', flexDirection: 'column' },
+          children: [
+            { type: 'Box', props: { key: 'waterline-tint', position: 'absolute' } },
+            {
+              type: 'Box',
+              props: { key: 'band-content', position: 'relative', flexDirection: 'column' },
+              children: [{ type: 'Box', props: { key: 'weather-row', flexDirection: 'row' } }],
+            },
+          ],
+        },
         { type: 'Svg', props: { height: 6, isInteractive: true } },
       ],
     })
-    expect(isNode(band?.tree) ? band.tree.children : null).toHaveLength(3)
+    expect(isNode(band?.tree) ? band.tree.children : null).toHaveLength(2)
     expect(band?.text).toContain('☂  Showers  200k / 362k (55%)')
   })
 
@@ -2175,7 +2198,9 @@ describe('waterline and mid-turn step updates (T7)', () => {
 
     const idle = await bandOf($, { isWorking: false })
     const tint = findByKey(idle?.tree, 'waterline-tint')
-    expect(tint?.props).toMatchObject({ position: 'absolute', width: '84%', backgroundColor: '#3b2c3a' })
+    expect(tint?.props).toMatchObject({ position: 'absolute', width: '84%', backgroundColor: 'rgba(213, 135, 186, 0.11)' })
+    const content = findByKey(idle?.tree, 'band-content')
+    expect(content?.props).toMatchObject({ position: 'relative' })
     expect(idle?.svgs).toHaveLength(1)
     const idleSvg = String(idle?.svgs[0]?.source ?? '')
     expect(idleSvg).toContain('fill="#d587ba"')

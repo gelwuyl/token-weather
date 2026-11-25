@@ -671,11 +671,11 @@ const SPARK = '▁▂▃▄▅▆▇█'
  * the same ramp whatever the theme does to `warning` or `error`.
  */
 const FORECAST = [
-  { upTo: 25, icon: '☀', word: 'Clear', color: 'yellow', wash: '#393323', mark: '#d0a943' },
-  { upTo: 50, icon: '☁', word: 'Cloudy', color: 'cyan', wash: '#24363b', mark: '#78bccd' },
-  { upTo: 75, icon: '☂', word: 'Showers', color: 'blue', wash: '#27354a', mark: '#7ca7e9' },
-  { upTo: 90, icon: '☇', word: 'Storm', color: 'magenta', wash: '#3b2c3a', mark: '#d587ba' },
-  { upTo: Infinity, icon: '↯', word: 'Compact soon', color: 'red', wash: '#402e2e', mark: '#df8e86' },
+  { upTo: 25, icon: '☀', word: 'Clear', color: 'yellow', wash: 'rgba(208, 169, 67, 0.10)', mark: '#d0a943' },
+  { upTo: 50, icon: '☁', word: 'Cloudy', color: 'cyan', wash: 'rgba(120, 188, 205, 0.10)', mark: '#78bccd' },
+  { upTo: 75, icon: '☂', word: 'Showers', color: 'blue', wash: 'rgba(124, 167, 233, 0.11)', mark: '#7ca7e9' },
+  { upTo: 90, icon: '☇', word: 'Storm', color: 'magenta', wash: 'rgba(213, 135, 186, 0.11)', mark: '#d587ba' },
+  { upTo: Infinity, icon: '↯', word: 'Compact soon', color: 'red', wash: 'rgba(223, 142, 134, 0.12)', mark: '#df8e86' },
 ] as const
 
 function forecastFor(percent: number) {
@@ -1123,31 +1123,50 @@ function band(
     : Box({ key: 'weather-row', flexDirection: 'row', children: [weatherLeft] })
   const ratio = s.window > 0 ? Math.min(1, Math.max(0, s.ctx / s.window)) : 0
   const pctWidth = `${Math.round(ratio * 100)}%`
-  const children: RenderElement[] = []
-  if (Svg && ratio > 0) {
-    children.push(Box({
-      key: 'waterline-tint',
-      position: 'absolute',
-      top: 0,
-      bottom: 0,
-      left: 0,
-      width: pctWidth,
-      backgroundColor: f.wash,
-      children: [],
-    }))
-  }
-  if (env) children.push(env)
-  children.push(weather)
   if (Svg) {
     const track = waterlineTrackSvg(s, f, Boolean(props.isWorking))
-    children.push(Svg({ source: track.source, alt: track.alt, height: 6, isInteractive: true }))
-  } else {
-    children.push(terminalTrack(Box, Text, columns, s, f))
+    const frameChildren: RenderElement[] = []
+    if (ratio > 0) {
+      frameChildren.push(Box({
+        key: 'waterline-tint',
+        position: 'absolute',
+        top: 0,
+        bottom: 0,
+        left: 0,
+        width: pctWidth,
+        backgroundColor: f.wash,
+        children: [],
+      }))
+    }
+    // Position the foreground rows relatively after the absolute tint so CSS
+    // stacking paints text and buttons above the wash rather than behind it.
+    frameChildren.push(Box({
+      key: 'band-content',
+      position: 'relative',
+      flexDirection: 'column',
+      children: env ? [env, weather] : [weather],
+    }))
+    return Box({
+      key: 'band-root',
+      flexDirection: 'column',
+      paddingX: 1,
+      children: [
+        Box({
+          key: 'waterline-frame',
+          position: 'relative',
+          flexDirection: 'column',
+          children: frameChildren,
+        }),
+        Svg({ source: track.source, alt: track.alt, height: 6, isInteractive: true }),
+      ],
+    })
   }
+  const children: RenderElement[] = []
+  if (env) children.push(env)
+  children.push(weather, terminalTrack(Box, Text, columns, s, f))
   return Box({
     key: 'band-root',
     flexDirection: 'column',
-    ...(Svg ? { position: 'relative' as const } : {}),
     paddingX: 1,
     children,
   })
