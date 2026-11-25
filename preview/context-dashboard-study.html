@@ -1,0 +1,1149 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Context &amp; Compaction Dashboard — Design Study</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --page: #f3f2ef;
+    --surface-1: #fcfcfb;
+    --surface-2: #f2f1ed;
+    --surface-3: #e7e5df;
+    --border: #d8d5cd;
+    --border-strong: #b9b5ab;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted: #6e6c67;
+    --series-1: #2a78d6;
+    --series-2: #eb6834;
+    --series-3: #1baf7a;
+    --series-4: #eda100;
+    --series-5: #e87ba4;
+    --series-6: #6250d6;
+    --track-bg: #e2e0da;
+    --meter-track: #d7e6fa;
+    --status-ok: #18794e;
+    --status-warn: #b26a00;
+    --status-danger: #c93b3b;
+    --tick: #1a1a19;
+    --btn-bg: #efeeea;
+    --btn-hover: #e4e2dc;
+    --btn-active-bg: #dce8f8;
+    --btn-active-border: #2a78d6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --page: #141413;
+      --surface-1: #1a1a19;
+      --surface-2: #232321;
+      --surface-3: #2c2c29;
+      --border: #363532;
+      --border-strong: #4d4b46;
+      --text-primary: #f0efec;
+      --text-secondary: #c3c2b7;
+      --text-muted: #96948b;
+      --series-1: #3987e5;
+      --series-2: #d95926;
+      --series-3: #199e70;
+      --series-4: #c98500;
+      --series-5: #d55181;
+      --series-6: #9085e9;
+      --track-bg: #343431;
+      --meter-track: #22344a;
+      --status-ok: #5ec28f;
+      --status-warn: #e5a93b;
+      --status-danger: #ef7b75;
+      --tick: #ffffff;
+      --btn-bg: #2a2a28;
+      --btn-hover: #353532;
+      --btn-active-bg: #24364d;
+      --btn-active-border: #5598e7;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --page: #141413;
+    --surface-1: #1a1a19;
+    --surface-2: #232321;
+    --surface-3: #2c2c29;
+    --border: #363532;
+    --border-strong: #4d4b46;
+    --text-primary: #f0efec;
+    --text-secondary: #c3c2b7;
+    --text-muted: #96948b;
+    --series-1: #3987e5;
+    --series-2: #d95926;
+    --series-3: #199e70;
+    --series-4: #c98500;
+    --series-5: #d55181;
+    --series-6: #9085e9;
+    --track-bg: #343431;
+    --meter-track: #22344a;
+    --status-ok: #5ec28f;
+    --status-warn: #e5a93b;
+    --status-danger: #ef7b75;
+    --tick: #ffffff;
+    --btn-bg: #2a2a28;
+    --btn-hover: #353532;
+    --btn-active-bg: #24364d;
+    --btn-active-border: #5598e7;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 14px/1.45 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--page);
+    color: var(--text-primary);
+  }
+  .viz-root {
+    min-height: 100vh;
+    background: var(--page);
+    color: var(--text-primary);
+    padding: 24px 18px 48px;
+  }
+  .shell {
+    max-width: 1080px;
+    margin: 0 auto;
+  }
+  h1, h2, h3, p { margin: 0; }
+  header {
+    margin-bottom: 16px;
+  }
+  header h1 {
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+  header p {
+    margin-top: 4px;
+    color: var(--text-secondary);
+    max-width: 76ch;
+  }
+
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    align-items: center;
+    padding: 10px 12px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    margin-bottom: 18px;
+  }
+  .control-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .control-label {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-right: 2px;
+  }
+  button, select {
+    font: inherit;
+    font-size: 12.5px;
+    color: var(--text-primary);
+    background: var(--btn-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 6px;
+    padding: 4px 10px;
+    cursor: pointer;
+  }
+  button:hover, select:hover {
+    background: var(--btn-hover);
+  }
+  button[aria-pressed="true"] {
+    background: var(--btn-active-bg);
+    border-color: var(--btn-active-border);
+    font-weight: 600;
+  }
+  button:focus-visible, select:focus-visible {
+    outline: 2px solid var(--series-1);
+    outline-offset: 2px;
+  }
+
+  .workspace {
+    display: grid;
+    grid-template-columns: minmax(340px, 480px) minmax(280px, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+  @media (max-width: 860px) {
+    .workspace {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  /* Simulated Desktop Pane */
+  .pane-frame {
+    background: var(--surface-1);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+  }
+  .pane-titlebar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .pane-titlebar h2 {
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  .pane-badge {
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+  .pane-body {
+    padding: 12px 14px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .pane-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding-top: 4px;
+  }
+  .pane-note {
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+  .composition-plot { overflow: visible; }
+  .segment { stroke: var(--surface-1); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+  [data-tip]:focus-visible { outline: 2px solid var(--series-1); outline-offset: 3px; }
+  .chart-tooltip {
+    position: fixed; z-index: 20; pointer-events: none;
+    max-width: min(320px, calc(100vw - 24px)); padding: 7px 10px;
+    color: var(--text-primary); background: var(--surface-2);
+    border: 1px solid var(--border-strong); border-radius: 6px;
+    font-size: 12px;
+  }
+  .turn-table { overflow-x: auto; }
+  .turn-row { min-width: 380px; }
+  @media (max-width: 480px) {
+    .viz-root { padding-inline: 10px; }
+    .pane-body { padding-inline: 10px; }
+    .workspace { grid-template-columns: minmax(0, 1fr); }
+    .bar-row { grid-template-columns: minmax(0, 1fr) 70px auto; }
+    .tab-bar { flex-wrap: wrap; }
+    .pane-footer { flex-wrap: wrap; }
+  }
+  @media (forced-colors: active) {
+    .bar-fill, .swatch { background: Highlight !important; }
+    .segment { fill: Highlight; stroke: Canvas; }
+    .pane-frame, .stat-tile { border: 1px solid CanvasText; }
+  }
+  @media print {
+    .toolbar, .notes-panel, .chart-tooltip { display: none; }
+    .bar-fill { print-color-adjust: exact; }
+  }
+
+  /* Pane internal primitives (1:1 with Box, Text, Button, Svg) */
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .section-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4px 8px;
+  }
+  .section-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .section-sub {
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+  .hairline {
+    height: 1px;
+    background: var(--border);
+    width: 100%;
+  }
+
+  /* Runway meter */
+  .runway-card {
+    background: var(--surface-2);
+    border-radius: 8px;
+    padding: 10px 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .runway-top {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 4px 8px;
+  }
+  .runway-main {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .runway-delta {
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+  .runway-meta {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+  .status-dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    margin-right: 5px;
+    vertical-align: middle;
+  }
+
+  /* Stat tiles */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .kpi-grid.four {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  @media (max-width: 460px) {
+    .kpi-grid.four {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  .stat-tile {
+    background: var(--surface-2);
+    border-radius: 7px;
+    padding: 7px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .stat-label {
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+  .stat-value {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .stat-sub {
+    font-size: 11px;
+    color: var(--text-secondary);
+  }
+
+  /* Ranked horizontal bars */
+  .bar-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .bar-row {
+    display: grid;
+    grid-template-columns: minmax(145px, 1.55fr) minmax(70px, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+  }
+  .bar-name {
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+  }
+  .bar-track {
+    height: 10px;
+    background: var(--surface-3);
+    border-radius: 0 4px 4px 0;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    background: var(--series-1);
+    border-radius: 0 4px 4px 0;
+  }
+  .bar-val {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  /* Composition rows */
+  .comp-list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .comp-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    padding: 2px 0;
+  }
+  .comp-left {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+  .swatch {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    flex: none;
+  }
+  .comp-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+    flex: none;
+  }
+  .comp-pct {
+    width: 42px;
+    text-align: right;
+    color: var(--text-muted);
+  }
+
+  /* Expandable plain buttons inside Pane */
+  .expand-btn {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: transparent;
+    border: none;
+    border-radius: 5px;
+    padding: 4px 5px;
+    font-size: 12px;
+    color: var(--text-secondary);
+    text-align: left;
+  }
+  .expand-btn:hover {
+    background: var(--surface-2);
+    color: var(--text-primary);
+  }
+  .expand-body {
+    margin: 2px 0 4px 12px;
+    padding: 6px 8px;
+    background: var(--surface-2);
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 11.5px;
+  }
+  .sub-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--text-secondary);
+  }
+  .sub-row span:last-child {
+    font-variant-numeric: tabular-nums;
+    color: var(--text-primary);
+  }
+
+  /* Tab bar for Variation C */
+  .tab-bar {
+    display: flex;
+    gap: 6px;
+  }
+  .tab-bar button {
+    flex: 1;
+    padding: 5px 8px;
+    font-size: 12px;
+  }
+
+  /* Recent turns table */
+  .turn-table {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .turn-row {
+    display: grid;
+    grid-template-columns: 44px 1fr 1fr 1fr;
+    gap: 6px;
+    padding: 3px 6px;
+    border-radius: 4px;
+  }
+  .turn-row.head {
+    color: var(--text-muted);
+    font-weight: 600;
+  }
+  .turn-row:not(.head) {
+    background: var(--surface-2);
+  }
+  .turn-row span:not(:first-child) {
+    text-align: right;
+  }
+
+  /* Right-hand design notes */
+  .notes-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .note-card {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .note-card h3 {
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .note-card p, .note-card li {
+    font-size: 12.5px;
+    color: var(--text-secondary);
+  }
+  .note-card ul {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .note-card code {
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 11.5px;
+    background: var(--surface-2);
+    padding: 1px 4px;
+    border-radius: 4px;
+    color: var(--text-primary);
+  }
+  .tag {
+    display: inline-block;
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    margin-right: 4px;
+  }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <div class="shell">
+    <header>
+      <h1>Context and compaction</h1>
+      <p>Design study only. All numbers are illustrative, not readings from this chat. Compare three layouts, replay a compaction reset, and open the detail drawers. No model requests, warming, or real compaction run here.</p>
+      <p class="pane-note">The layouts target Desktop’s Box, Text, Button, and Svg elements. Browser styling is illustrative; native spacing and interactions still require a Desktop demonstration.</p>
+    </header>
+
+    <div class="toolbar" role="region" aria-label="Study controls">
+      <div class="control-group" role="group" aria-label="Layout variation">
+        <span class="control-label">Variation</span>
+        <button type="button" data-var="A" aria-pressed="true">A · Cycle-First (Recommended)</button>
+        <button type="button" data-var="B" aria-pressed="false">B · Composition-First</button>
+        <button type="button" data-var="C" aria-pressed="false">C · Tabbed Compact</button>
+      </div>
+      <div class="control-group">
+        <label class="control-label" for="scenario">Scenario</label>
+        <select id="scenario">
+          <option value="mid">Mid-cycle · 74% (Showers)</option>
+          <option value="due">Past threshold · 98% (Compact due)</option>
+          <option value="reset">Just compacted · 44% (Cycle reset)</option>
+        </select>
+      </div>
+      <div class="control-group" role="group" aria-label="Theme">
+        <span class="control-label">Theme</span>
+        <button type="button" id="theme-dark" aria-pressed="true">Dark</button>
+        <button type="button" id="theme-light" aria-pressed="false">Light</button>
+      </div>
+    </div>
+
+    <div class="workspace">
+      <section class="pane-frame" aria-label="Simulated Desktop Pane">
+        <div class="pane-titlebar">
+          <h2>Context and compaction</h2>
+          <span class="pane-badge" id="pane-badge">Variation A · Read-only</span>
+        </div>
+        <div class="pane-body" id="pane-body"></div>
+      </section>
+
+      <aside class="notes-panel" aria-label="Design rationale and API mapping">
+        <div class="note-card" id="variation-notes"></div>
+        <div class="note-card">
+          <h3>Two different questions</h3>
+          <p><strong>Context:</strong> What is taking up room right now? A 377k context is a snapshot, not the total number of tokens used.</p>
+          <p><strong>Session usage:</strong> What has the model processed across its calls? Re-reading the same context counts again, so 16M cache reads can coexist with a 377k window.</p>
+        </div>
+        <div class="note-card">
+          <h3>What the dashboard can honestly show</h3>
+          <ul>
+            <li><span class="tag">Reported</span> Input, output, cache-read, and cache-write counts from observed main-conversation turns. These totals survive compaction, but cannot reconstruct usage from before the plugin started observing.</li>
+            <li><span class="tag">Observed / inferred</span> A compaction cycle starts a new growth counter. An unseen compaction must be marked inferred, not presented as an exact event with invented before/after numbers.</li>
+            <li><span class="tag">Estimated</span> Context categories and item sizes use the engine’s local summary. The skills drawer describes listing/frontmatter size, not every loaded skill’s full instructions.</li>
+            <li><span class="tag">Approximate</span> Heavy tool outputs are ranked by recorded text volume. This is a clue about bloat, not an exact allocation of the context increase; images, truncation, and inserted instructions can change the result.</li>
+          </ul>
+        </div>
+      </aside>
+    </div>
+  </div>
+</div>
+
+<script>
+const SCENARIOS = {
+  mid: {
+    label: 'Mid-cycle · 74% (Showers)',
+    ctx: 377300,
+    window: 512000,
+    compactAt: 479000,
+    windowSource: 'set by /autocompact',
+    statusColor: 'var(--series-1)',
+    statusTextColor: 'var(--text-secondary)',
+    cycle: {
+      number: 2,
+      startCtx: 234500,
+      turns: 6,
+      added: 142800,
+      note: 'Cycle #2 since last compaction',
+      drivers: [
+        { name: 'Bash outputs (tests & validate)', tokens: 64200 },
+        { name: 'Read files (register.ts, types)', tokens: 41800 },
+        { name: 'Assistant & user messages', tokens: 24600 },
+        { name: 'Agent reports (judge audit)', tokens: 12200 },
+      ],
+    },
+    session: {
+      turns: 14,
+      input: 18420,
+      output: 42600,
+      cacheRead: 16420000,
+      cacheWrite: 612400,
+      hitPct: 96,
+      recentTurns: [
+        { turn: 'T14', delta: '+28.4k', cache: '98%', topTool: 'Bash (18.2k)' },
+        { turn: 'T13', delta: '+31.0k', cache: '97%', topTool: 'Read (22.4k)' },
+        { turn: 'T12', delta: '+19.6k', cache: '99%', topTool: 'Edit (4.1k)' },
+        { turn: 'T11', delta: '+42.1k', cache: '95%', topTool: 'Agent (29.0k)' },
+      ],
+    },
+    composition: [
+      { name: 'Messages', tokens: 345800, color: 'var(--series-1)' },
+      { name: 'System prompt & tools', tokens: 14800, color: 'var(--series-2)' },
+      { name: 'MCP tools (loaded)', tokens: 6300, color: 'var(--series-3)' },
+      { name: 'Skills & agents', tokens: 5800, color: 'var(--series-4)' },
+      { name: 'Memory files', tokens: 4600, color: 'var(--series-5)' },
+      { name: 'Compaction reserve (not content)', tokens: 33000, color: 'var(--track-bg)', reserve: true },
+    ],
+    free: 101700,
+    deferred: [
+      { name: 'MCP tools (deferred)', tokens: 24500 },
+      { name: 'System tools (deferred)', tokens: 3100 },
+    ],
+    details: {
+      mcp: [
+        { name: 'Claude_Browser (18 tools)', tokens: 4100 },
+        { name: 'microsoft-learn (3 tools)', tokens: 1400 },
+        { name: 'ccd_session / view (8 tools)', tokens: 800 },
+      ],
+      skills: [
+        { name: 'claude-api (bundled)', tokens: 1900 },
+        { name: 'dataviz (bundled)', tokens: 1400 },
+        { name: 'plugin-authoring (bundled)', tokens: 1400 },
+      ],
+      memory: [
+        { name: 'CLAUDE.md (user global)', tokens: 4600 },
+      ],
+      tools: [
+        { name: 'Bash · plugin test & validate', tokens: 64200 },
+        { name: 'Read · claude-code.d.ts & register.ts', tokens: 41800 },
+        { name: 'Agent · Stage B judge report', tokens: 12200 },
+      ],
+    },
+  },
+  due: {
+    label: 'Past threshold · 98% (Compact due)',
+    ctx: 503500,
+    window: 512000,
+    compactAt: 479000,
+    windowSource: 'set by /autocompact',
+    statusColor: 'var(--status-danger)',
+    statusTextColor: 'var(--status-danger)',
+    cycle: {
+      number: 2,
+      startCtx: 234500,
+      turns: 11,
+      added: 269000,
+      note: 'Cycle #2 · 24.5k past auto-compact threshold',
+      drivers: [
+        { name: 'Bash outputs (test logs & diffs)', tokens: 118400 },
+        { name: 'Read files (full file reads)', tokens: 82100 },
+        { name: 'Assistant & user messages', tokens: 46300 },
+        { name: 'Grep & Agent outputs', tokens: 22200 },
+      ],
+    },
+    session: {
+      turns: 19,
+      input: 24900,
+      output: 61400,
+      cacheRead: 22840000,
+      cacheWrite: 612400,
+      hitPct: 97,
+      recentTurns: [
+        { turn: 'T19', delta: '+34.2k', cache: '98%', topTool: 'Bash (24.8k)' },
+        { turn: 'T18', delta: '+29.5k', cache: '98%', topTool: 'Read (21.0k)' },
+        { turn: 'T17', delta: '+38.1k', cache: '97%', topTool: 'Bash (29.4k)' },
+        { turn: 'T16', delta: '+24.4k', cache: '99%', topTool: 'Grep (14.2k)' },
+      ],
+    },
+    composition: [
+      { name: 'Messages', tokens: 472000, color: 'var(--series-1)' },
+      { name: 'System prompt & tools', tokens: 14800, color: 'var(--series-2)' },
+      { name: 'MCP tools (loaded)', tokens: 6300, color: 'var(--series-3)' },
+      { name: 'Skills & agents', tokens: 5800, color: 'var(--series-4)' },
+      { name: 'Memory files', tokens: 4600, color: 'var(--series-5)' },
+      { name: 'Compaction reserve (not content)', tokens: 33000, color: 'var(--track-bg)', reserve: true },
+    ],
+    free: 0,
+    deferred: [
+      { name: 'MCP tools (deferred)', tokens: 24500 },
+      { name: 'System tools (deferred)', tokens: 3100 },
+    ],
+    details: {
+      mcp: [
+        { name: 'Claude_Browser (18 tools)', tokens: 4100 },
+        { name: 'microsoft-learn (3 tools)', tokens: 1400 },
+        { name: 'ccd_session / view (8 tools)', tokens: 800 },
+      ],
+      skills: [
+        { name: 'claude-api (bundled)', tokens: 1900 },
+        { name: 'dataviz (bundled)', tokens: 1400 },
+        { name: 'plugin-authoring (bundled)', tokens: 1400 },
+      ],
+      memory: [
+        { name: 'CLAUDE.md (user global)', tokens: 4600 },
+      ],
+      tools: [
+        { name: 'Bash · repeated test runs', tokens: 118400 },
+        { name: 'Read · large source & type files', tokens: 82100 },
+        { name: 'Grep · codebase searches', tokens: 22200 },
+      ],
+    },
+  },
+  reset: {
+    label: 'Just compacted · 44% (Cycle reset)',
+    ctx: 222900,
+    window: 512000,
+    compactAt: 479000,
+    windowSource: 'set by /autocompact',
+    statusColor: 'var(--series-1)',
+    statusTextColor: 'var(--text-secondary)',
+    cycle: {
+      number: 3,
+      startCtx: 222900,
+      turns: 0,
+      added: 0,
+      note: 'Cycle #3 · reset after /compact (saved 280.6k)',
+      drivers: [],
+    },
+    session: {
+      turns: 19,
+      input: 24900,
+      output: 61400,
+      cacheRead: 22840000,
+      cacheWrite: 612400,
+      hitPct: 97,
+      recentTurns: [
+        { turn: 'Compact', delta: '-280.6k', cache: '—', topTool: 'Summary kept' },
+        { turn: 'T19', delta: '+34.2k', cache: '98%', topTool: 'Bash (24.8k)' },
+        { turn: 'T18', delta: '+29.5k', cache: '98%', topTool: 'Read (21.0k)' },
+      ],
+    },
+    composition: [
+      { name: 'Messages (summary)', tokens: 191400, color: 'var(--series-1)' },
+      { name: 'System prompt & tools', tokens: 14800, color: 'var(--series-2)' },
+      { name: 'MCP tools (loaded)', tokens: 6300, color: 'var(--series-3)' },
+      { name: 'Skills & agents', tokens: 5800, color: 'var(--series-4)' },
+      { name: 'Memory files', tokens: 4600, color: 'var(--series-5)' },
+      { name: 'Compaction reserve (not content)', tokens: 33000, color: 'var(--track-bg)', reserve: true },
+    ],
+    free: 256100,
+    deferred: [
+      { name: 'MCP tools (deferred)', tokens: 24500 },
+      { name: 'System tools (deferred)', tokens: 3100 },
+    ],
+    details: {
+      mcp: [
+        { name: 'Claude_Browser (18 tools)', tokens: 4100 },
+        { name: 'microsoft-learn (3 tools)', tokens: 1400 },
+        { name: 'ccd_session / view (8 tools)', tokens: 800 },
+      ],
+      skills: [
+        { name: 'claude-api (bundled)', tokens: 1900 },
+        { name: 'dataviz (bundled)', tokens: 1400 },
+        { name: 'plugin-authoring (bundled)', tokens: 1400 },
+      ],
+      memory: [
+        { name: 'CLAUDE.md (user global)', tokens: 4600 },
+      ],
+      tools: [],
+    },
+  },
+};
+
+const VARIATION_NOTES = {
+  A: {
+    title: 'Variation A · Cycle-First Diagnostic (Recommended)',
+    summary: 'Answers the exact question you clicked [to go] / [compact due] for: how close am I to compaction, what grew this cycle since the last reset, what fills the window right now, and what has the session spent so far?',
+    pros: [
+      'Leads with the compaction runway meter + cycle build-up counter that resets cleanly on compaction.',
+      'Ranks the top growth drivers (Bash outputs, Read files, messages, agents) with single-hue horizontal bars.',
+      'Keeps Context Composition and Session Token Breakdown visible without hiding key numbers behind tabs.',
+    ],
+    tradeoff: 'Slightly taller when all expandable detail drawers are opened at once.',
+  },
+  B: {
+    title: 'Variation B · Composition-First Inspector',
+    summary: 'Mirrors Claude Desktop’s Context popover (32.png) at the top and Usage card (33.png) below, with a compact compaction-cycle strip at the bottom.',
+    pros: [
+      'Immediately familiar if you want a direct replacement for Desktop’s Context popover plus session token totals.',
+      'Shows every category percentage and expandable MCP / Skills / Memory / Tool-output list up front.',
+      'Includes the 4-tile Session Token Breakdown (Input, Output, Cache read, Cache write) matching the Usage screen.',
+    ],
+    tradeoff: 'Pre-compaction cycle growth drivers sit lower in the pane, so you scan past static system/MCP rows first.',
+  },
+  C: {
+    title: 'Variation C · Tabbed Compact',
+    summary: 'Splits the dashboard into three focused views (Overview, Composition, Session & Turns) using native Pane Buttons so the docked pane stays short with zero scrolling.',
+    pros: [
+      'Shortest vertical footprint in a docked side pane or inline composer pane.',
+      'Gives room for a full per-turn growth & cache table under Session & Turns without crowding Overview.',
+      'Clean separation between current cycle diagnostics, static window composition, and cumulative session totals.',
+    ],
+    tradeoff: 'Requires one extra click inside the pane to switch between Composition and Session & Turns.',
+  },
+};
+
+const state = {
+  variation: 'A',
+  scenario: 'mid',
+  tab: 'overview',
+  expanded: { mcp: false, skills: false, memory: false, tools: false, turns: false },
+};
+
+function fmtTok(n) {
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
+  return String(n);
+}
+
+function runwaySvg(d) {
+  const pct = Math.min(100, Math.round((d.ctx / d.window) * 100));
+  const fillW = Math.min(1000, Math.max(0, Math.round((d.ctx / d.window) * 1000)));
+  const tickX = Math.min(996, Math.max(2, Math.round((d.compactAt / d.window) * 1000)));
+  return `
+    <svg viewBox="0 0 1000 12" preserveAspectRatio="none" width="100%" height="10" role="img" aria-label="Context ${pct}%, auto-compact at ${Math.round((d.compactAt / d.window) * 100)}%">
+      <rect x="0" y="2" width="1000" height="8" rx="4" fill="var(--meter-track)"/>
+      <rect x="0" y="2" width="${fillW}" height="8" rx="4" fill="${d.statusColor}"/>
+      <rect x="${tickX}" y="0" width="3" height="12" fill="var(--tick)"/>
+    </svg>
+  `;
+}
+
+function compositionSvg(d) {
+  const parts = d.composition.filter(p => !p.reserve && p.tokens > 0);
+  let tokensBefore = 0;
+  const rects = [];
+  for (const p of parts) {
+    const x = (tokensBefore / d.window) * 1000;
+    const w = (p.tokens / d.window) * 1000;
+    const tip = `${p.name}: ${fmtTok(p.tokens)} tokens · ${((p.tokens / d.window) * 100).toFixed(1)}% of window (sample estimate)`;
+    rects.push(`<g data-tip="${tip}" tabindex="0" role="img" aria-label="${tip}"><rect x="${x}" y="0" width="${w}" height="28" fill="transparent"/><rect class="segment" x="${x}" y="10" width="${w}" height="8" fill="${p.color}"/></g>`);
+    tokensBefore += p.tokens;
+  }
+  const used = (tokensBefore / d.window) * 1000;
+  return `<svg class="composition-plot" viewBox="0 0 1000 28" preserveAspectRatio="none" width="100%" height="28" aria-label="Estimated content by category; remaining window is not content"><rect x="0" y="10" width="1000" height="8" rx="4" fill="var(--track-bg)"/>${rects.join('')}<rect x="${used}" y="10" width="${Math.max(0, 1000 - used)}" height="8" fill="var(--track-bg)"/></svg>`;
+}
+
+function renderRunway(d) {
+  const pct = Math.round((d.ctx / d.window) * 100);
+  const left = d.compactAt - d.ctx;
+  const leftText = left > 0
+    ? `${fmtTok(left)} (${((left / d.window) * 100).toFixed(1)}%) to auto-compact`
+    : `Past threshold by ${fmtTok(-left)}`;
+  return `
+    <div class="runway-card">
+      <div class="runway-top">
+        <span class="runway-main">${fmtTok(d.ctx)} / ${fmtTok(d.window)} (${pct}%)</span>
+        <span class="runway-delta" style="color:${d.statusTextColor}">
+          <span class="status-dot" style="background:${d.statusColor}"></span>${leftText}
+        </span>
+      </div>
+      ${runwaySvg(d)}
+      <div class="runway-meta">
+        <span>${d.cycle.note}</span>
+        <span>${d.cycle.turns > 0 ? `+${fmtTok(d.cycle.added)} over ${d.cycle.turns} turns` : '0 turns in new cycle'}</span>
+      </div>
+    </div>
+  `;
+}
+
+function renderCycleDrivers(d) {
+  if (!d.cycle.drivers.length) {
+    return `
+      <div class="section">
+        <div class="section-head">
+          <span class="section-title">Pre-compaction build-up</span>
+          <span class="section-sub">Cycle #${d.cycle.number} · reset</span>
+        </div>
+        <p class="pane-note">Counter reset after compaction. Growth drivers will populate as turns run in this cycle.</p>
+      </div>
+    `;
+  }
+  const max = Math.max(...d.cycle.drivers.map(x => x.tokens), 1);
+  return `
+    <div class="section">
+      <div class="section-head">
+        <span class="section-title">Largest text additions this cycle</span>
+        <span class="section-sub">Estimated · not net growth</span>
+      </div>
+      <div class="bar-list">
+        ${d.cycle.drivers.map(item => `
+          <div class="bar-row" tabindex="0" data-tip="${item.name}: approximately ${item.tokens.toLocaleString('en-US')} tokens of recorded text (sample). Not a measured share of context growth.">
+            <span class="bar-name">${item.name}</span>
+            <div class="bar-track"><div class="bar-fill" style="width:${Math.round((item.tokens / max) * 100)}%"></div></div>
+            <span class="bar-val">+${fmtTok(item.tokens)}</span>
+          </div>
+        `).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderExpandable(key, label, totalTokens, items) {
+  const open = state.expanded[key];
+  const rows = items.length
+    ? items.map(i => `<div class="sub-row"><span>${i.name}</span><span>${fmtTok(i.tokens)}</span></div>`).join('')
+    : `<div class="sub-row"><span>None recorded in current cycle</span><span>0</span></div>`;
+  return `
+    <div>
+      <button type="button" class="expand-btn" data-expand="${key}" aria-expanded="${open}">
+        <span>${open ? '▾' : '▸'} ${label}</span>
+        <span style="font-variant-numeric:tabular-nums">${fmtTok(totalTokens)}</span>
+      </button>
+      ${open ? `<div class="expand-body">${rows}</div>` : ''}
+    </div>
+  `;
+}
+
+function renderComposition(d, includeDetails = true) {
+  const rows = d.composition.map(c => `
+    <div class="comp-row">
+      <span class="comp-left"><span class="swatch" style="background:${c.color}"></span><span>${c.name}</span></span>
+      <span class="comp-right"><span>${fmtTok(c.tokens)}</span><span class="comp-pct">${((c.tokens / d.window) * 100).toFixed(1)}%</span></span>
+    </div>
+  `).join('');
+  const freeRow = `
+    <div class="comp-row">
+      <span class="comp-left"><span class="swatch" style="background:var(--track-bg)"></span><span>Free space</span></span>
+      <span class="comp-right"><span>${fmtTok(d.free)}</span><span class="comp-pct">${((d.free / d.window) * 100).toFixed(1)}%</span></span>
+    </div>
+  `;
+  const deferredRows = d.deferred.map(df => `
+    <div class="comp-row" style="color:var(--text-muted)">
+      <span class="comp-left"><span class="swatch" style="background:transparent;border:1px solid var(--border-strong)"></span><span>${df.name}</span></span>
+      <span class="comp-right"><span>${fmtTok(df.tokens)}</span><span class="comp-pct">—</span></span>
+    </div>
+  `).join('');
+  const toolsTotal = d.details.tools.reduce((a, b) => a + b.tokens, 0);
+  const detailsHtml = includeDetails ? `
+    <div style="margin-top:2px">
+      ${renderExpandable('tools', 'Heavy tool outputs inside Messages (est.)', toolsTotal, d.details.tools)}
+      ${renderExpandable('mcp', 'MCP servers (loaded)', 6300, d.details.mcp)}
+      ${renderExpandable('skills', 'Skills frontmatter', 4700, d.details.skills)}
+      ${renderExpandable('memory', 'Memory files', 4600, d.details.memory)}
+    </div>
+  ` : '';
+  return `
+    <div class="section">
+      <div class="section-head">
+        <span class="section-title">Context window composition</span>
+        <span class="section-sub">Local estimate · sample</span>
+      </div>
+      ${compositionSvg(d)}
+      <div class="comp-list">${rows}${freeRow}${deferredRows}</div>
+      <p class="pane-note">Colored segments show content only. The reserve is a limit, not extra content; deferred tools are outside the window.${d.ctx > d.compactAt ? ` Content is ${fmtTok(d.ctx - d.compactAt)} past the reserved boundary.` : ''}</p>
+      ${detailsHtml}
+    </div>
+  `;
+}
+
+function renderSessionBreakdown(d, showTurnsInline = false) {
+  const s = d.session;
+  const turnsHtml = showTurnsInline || state.expanded.turns ? `
+    <div class="turn-table">
+      <div class="turn-row head"><span>Turn</span><span>Δ Context</span><span>Cache hit</span><span>Top driver</span></div>
+      ${s.recentTurns.map(t => `
+        <div class="turn-row"><span>${t.turn}</span><span>${t.delta}</span><span>${t.cache}</span><span>${t.topTool}</span></div>
+      `).join('')}
+    </div>
+  ` : '';
+  const toggleBtn = showTurnsInline ? '' : `
+    <button type="button" class="expand-btn" data-expand="turns" aria-expanded="${state.expanded.turns}">
+      <span>${state.expanded.turns ? '▾' : '▸'} Recent turns (${s.recentTurns.length})</span>
+      <span>${s.hitPct}% session hit</span>
+    </button>
+  `;
+  return `
+    <div class="section">
+      <div class="section-head">
+        <span class="section-title">Session token breakdown</span>
+        <span class="section-sub">${s.turns} observed main turns</span>
+      </div>
+      <div class="kpi-grid four">
+        <div class="stat-tile"><span class="stat-label">Input</span><span class="stat-value">${fmtTok(s.input)}</span><span class="stat-sub">uncached</span></div>
+        <div class="stat-tile"><span class="stat-label">Output</span><span class="stat-value">${fmtTok(s.output)}</span><span class="stat-sub">generated</span></div>
+        <div class="stat-tile"><span class="stat-label">Cache read</span><span class="stat-value">${fmtTok(s.cacheRead)}</span><span class="stat-sub">${s.hitPct}% hit</span></div>
+        <div class="stat-tile"><span class="stat-label">Cache write</span><span class="stat-value">${fmtTok(s.cacheWrite)}</span><span class="stat-sub">written</span></div>
+      </div>
+      <p class="pane-note">Since observation began. Survives compaction; resets on /clear. Subagent and compactor usage excluded.</p>
+      ${toggleBtn}
+      ${turnsHtml}
+    </div>
+  `;
+}
+
+function render() {
+  const d = SCENARIOS[state.scenario];
+  const body = document.getElementById('pane-body');
+  const badge = document.getElementById('pane-badge');
+  badge.textContent = `Variation ${state.variation} · Read-only`;
+
+  let html = '';
+  if (state.variation === 'A') {
+    html = `
+      ${renderRunway(d)}
+      ${renderCycleDrivers(d)}
+      <div class="hairline"></div>
+      ${renderComposition(d, true)}
+      <div class="hairline"></div>
+      ${renderSessionBreakdown(d, false)}
+    `;
+  } else if (state.variation === 'B') {
+    html = `
+      ${renderComposition(d, true)}
+      <div class="hairline"></div>
+      ${renderSessionBreakdown(d, false)}
+      <div class="hairline"></div>
+      ${renderRunway(d)}
+      ${renderCycleDrivers(d)}
+    `;
+  } else {
+    const tabs = `
+      <div class="tab-bar" role="tablist" aria-label="Dashboard sections">
+        <button type="button" role="tab" data-tab="overview" aria-pressed="${state.tab === 'overview'}">Overview</button>
+        <button type="button" role="tab" data-tab="composition" aria-pressed="${state.tab === 'composition'}">Composition</button>
+        <button type="button" role="tab" data-tab="session" aria-pressed="${state.tab === 'session'}">Session &amp; Turns</button>
+      </div>
+    `;
+    let tabBody = '';
+    if (state.tab === 'overview') {
+      tabBody = `${renderRunway(d)}${renderCycleDrivers(d)}`;
+    } else if (state.tab === 'composition') {
+      tabBody = `${renderComposition(d, true)}`;
+    } else {
+      tabBody = `${renderSessionBreakdown(d, true)}`;
+    }
+    html = `${tabs}${tabBody}`;
+  }
+
+  html += `
+    <div class="pane-footer">
+      <span class="pane-note">Read-only view; opening this pane never runs /compact.</span>
+      <button type="button">Close</button>
+    </div>
+  `;
+  body.innerHTML = html;
+
+  const note = VARIATION_NOTES[state.variation];
+  document.getElementById('variation-notes').innerHTML = `
+    <h3>${note.title}</h3>
+    <p>${note.summary}</p>
+    <ul>${note.pros.map(p => `<li>${p}</li>`).join('')}</ul>
+    <p><strong>Trade-off:</strong> ${note.tradeoff}</p>
+  `;
+}
+
+document.querySelectorAll('[data-var]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.variation = btn.dataset.var;
+    document.querySelectorAll('[data-var]').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+    render();
+  });
+});
+
+document.getElementById('scenario').addEventListener('change', e => {
+  state.scenario = e.target.value;
+  render();
+});
+
+document.getElementById('theme-dark').addEventListener('click', () => {
+  document.documentElement.setAttribute('data-theme', 'dark');
+  document.getElementById('theme-dark').setAttribute('aria-pressed', 'true');
+  document.getElementById('theme-light').setAttribute('aria-pressed', 'false');
+});
+
+document.getElementById('theme-light').addEventListener('click', () => {
+  document.documentElement.setAttribute('data-theme', 'light');
+  document.getElementById('theme-light').setAttribute('aria-pressed', 'true');
+  document.getElementById('theme-dark').setAttribute('aria-pressed', 'false');
+});
+
+document.getElementById('pane-body').addEventListener('click', e => {
+  const expandBtn = e.target.closest('[data-expand]');
+  if (expandBtn) {
+    const k = expandBtn.dataset.expand;
+    state.expanded[k] = !state.expanded[k];
+    render();
+    return;
+  }
+  const tabBtn = e.target.closest('[data-tab]');
+  if (tabBtn) {
+    state.tab = tabBtn.dataset.tab;
+    render();
+  }
+});
+
+render();
+</script>
+</body>
+</html>

@@ -119,6 +119,8 @@ export type State = {
   ctx: number
   /** Context size at the end of the last completed main turn, preserved across mid-turn `turn.step` updates for compaction detection. */
   lastCompletedCtx: number
+  /** True when `/compact` ran since the last completed main turn so its post-compaction rewrite is not flagged as a cold miss. */
+  compactedPending: boolean
   /**
    * What the breakdown's own rows add up to, free space, compaction buffer and
    * deferred schemas aside. Kept only to be shown beside `ctx` on the card: the
@@ -530,6 +532,7 @@ export function resetForClear(s: State) {
   s.stopped = null
   s.ctx = 0
   s.lastCompletedCtx = 0
+  s.compactedPending = false
   s.rowsTokens = 0
   s.lastRequestAt = 0
   s.coldWritePending = false
@@ -868,7 +871,7 @@ function trendText(history: number[]): { text: string; delta: number } | null {
  * send one count request per tool and per memory file, which the standing
  * local-only constraint rules out.
  */
-async function refreshWindow($: EngineInterface, s: State) {
+async function refreshWindow($: EngineInterface, s: State, preferBreakdown = false) {
   try {
     const usage = await $.session.usage({ breakdown: 'summary' })
     const context = usage.context
@@ -894,14 +897,18 @@ async function refreshWindow($: EngineInterface, s: State) {
       // drifts from it whenever a row is deferred, unlisted or unaccounted, which is
       // exactly what put this band at odds with the popover.
       const live = typeof context.tokens === 'number' && context.tokens > 0 ? context.tokens : null
-      if (live != null) {
+      const bdTokens = typeof breakdown.totalTokens === 'number' && breakdown.totalTokens > 0 ? breakdown.totalTokens : null
+      if (preferBreakdown && bdTokens != null) {
+        s.ctx = bdTokens
+        s.percent = Math.round(breakdown.percentage > 0 ? breakdown.percentage : (bdTokens / s.window) * 100)
+      } else if (live != null) {
         s.ctx = live
         // Both figures are read against the window this band reports, so the fill and
         // the distance to autocompact below share one denominator.
         s.percent = Math.round((live / s.window) * 100)
-      } else if (typeof breakdown.totalTokens === 'number' && breakdown.totalTokens > 0) {
-        s.ctx = breakdown.totalTokens
-        s.percent = Math.round(breakdown.percentage)
+      } else if (bdTokens != null) {
+        s.ctx = bdTokens
+        s.percent = Math.round(breakdown.percentage > 0 ? breakdown.percentage : (bdTokens / s.window) * 100)
       } else if (breakdown.percentage > 0) {
         s.ctx = Math.round(s.window * (breakdown.percentage / 100))
         s.percent = Math.round(breakdown.percentage)
@@ -1164,7 +1171,7 @@ function band(
         plain: true,
         dimColor: f.color !== 'red',
         onPress: press => openPane('ttw-context', press),
-        children: [f.color === 'red' ? t({ color: 'red' }, text) : dim(text)],
+        children: [f.color === 'red' ? t({ color: 'red', underline: true }, text) : t({ dimColor: true, underline: true }, text)],
       }),
     )
   }
@@ -1226,7 +1233,9 @@ function band(
         key: 'band-sizer',
         flexDirection: 'column',
         paddingX: 1,
-        paddingBottom: 'sm',
+        paddingTop: 'xs',
+        paddingBottom: 'xs',
+        gap: 'xs',
         children: [
           ...(env ? [buttonSizerRow()] : []),
           ...Array.from({ length: weatherRows }, (_, i) =>
@@ -1283,7 +1292,9 @@ function band(
         right: 0,
         flexDirection: 'column',
         paddingX: 1,
+        paddingTop: 'xs',
         paddingBottom: 'xs',
+        gap: 'xs',
         children: env ? [env, weather] : [weather],
       }),
     )
@@ -1622,7 +1633,7 @@ function card(s: State, now: number, surfaces: readonly RenderSurface[] | null):
 
 export function freshState(): State {
   return {
-    sid: '', deadline: 0, every: PING_AFTER_MS, warmAt: 0, coldAt: null, lastRequestAt: 0, lastModel: null, ctx: 0, lastCompletedCtx: 0, rowsTokens: 0,
+    sid: '', deadline: 0, every: PING_AFTER_MS, warmAt: 0, coldAt: null, lastRequestAt: 0, lastModel: null, ctx: 0, lastCompletedCtx: 0, compactedPending: false, rowsTokens: 0,
     guard: 'warn', coldWritePending: false, misses: [], pending: null, last: null, stopped: null, lastRead: 0, lastPrompt: 0,
     readSession: 0, promptSession: 0, turns: 0, calls: 0, steps: 0,
     turnOut: 0, turnDurationMs: 0, speedToksPerSec: null, accumStepsOut: 0, accumStepsDurationMs: 0,
@@ -2870,16 +2881,35 @@ export const register: Register = (on, options) => {
     return { text: await refresh($, s) }
   })
 
+  on('command.run', { command: 'compact' }, async ($, e, next) => {
+    const gen = s.clearGen
+    const r = await next(e)
+    if (s.clearGen !== gen) return r
+    try {
+      const prev = s.ctx
+      await refreshWindow($, s, true)
+      if (s.clearGen !== gen) return r
+      if (prev > 0 && s.ctx > 0 && s.ctx < prev) s.compactedPending = true
+      if (s.paneBgVisited) await refreshTaskHistory($, s)
+      await publish($, s)
+    } catch {}
+    return r
+  }).catch(($, e, next) => next(e))
+
   // The message that pays. Only its first character is read.
   on('prompt.submit', async ($, e, next) => {
     if (e.origin.kind === 'plugin') return next(e)
+    const gen = s.clearGen
     if (e.origin.kind === 'task-notification' && typeof e.text === 'string') {
       const notes = extractTaskNotifications(e.text)
       if (notes.length) finishBgTasks(s, notes, await $.clock.now())
       await refreshAgents($, s)
     }
     if (typeof e.text !== 'string' || e.text.trimStart().startsWith('/')) return next(e)
+    await refreshWindow($, s)
+    if (s.clearGen !== gen) return next(e)
     const now = await $.clock.now()
+    if (s.clearGen !== gen) return next(e)
     if (isCold(s, now) && s.ctx >= BIG_TOKENS) {
       // Warn only: the prompt always goes through, whatever the guard says. The
       // warning is a notice on the status line, not a transcript line, and it
@@ -2974,7 +3004,8 @@ export const register: Register = (on, options) => {
       // rather than on the compact event itself, because the desktop's
       // first-party security plugin may send that event on past this plugin's
       // tier, while this hook is the one every surface already paints through.
-      const compacted = prev > 20000 && s.ctx > 0 && s.ctx < 0.5 * prev
+      const compacted = s.compactedPending || (prev > 20000 && s.ctx > 0 && s.ctx < 0.5 * prev)
+      s.compactedPending = false
       // What the cache actually served this turn — the honest "warmed" figure,
       // as against the context size, which is only what it could be holding. The
       // running total is accumulated here rather than derived from the history,

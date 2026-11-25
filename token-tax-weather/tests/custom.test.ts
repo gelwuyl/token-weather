@@ -92,7 +92,7 @@ function world(on: On, opts: {
   /** When set, the breakdown reports these categories directly. */
   categories?: ContextCategory[]
   /** When set, the breakdown reports this total token count independently of context.tokens. */
-  breakdownTotalTokens?: number
+  breakdownTotalTokens?: number | (() => number)
   /** When set, the breakdown carries a `free` row of this many tokens. */
   free?: number
   autocompactSource?: string
@@ -170,6 +170,7 @@ function world(on: On, opts: {
       // Only the fields the mod reads are filled: the band measures against
       // `rawMaxTokens` and reports the fill, and never touches the grid, the
       // memory files or the per-tool schemas.
+      const bdTotal = typeof opts.breakdownTotalTokens === 'function' ? opts.breakdownTotalTokens() : opts.breakdownTotalTokens
       context.breakdown = {
         gridRows: [],
         model: opts.model ?? MODEL,
@@ -181,8 +182,8 @@ function world(on: On, opts: {
         autocompactSource: (opts.autocompactSource ?? 'settings') as ContextWindowSource,
         autoCompactThreshold: opts.rawMax - 20000,
         isAutoCompactEnabled: true,
-        percentage: opts.breakdownTotalTokens ? (opts.breakdownTotalTokens / opts.rawMax) * 100 : (tokens ? (tokens / opts.rawMax) * 100 : 0),
-        totalTokens: opts.breakdownTotalTokens ?? tokens ?? 0,
+        percentage: bdTotal ? (bdTotal / opts.rawMax) * 100 : (tokens ? (tokens / opts.rawMax) * 100 : 0),
+        totalTokens: bdTotal ?? tokens ?? 0,
         categories: opts.categories ?? (opts.free == null ? [] : [{
           name: 'Free space', tokens: opts.free, color: 'inactive', isDeferred: false, kind: 'free' as const,
         }]),
@@ -1186,7 +1187,7 @@ describe('the band above the prompt', () => {
       children: [
         {
           type: 'Box',
-          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 1, paddingBottom: 'sm' },
+          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 1, paddingTop: 'xs', paddingBottom: 'xs', gap: 'xs' },
         },
         {
           type: 'Box',
@@ -1209,7 +1210,7 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 1, paddingBottom: 'xs' },
+          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 1, paddingTop: 'xs', paddingBottom: 'xs', gap: 'xs' },
           children: [
             {
               type: 'Box',
@@ -1292,7 +1293,7 @@ describe('the band above the prompt', () => {
       children: [
         {
           type: 'Box',
-          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 1, paddingBottom: 'sm' },
+          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 1, paddingTop: 'xs', paddingBottom: 'xs', gap: 'xs' },
         },
         {
           type: 'Box',
@@ -1309,7 +1310,7 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 1, paddingBottom: 'xs' },
+          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 1, paddingTop: 'xs', paddingBottom: 'xs', gap: 'xs' },
           children: [{ type: 'Box', props: { key: 'weather-row', flexDirection: 'row' } }],
         },
       ],
@@ -2977,5 +2978,42 @@ describe('interactive panes (T9)', () => {
     releaseClock()
     await pending6hConfirm
     expect(asyncWrites).toEqual([{ key: 'token-tax-weather:deadline:S2', value: START + 6 * HOUR }])
+  })
+
+  test('headroom button is underlined, /compact refreshes context immediately, and prompt.submit catches out-of-band compaction', async ($, on) => {
+    mock.clock(on, { now: START })
+    const live: { tokens?: number } = { tokens: 503500 }
+    let bdTokens = 503500
+    const w = world(on, { live, rawMax: 512000, breakdownTotalTokens: () => bdTokens })
+    on('command.run', { command: 'compact' }, () => {
+      // Simulate /compact shrinking context by ~25% (503.5k -> 376.5k) while live.tokens is still stale.
+      bdTokens = 376500
+      return { text: 'Compacted session' }
+    })
+
+    await $.session.start(bandSession)
+    await $.turn.complete(turn({ usage: usage({ cache_read_input_tokens: 503500, cache_creation_input_tokens: 0 }) }))
+    const before = await bandOf($)
+    const headroomNode = findByKey(before?.tree, 'weather-headroom')
+    expect(headroomNode?.children?.[0]).toMatchObject({ type: 'Text', props: { underline: true } })
+    expect(before?.text).toContain('503.5k / 512k (98%)')
+
+    // /compact updates the band immediately from breakdown.totalTokens even before the next turn.
+    await $.command.run(run('compact', ''))
+    const afterCompact = await bandOf($)
+    expect(afterCompact?.text).toContain('376.5k / 512k (74%)')
+    expect(afterCompact?.text).toContain('115.5k (22.6%) to go')
+
+    // Post-compaction rewrite on the next turn is exempted even though compaction shrank <50%.
+    live.tokens = 376500
+    await $.turn.complete(turn({ usage: usage({ cache_read_input_tokens: 0, cache_creation_input_tokens: 376500 }) }))
+    expect(w.status.at(-1) ?? '').not.toMatch(/cold write/)
+
+    // Out-of-band compaction (live.tokens cleared, breakdown dropped) refreshes on prompt.submit before turn.step returns.
+    live.tokens = undefined
+    bdTokens = 222900
+    await $.prompt.submit(prompt('continue'))
+    const onPrompt = await bandOf($)
+    expect(onPrompt?.text).toContain('222.9k / 512k (44%)')
   })
 })
