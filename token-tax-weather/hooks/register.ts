@@ -1261,8 +1261,7 @@ function band(
         key: 'band-sizer',
         flexDirection: 'column',
         paddingX: 1,
-        paddingBottom: 'sm',
-        gap: 'xs',
+        paddingBottom: 'xs',
         children: [
           ...(env ? [Text({ children: ' ' })] : []),
           ...Array.from({ length: weatherRows }, () => Text({ children: ' ' })),
@@ -1317,8 +1316,6 @@ function band(
         right: 0,
         flexDirection: 'column',
         paddingX: 1,
-        paddingBottom: 'xs',
-        gap: 'xs',
         children: env ? [env, weather] : [weather],
       }),
     )
@@ -2092,7 +2089,7 @@ async function refreshCycleDrivers(
       totals.set(name, (totals.get(name) ?? 0) + chars)
     }
     for (const msg of slice) {
-      if (typeof msg.text === 'string' && msg.text) add('Assistant & user messages', msg.text.length)
+      if (typeof msg.text === 'string' && msg.text) add('Messages (chat)', msg.text.length)
       if (msg.role === 'assistant' && Array.isArray(msg.toolUses)) {
         for (const use of msg.toolUses) {
           const chars = textSizeOf(use.text) + textSizeOf(use.result) + textSizeOf(use.input)
@@ -2413,9 +2410,10 @@ function renderContextPane(
             const maxTok = Math.max(...s.cycleDrivers.map(d => d.tokens), 1)
             return s.cycleDrivers.map((item, idx) => {
               const pct = Math.max(4, Math.round((item.tokens / maxTok) * 100))
+              const fillW = Math.max(8, Math.round((pct / 100) * 240))
               const bar = Svg
                 ? Svg({
-                  source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 8" preserveAspectRatio="none"><rect x="0" y="0" width="100" height="8" rx="3" fill="rgba(128,128,128,0.22)"/><rect x="0" y="0" width="${pct}" height="8" rx="3" fill="#3987e5"/></svg>`,
+                  source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 8" preserveAspectRatio="none"><rect x="0" y="0" width="240" height="8" rx="2" fill="rgba(128,128,128,0.22)"/><rect x="0" y="0" width="${fillW}" height="8" rx="2" fill="#3987e5"/></svg>`,
                   alt: `${item.name} ${fmtTok(item.tokens)}`,
                   height: 8,
                 })
@@ -2423,13 +2421,12 @@ function renderContextPane(
               return Box({
                 key: `ctx-driver-${idx}`,
                 flexDirection: 'row',
-                justifyContent: 'space-between',
                 alignItems: 'center',
                 gap: 1,
                 children: [
-                  Box({ flexGrow: 2, minWidth: 0, children: [Text({ size: 'footnote', wrap: 'truncate-end', children: item.name })] }),
-                  Box({ flexDirection: 'column', flexGrow: 2, minWidth: 8, children: [bar] }),
-                  Box({ flexShrink: 0, children: [Text({ size: 'footnote', dimColor: true, tabular: true, children: `+${fmtTok(item.tokens)}` })] }),
+                  Box({ width: 20, flexShrink: 0, children: [Text({ size: 'footnote', wrap: 'truncate-end', children: item.name })] }),
+                  Box({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 8, children: [bar] }),
+                  Box({ width: 8, flexShrink: 0, flexDirection: 'row', justifyContent: 'flex-end', children: [Text({ size: 'footnote', dimColor: true, tabular: true, children: `+${fmtTok(item.tokens)}` })] }),
                 ],
               })
             })
@@ -3300,8 +3297,13 @@ export const register: Register = (on, options) => {
       s.accumStepsDurationMs += stepDuration
       if (res?.usage) {
         const stepCtx = res.usage.input_tokens + res.usage.cache_read_input_tokens + res.usage.cache_creation_input_tokens
-        s.ctx = stepCtx
-        s.percent = s.window > 0 ? Math.round((stepCtx / s.window) * 100) : 0
+        if (stepCtx > 0) {
+          s.ctx = stepCtx
+          s.percent = s.window > 0 ? Math.round((stepCtx / s.window) * 100) : 0
+        } else {
+          await refreshWindow($, s)
+          if (s.clearGen !== gen) return res
+        }
         if (res.usage.model) s.lastModel = res.usage.model
         try { $.ui.invalidate('ui.render') } catch {}
       }

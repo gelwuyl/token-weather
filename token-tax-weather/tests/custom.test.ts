@@ -1187,7 +1187,7 @@ describe('the band above the prompt', () => {
       children: [
         {
           type: 'Box',
-          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 1, paddingBottom: 'sm', gap: 'xs' },
+          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 1, paddingBottom: 'xs' },
         },
         {
           type: 'Box',
@@ -1210,7 +1210,7 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 1, paddingBottom: 'xs', gap: 'xs' },
+          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 1 },
           children: [
             {
               type: 'Box',
@@ -1293,7 +1293,7 @@ describe('the band above the prompt', () => {
       children: [
         {
           type: 'Box',
-          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 1, paddingBottom: 'sm', gap: 'xs' },
+          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 1, paddingBottom: 'xs' },
         },
         {
           type: 'Box',
@@ -1310,7 +1310,7 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 1, paddingBottom: 'xs', gap: 'xs' },
+          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 1 },
           children: [{ type: 'Box', props: { key: 'weather-row', flexDirection: 'row' } }],
         },
       ],
@@ -2597,6 +2597,11 @@ describe('interactive panes (T9)', () => {
     expect(pane.text).toContain('24.3k')
     expect(pane.text).not.toContain('Context window composition')
     expect(pane.text).toContain('never runs /compact')
+    // Driver rows use fixed label/value column widths so horizontal bars align on both edges.
+    const d0 = findByKey(pane.tree, 'ctx-driver-0')
+    const d1 = findByKey(pane.tree, 'ctx-driver-1')
+    expect(isNode(d0) ? d0.children?.map(c => isNode(c) ? c.props?.width : undefined) : null).toEqual([20, undefined, 8])
+    expect(isNode(d1) ? d1.children?.map(c => isNode(c) ? c.props?.width : undefined) : null).toEqual([20, undefined, 8])
 
     // Expanding Recent turns reveals per-turn delta, cache hit, and top driver.
     await pane.press('ctx-toggle-turns')
@@ -2794,7 +2799,7 @@ describe('interactive panes (T9)', () => {
     expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|0')
   })
 
-  test('present zero-token turn.step updates fill to zero and usage-less turn.complete preserves last measured cache snapshot', async ($, on) => {
+  test('zero-input turn.step preserves live context via refreshWindow instead of wiping fill to zero, and usage-less turn.complete preserves last measured cache snapshot', async ($, on) => {
     mock.clock(on, { now: START })
     const live = { tokens: 20000 }
     const w = world(on, {
@@ -2808,9 +2813,11 @@ describe('interactive panes (T9)', () => {
     await $.turn.complete(turn({ usage: usage({ input_tokens: 100, cache_read_input_tokens: 9900, cache_creation_input_tokens: 0 }) }))
     expect((await bandOf($))?.weatherRight).toBe('1 call / cache 9.9k / 99%')
 
-    // Present zero-token step updates live fill to 0 / 100k (0%).
+    // Zero-input step must NOT wipe live context to 0; it refreshes from $.session.usage() instead.
+    live.tokens = 25000
     await callStep($, 0)
-    expect((await bandOf($))?.weatherLeft).toContain('0 / 100k (0%)')
+    expect((await bandOf($))?.weatherLeft).toContain('25k / 100k (25%)')
+    expect((await bandOf($))?.weatherLeft).not.toContain('0 / 100k')
 
     // Usage-less turn.complete after 2 steps must NOT mix 2 calls with previous turn's cache 9.9k.
     await callStep($, 1)
