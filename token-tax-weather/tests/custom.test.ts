@@ -1,9 +1,9 @@
 import { describe, expect, mock, test, tier } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type {
-  CommandRunInput, CommandSpec, ContextCategory, ModelForkResult, On, PromptSubmitInput, RenderSurface,
-  ContextWindowSource, ProcessRunInit, ProcessRunResult, SessionContextUsage, SessionStartInput, Settings, SettingsSource,
-  TurnCompleteInput, TurnUsage, UiCopyResult, VcsDetectResult,
+  AgentInfo, CommandRunInput, CommandSpec, ContextCategory, ModelForkResult, On, PromptSubmitInput, RenderSurface,
+  ContextWindowSource, ProcessRunInit, ProcessRunResult, SessionContextUsage, SessionInfo, SessionStartInput, Settings, SettingsSource,
+  TurnCompleteInput, TurnUsage, UiCopyResult, VcsDetectResult, VcsDiffResult,
 } from 'claude-code'
 
 import { RATES, costSlotText, fmtClock, fmtShare, fmtSignedUsd, fmtSpeed, hitPct, ratesFor, savedPct, sessionSlotText } from '../hooks/register'
@@ -126,6 +126,12 @@ function world(on: On, opts: {
   run?: (argv: readonly string[], init?: ProcessRunInit) => Partial<ProcessRunResult> | Error
   /** `$.ui.copy` answer; default a confirmed copy. */
   copy?: UiCopyResult | Error
+  /** `$.session.info().platform` answer; default `'windows'`. */
+  platform?: SessionInfo['platform']
+  /** `$.vcs.diff` answer; default `{ base: 'head', files: [] }`. */
+  diff?: VcsDiffResult | Error
+  /** `$.agent.list()` answer; default `[]`. */
+  agents?: AgentInfo[]
 } = {}) {
   const store = opts.store
   const sets: string[] = []
@@ -233,6 +239,9 @@ function world(on: On, opts: {
   const runs: Array<{ argv: readonly string[]; cwd?: string }> = []
   const copies: Array<{ text: string; surface?: RenderSurface }> = []
   const toasts: Array<{ text: string; timeoutMs?: number }> = []
+  const diffs: string[] = []
+  const openedPanes: Array<{ id: string; title?: string }> = []
+  on('session.info', () => ({ value: { transcriptPath: '/tmp/transcript.jsonl', platform: opts.platform ?? 'windows', isHosted: false } }))
   on('session.root', () => {
     roots.push(roots.length)
     if (opts.root instanceof Error) throw opts.root
@@ -243,6 +252,16 @@ function world(on: On, opts: {
     if (opts.vcs instanceof Error) throw opts.vcs
     // The hook answers the working copy itself, not a `{ value }`; null is "none here".
     return opts.vcs ?? null
+  })
+  on('vcs.diff', ($, e) => {
+    diffs.push(e.path)
+    if (opts.diff instanceof Error) throw opts.diff
+    return opts.diff ?? { base: 'head', files: [] }
+  })
+  on('agent.list', () => ({ value: opts.agents ?? [] }))
+  on('ui.open', ($, e) => {
+    openedPanes.push({ id: e.id, title: e.title })
+    return { value: { isPlaced: true } }
   })
   on('fs.read', ($, e) => {
     reads.push(e.path)
@@ -265,7 +284,7 @@ function world(on: On, opts: {
     return { value: opts.copy ?? { isCopied: true } }
   })
   on('ui.toast', ($, e) => { toasts.push({ text: e.text, timeoutMs: e.timeoutMs }); return { value: undefined } })
-  return { store, sets, deletes, forks, status, logs, entered, commands, usageArgs, invalidations, roots, detects, reads, runs, copies, toasts }
+  return { store, sets, deletes, forks, status, logs, entered, commands, usageArgs, invalidations, roots, detects, diffs, reads, runs, copies, toasts, openedPanes }
 }
 
 // What one `AbovePrompt` band would draw, as the surface would draw it. The
@@ -1119,8 +1138,8 @@ describe('the band above the prompt', () => {
     await $.turn.complete(turn())
     const band = await bandOf($)
     // Text-only reading cannot see a Button's label; the structural query can.
-    expect(band?.buttons.map(b => b.key)).toEqual(['env-folder', 'env-branch'])
-    expect(band?.buttons.map(b => b.label)).toEqual([expect.stringContaining('proj'), expect.stringContaining('feat/x')])
+    expect(band?.buttons.map(b => b.key)).toEqual(['env-folder', 'env-branch', 'env-bg', 'band-cache', 'weather-headroom'])
+    expect(band?.buttons.slice(0, 2).map(b => b.label)).toEqual([expect.stringContaining('proj'), 'feat/x'])
     expect(w.roots.length).toBeGreaterThan(0)
     expect(w.detects.map(fixturePath)).toContain('/home/dev/proj')
     expect(w.reads).toEqual([])
@@ -1129,20 +1148,17 @@ describe('the band above the prompt', () => {
     expect(w.copies).toEqual([{ text: '/home/dev/proj', surface: 'desktop' }])
   })
 
-  // The environment row's display contract. The tree is read as the surface is
-  // handed it: the rows are the column's children, the Buttons and Texts below them.
-  // Expected cell budgets are worked by hand from the contract, not from the code:
-  // the column insets 2, each Button reserves 4 for chrome and 4 for its emoji and
-  // two spaces, the separator is 5, so two names share `columns - 2 - 16 - 5` cells
-  // and a branch needs at least 4 of them beside the folder.
   const FOLDER_PATH = '/home/dev/a-very-long-project-folder'
   const LONG_BRANCH = 'feature/some-long-branch-name'
   const envRowOf = (band: Awaited<ReturnType<typeof bandOf>>) => findByKey(band?.tree, 'env-row')
+  const envLeftOf = (band: Awaited<ReturnType<typeof bandOf>>) => findByKey(band?.tree, 'env-left')
   // A Button's `label` prop is its accessible name; what it shows is its Text child.
   const envButtons = (band: Awaited<ReturnType<typeof bandOf>>) =>
-    band?.buttons.map(b => ({ key: b.key, label: String(b.props.label) })) ?? []
+    band?.buttons
+      .filter(b => b.key === 'env-folder' || b.key === 'env-branch')
+      .map(b => ({ key: b.key, label: String(b.props.label) })) ?? []
   const envShown = (band: Awaited<ReturnType<typeof bandOf>>) =>
-    textElements(envRowOf(band)).map(shownText)
+    textElements(envLeftOf(band)).map(shownText)
   // A Git worktree on LONG_BRANCH, or an authoritative no-repository answer.
   const gitCopy = (root: string, branch: string | null, revision = 'abcdef0123456789') => ({
     vcs: 'git', root, mainRoot: null, revision, branch, defaultBranch: null, remote: null,
@@ -1166,26 +1182,39 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'env-row', flexDirection: 'row', flexWrap: 'nowrap', minWidth: 0 },
+          props: { key: 'env-row', flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'space-between', minWidth: 0 },
           children: [
             {
               type: 'Box',
-              props: { flexShrink: 1, minWidth: 0 },
-              children: [{
-                type: 'Button',
-                props: { key: 'env-folder', label: '📁  proj', plain: true, dimColor: true },
-                children: [{ type: 'Text', props: { dimColor: true, wrap: 'truncate-end' }, children: ['📁  proj'] }],
-              }],
+              props: { key: 'env-left', flexDirection: 'row', flexWrap: 'nowrap', flexShrink: 1, minWidth: 0 },
+              children: [
+                {
+                  type: 'Box',
+                  props: { flexShrink: 1, minWidth: 0 },
+                  children: [{
+                    type: 'Button',
+                    props: { key: 'env-folder', label: '📁  proj', plain: true, dimColor: true },
+                    children: [{ type: 'Text', props: { dimColor: true, wrap: 'truncate-end' }, children: ['📁  proj'] }],
+                  }],
+                },
+                { type: 'Box', props: { flexShrink: 0 }, children: [{ type: 'Text', props: { dimColor: true }, children: ['  ·  '] }] },
+                {
+                  type: 'Box',
+                  props: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 1 },
+                  children: [
+                    { type: 'Svg', props: { alt: 'Branch', width: 14, height: 14 } },
+                    {
+                      type: 'Button',
+                      props: { key: 'env-branch', label: 'feat/x', plain: true, dimColor: true },
+                      children: [{ type: 'Text', props: { dimColor: true, wrap: 'truncate-end' }, children: ['feat/x'] }],
+                    },
+                  ],
+                },
+              ],
             },
-            { type: 'Box', props: { flexShrink: 0 }, children: [{ type: 'Text', props: { dimColor: true }, children: ['  ·  '] }] },
             {
               type: 'Box',
-              props: { flexShrink: 1, minWidth: 0 },
-              children: [{
-                type: 'Button',
-                props: { key: 'env-branch', label: '🌿  feat/x', plain: true, dimColor: true },
-                children: [{ type: 'Text', props: { dimColor: true, wrap: 'truncate-end' }, children: ['🌿  feat/x'] }],
-              }],
+              props: { key: 'env-actions', flexDirection: 'row', flexShrink: 0 },
             },
           ],
         },
@@ -1197,7 +1226,7 @@ describe('the band above the prompt', () => {
     const rows = isNode(band?.tree) ? band.tree.children ?? [] : []
     expect(rows).toHaveLength(4)
     expect(isNode(rows[2]) ? rows[2].props : null).toEqual({
-      key: 'weather-row', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 2,
+      key: 'weather-row', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 2,
     })
     // Weather grammar is untouched, and no row asks for a line limit.
     expect(band?.weatherLeft).toBe('☂  Showers  200k / 362k (55%)  ·  ▄  ·  142k (39.2%) to go')
@@ -1216,13 +1245,14 @@ describe('the band above the prompt', () => {
     expect(envShown(band)).toEqual(['📁  a-very-long-project-folder'])
   })
 
-  test('an unknown root omits the environment row and leaves the weather row under its own inset', async ($, on) => {
+  test('an unknown root omits the environment row and moves Cache to the weather row', async ($, on) => {
     mock.clock(on, { now: START })
     world(on, { live: { tokens: 200000 }, rawMax: 362000, root: '' })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
     const band = await bandOf($, { columns: 120 })
-    expect(band?.buttons).toEqual([])
+    expect(envRowOf(band)).toBeUndefined()
+    expect(band?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'band-cache'])
     expect(band?.tree).toMatchObject({
       type: 'Box',
       props: { key: 'band-root', flexDirection: 'column', position: 'relative', paddingX: 1 },
@@ -1241,52 +1271,49 @@ describe('the band above the prompt', () => {
     const w = wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    // 40 columns leave 17 cells for the names: the folder keeps 13, the branch 4.
-    const band = await bandOf($, { columns: 40 })
-    expect(envShown(band)).toEqual(['📁  a-very-long-…', '  ·  ', '🌿  fea…'])
+    // 68 columns leave room for shortened folder + branch beside Background 0|0 and Cache.
+    const band = await bandOf($, { columns: 68 })
+    expect(envShown(band).join('')).toContain('…')
     expect(envButtons(band)).toEqual([
       { key: 'env-folder', label: '📁  a-very-long-project-folder' },
-      { key: 'env-branch', label: `🌿  ${LONG_BRANCH}` },
+      { key: 'env-branch', label: LONG_BRANCH },
     ])
     await band?.press('env-folder')
     await band?.press('env-branch')
     expect(w.copies.map(c => c.text)).toEqual([FOLDER_PATH, LONG_BRANCH])
   })
 
-  // 31 columns leave exactly 8 cells for two names: four each, so both still draw.
-  test('at the smallest width that fits both, folder and branch each keep four cells', async ($, on) => {
+  test('at the smallest width that fits both beside actions, folder and branch each keep four cells', async ($, on) => {
     mock.clock(on, { now: START })
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const edge = await bandOf($, { columns: 31 })
-    expect(envShown(edge)).toEqual(['📁  a-v…', '  ·  ', '🌿  fea…'])
+    // Right actions take 29 cells + 2 gap + 2 inset = 33; 27 left cells leave 8 for names (4 each).
+    const edge = await bandOf($, { columns: 60 })
+    expect(envShown(edge)).toEqual(['📁  a-v…', '  ·  ', 'fea…'])
   })
 
-  // One column fewer cannot: the branch goes with its separator, never alone.
   test('a branch that cannot keep four cells beside the folder is dropped whole, with its separator', async ($, on) => {
     mock.clock(on, { now: START })
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const under = await bandOf($, { columns: 30 })
-    expect(envShown(under)).toEqual(['📁  a-very-long-project…'])
+    const under = await bandOf($, { columns: 59 })
+    expect(envShown(under)).toEqual(['📁  a-very-long-proje…'])
     expect(envButtons(under).map(b => b.key)).toEqual(['env-folder'])
   })
 
-  // 20 columns leave 10 cells for the lone folder name: nine characters and an ellipsis.
   test('at a narrow width the folder keeps priority on one row and never wraps', async ($, on) => {
     mock.clock(on, { now: START })
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const narrow = await bandOf($, { columns: 20 })
-    expect(envShown(narrow)).toEqual(['📁  a-very-lo…'])
+    const narrow = await bandOf($, { columns: 48 })
+    expect(envShown(narrow)).toEqual(['📁  a-very…'])
     expect(envRowOf(narrow)).toMatchObject({ type: 'Box', props: { flexDirection: 'row', flexWrap: 'nowrap' } })
     expect(envButtons(narrow).map(b => b.key)).toEqual(['env-folder'])
   })
 
-  // The name never shrinks below four cells, however small the pane reports.
   test('the folder name keeps four cells however small the pane reports', async ($, on) => {
     mock.clock(on, { now: START })
     wideWorld(on)
@@ -1303,7 +1330,7 @@ describe('the band above the prompt', () => {
     world(on, { live: { tokens: 200000 }, rawMax: 362000, vcs: gitCopy('/work', null, full) })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  work', '🌿  @abcdef0'])
+    expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  work', '@abcdef0'])
   })
 
   test('another VCS revision is not formatted as a Git SHA', async ($, on) => {
@@ -1327,6 +1354,7 @@ describe('the band above the prompt', () => {
     await $.turn.complete(turn())
     expect(envButtons(await bandOf($))).toEqual([{ key: 'env-folder', label: '📁  work' }])
     expect(w.detects.map(fixturePath)).toEqual(['/work', '/work'])
+    expect(w.diffs).toEqual([])
     expect(w.reads).toEqual([])
     expect(w.runs).toEqual([])
   })
@@ -1341,7 +1369,7 @@ describe('the band above the prompt', () => {
     await $.turn.complete(turn())
     expect(envButtons(await bandOf($))).toEqual([
       { key: 'env-folder', label: '📁  work' },
-      { key: 'env-branch', label: '🌿  feature/from-head' },
+      { key: 'env-branch', label: 'feature/from-head' },
     ])
     expect(w.reads.map(fixturePath)).toContain('/work/.git/HEAD')
     expect(w.runs).toEqual([])
@@ -1359,7 +1387,7 @@ describe('the band above the prompt', () => {
     })
     await $.session.start({ ...bandSession, cwd: '/repo/session' })
     await $.turn.complete(turn())
-    expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  session', '🌿  worktree-branch'])
+    expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  session', 'worktree-branch'])
     expect(w.reads.map(fixturePath)).toContain('/repo/.git/worktrees/session/HEAD')
     expect(w.runs).toEqual([])
   })
@@ -1372,7 +1400,7 @@ describe('the band above the prompt', () => {
     })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  work', '🌿  feature/from-git'])
+    expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  work', 'feature/from-git'])
     expect(success.runs[0]).toMatchObject({ argv: ['git', 'symbolic-ref', '--short', '-q', 'HEAD'], cwd: '/work' })
   })
 
@@ -1400,7 +1428,7 @@ describe('the band above the prompt', () => {
     const w = world(on, env)
     // Use the mutable environment answers on each lifecycle event.
     await $.session.start({ ...bandSession, cwd: '/first/alpha' })
-    expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  alpha', '🌿  one'])
+    expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  alpha', 'one'])
     await $.command.run(run('ttw-keepwarm', '6h'))
     const beforeTurn = w.invalidations.length
     env.root = '/second/beta'
@@ -1408,13 +1436,13 @@ describe('the band above the prompt', () => {
     await $.turn.complete(turn())
     expect(w.invalidations.length).toBeGreaterThan(beforeTurn)
     expect(w.detects.map(fixturePath)).toContain('/second/beta')
-    expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  beta', '🌿  two'])
+    expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  beta', 'two'])
 
     env.root = '/cleared/gamma'
     env.vcs = gitCopy('/cleared/gamma', 'three')
     await $.session.end({ reason: 'clear', sessionId: 'S1', resume: {} as any })
     expect(w.detects.map(fixturePath)).toContain('/cleared/gamma')
-    expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  gamma', '🌿  three'])
+    expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  gamma', 'three'])
   })
 
   test('failed roots use cwd only at start, and later failed reads clear stale branch without losing weather', async ($, on) => {
@@ -1428,7 +1456,7 @@ describe('the band above the prompt', () => {
     const w = world(on, opts)
     await $.session.start({ ...bandSession, cwd: '/fallback/start' })
     expect(w.detects.map(fixturePath)).toEqual(['/fallback/start'])
-    expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  start', '🌿  initial'])
+    expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  start', 'initial'])
 
     opts.root = '/fallback/start'
     opts.vcs = new Error('detection unavailable')
@@ -1449,11 +1477,11 @@ describe('the band above the prompt', () => {
     }
     world(on, env)
     await $.session.start({ ...bandSession, cwd: 'C:\\work\\project\\' })
-    expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  project', '🌿  feature/win'])
+    expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  project', 'feature/win'])
     env.root = 'C:\\'
     env.vcs = gitCopy('C:\\', 'feature/drive')
     await $.turn.complete(turn())
-    expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  C:\\', '🌿  feature/drive'])
+    expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  C:\\', 'feature/drive'])
   })
 
   test('the version-control answer is call-recorded and scripted', async ($, on) => {
@@ -1475,7 +1503,7 @@ describe('the band above the prompt', () => {
     const branch = 'feature/a-very-long-branch-name'
     const w = world(on, { root, vcs: gitCopy(root, branch), rawMax: 362000 })
     await $.session.start({ ...bandSession, cwd: root })
-    const band = await bandOf($, { columns: 40 })
+    const band = await bandOf($, { columns: 68 })
     expect(envShown(band).join('')).toContain('…')
     await band?.press('env-folder')
     await band?.press('env-branch')
@@ -1987,7 +2015,7 @@ describe('approved band and status split', () => {
     expect(band?.text).toContain('12k (3.3%) to go')
     // The slot turns red at the moment the forecast does — one ramp, one threshold,
     // rather than a token count of its own that would suit only one window size.
-    expect(band?.colors).toContainEqual({ text: '  ·  12k (3.3%) to go', color: 'red' })
+    expect(band?.colors).toContainEqual({ text: '12k (3.3%) to go', color: 'red' })
   })
 
   test('the distance to autocompact stays dim while there is room', async ($, on) => {
@@ -2167,4 +2195,178 @@ describe('waterline and mid-turn step updates (T7)', () => {
     expect(textElements(track).map(shownText).join('')).toContain('│')
   })
 })
+
+describe('Row 1 expansion and platform-aware layout (T8)', () => {
+  test('Desktop Row 1 shows branch Svg, vcs.diff counts (hidden when narrow), bold Background x|y, and Cache', async ($, on) => {
+    mock.clock(on, { now: START })
+    const agent = (id: string, type: string, description: string, status: AgentInfo['status'], taskStatus: AgentInfo['taskStatus']): AgentInfo => ({
+      id, type, description, status, kind: 'local_agent', taskStatus, label: description, startTime: START, cwd: '/home/dev/proj', tokenCount: 0, tokenSamples: [], hasRow: true,
+    })
+    const agents: AgentInfo[] = [
+      agent('a1', 'Explore', 'Scan repo', 'running', 'running'),
+      agent('a2', 'builder', 'Build slice', 'waiting', 'running'),
+      agent('a3', 'advisor', 'Review plan', 'completed', 'completed'),
+      agent('a4', 'peer', 'Idle teammate', 'idle', 'running'),
+    ]
+    const w = world(on, {
+      live: { tokens: 200000 },
+      rawMax: 512000,
+      root: '/home/dev/proj',
+      vcs: { vcs: 'git', root: '/home/dev/proj', mainRoot: null, revision: 'abc1234', branch: 'feat/x', defaultBranch: null, remote: null },
+      diff: {
+        base: 'head',
+        files: [
+          { path: 'a.ts', renamedFrom: null, added: 1000, removed: 90, isBinary: false, isUntracked: false },
+          { path: 'b.ts', renamedFrom: null, added: 83, removed: 19, isBinary: false, isUntracked: false },
+        ],
+      },
+      agents,
+    })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+
+    const wide = await bandOf($, { columns: 120 })
+    expect(w.diffs.map(fixturePath)).toContain('/home/dev/proj')
+    expect(wide?.svgs).toHaveLength(2)
+    expect(wide?.svgs[0]?.alt).toBe('Branch')
+    const diffNode = findByKey(wide?.tree, 'env-diff')
+    expect(textElements(diffNode).map(shownText).join('')).toBe('+1083 −109')
+    const bgBtn = wide?.buttons.find(b => b.key === 'env-bg')
+    expect(bgBtn?.label).toBe('Background 2|0')
+
+    // Narrow width hides diff counts first while keeping folder, branch, Background, and Cache.
+    const narrow = await bandOf($, { columns: 68 })
+    expect(findByKey(narrow?.tree, 'env-diff')).toBeUndefined()
+    expect(narrow?.buttons.map(b => b.key)).toEqual(['env-folder', 'env-branch', 'env-bg', 'band-cache', 'weather-headroom'])
+  })
+
+  test('falls back to bounded git diff --numstat HEAD when vcs.diff fails on a git repo', async ($, on) => {
+    mock.clock(on, { now: START })
+    const w = world(on, {
+      live: { tokens: 200000 },
+      rawMax: 512000,
+      root: '/work',
+      vcs: { vcs: 'git', root: '/work', mainRoot: null, revision: 'abc1234', branch: 'main', defaultBranch: null, remote: null },
+      diff: new Error('diff unavailable'),
+      run: argv => argv[1] === 'diff'
+        ? { exitCode: 0, stdout: '12\t3\tsrc/a.ts\n-\t-\timg.png\n8\t2\tsrc/b.ts\n' }
+        : { exitCode: 1, stdout: '' },
+    })
+    await $.session.start(bandSession)
+    const band = await bandOf($, { columns: 120 })
+    expect(w.runs.some(r => r.argv.join(' ') === 'git diff --numstat HEAD')).toBe(true)
+    expect(textElements(findByKey(band?.tree, 'env-diff')).map(shownText).join('')).toBe('+20 −5')
+  })
+
+  test('tracks background shells and monitors via tool.call and task-notification, and resets on /clear', async ($, on) => {
+    mock.clock(on, { now: START })
+    on('tool.call', { tool: 'Bash' }, ($, e) => {
+      const cmd = String((e as { command?: string }).command ?? '')
+      if (cmd.includes('watch')) return { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bash-1' } }
+      return { result: { stdout: 'ok', stderr: '', interrupted: false } }
+    })
+    on('tool.call', { tool: 'Monitor' }, () => ({ result: { taskId: 'mon-1', timeoutMs: 60000 } }))
+    on('tool.call', { tool: 'TaskStop' }, ($, e) => ({ result: { message: 'stopped', task_id: String((e as { task_id?: string }).task_id ?? ''), task_type: 'shell' } }))
+    const w = world(on, {
+      live: { tokens: 200000 },
+      rawMax: 512000,
+      root: '/work',
+      vcs: { vcs: 'git', root: '/work', mainRoot: null, revision: 'abc1234', branch: 'main', defaultBranch: null, remote: null },
+    })
+    await $.session.start(bandSession)
+    await $.tool.call({ tool: 'Bash', command: 'npm run watch', description: 'Watch tests' })
+    await $.tool.call({ tool: 'Monitor', command: 'tail -f app.log', description: 'Tail log', timeout_ms: 60000 })
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|2')
+
+    // TaskStop removes mon-1 using snake_case task_id.
+    await $.tool.call({ tool: 'TaskStop', task_id: 'mon-1' })
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|1')
+
+    // task-notification via session.append removes bash-1.
+    await $.session.append({
+      uuid: 'u-task-1',
+      door: 'delivery',
+      origin: { kind: 'task-notification' },
+      message: { type: 'user', role: 'user', content: [{ type: 'text', text: '<task-notification><task-id>bash-1</task-id><status>completed</status></task-notification>' }] },
+    })
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|0')
+    expect(w.invalidations.length).toBeGreaterThan(0)
+
+    // Re-add and verify /clear resets tracked background tasks.
+    await $.tool.call({ tool: 'Bash', command: 'npm run watch', description: 'Watch tests' })
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|1')
+    await $.session.end({ reason: 'clear', sessionId: 'S1', resume: {} as any })
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|0')
+  })
+
+  test('terminal surface keeps leaf branch icon without Svg', async ($, on) => {
+    mock.clock(on, { now: START })
+    world(on, {
+      live: { tokens: 200000 },
+      rawMax: 512000,
+      root: '/work',
+      vcs: { vcs: 'git', root: '/work', mainRoot: null, revision: 'abc1234', branch: 'feat/term', defaultBranch: null, remote: null },
+    })
+    await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+    const term = await bandOf($, { surface: 'terminal', columns: 100 })
+    expect(term?.svgs).toEqual([])
+    expect(term?.buttons.find(b => b.key === 'env-branch')?.label).toBe('🌿  feat/term')
+  })
+
+  test('macOS omits Row 1 and places Cache at the end of Row 2 after tok/s', async ($, on) => {
+    mock.clock(on, { now: START })
+    const w = world(on, {
+      platform: 'macos',
+      live: { tokens: 200000 },
+      rawMax: 512000,
+      root: '/Users/dev/proj',
+      vcs: { vcs: 'git', root: '/Users/dev/proj', mainRoot: null, revision: 'abc1234', branch: 'feat/mac', defaultBranch: null, remote: null },
+      diff: { base: 'head', files: [{ path: 'a.ts', renamedFrom: null, added: 10, removed: 2, isBinary: false, isUntracked: false }] },
+    })
+    await $.session.start(bandSession)
+    // Even before the first turn completes, Cache is accessible on Row 2.
+    const initial = await bandOf($, { columns: 120 })
+    expect(findByKey(initial?.tree, 'env-row')).toBeUndefined()
+    expect(initial?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'band-cache'])
+    expect(w.diffs).toEqual([])
+
+    await $.turn.complete(turn())
+    const afterTurn = await bandOf($, { columns: 120 })
+    expect(findByKey(afterTurn?.tree, 'env-row')).toBeUndefined()
+    expect(afterTurn?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'band-cache'])
+    const rightNode = findByKey(afterTurn?.tree, 'weather-right')
+    expect(rightNode?.children?.at(-1)).toMatchObject({ type: 'Button', props: { key: 'band-cache', label: 'Cache' } })
+  })
+
+  test('userConfig environmentRow overrides platform auto-detection', { options: { environmentRow: 'show' } }, async ($, on) => {
+    mock.clock(on, { now: START })
+    world(on, {
+      platform: 'macos',
+      live: { tokens: 200000 },
+      rawMax: 512000,
+      root: '/Users/dev/proj',
+      vcs: { vcs: 'git', root: '/Users/dev/proj', mainRoot: null, revision: 'abc1234', branch: 'feat/mac', defaultBranch: null, remote: null },
+    })
+    await $.session.start(bandSession)
+    const band = await bandOf($, { columns: 120 })
+    expect(findByKey(band?.tree, 'env-row')).toBeDefined()
+    expect(band?.buttons.map(b => b.key)).toEqual(['env-folder', 'env-branch', 'env-bg', 'band-cache', 'weather-headroom'])
+  })
+
+  test('userConfig environmentRow hide omits Row 1 on Windows', { options: { environmentRow: 'hide' } }, async ($, on) => {
+    mock.clock(on, { now: START })
+    world(on, {
+      platform: 'windows',
+      live: { tokens: 200000 },
+      rawMax: 512000,
+      root: 'C:\\work\\proj',
+      vcs: { vcs: 'git', root: 'C:\\work\\proj', mainRoot: null, revision: 'abc1234', branch: 'feat/win', defaultBranch: null, remote: null },
+    })
+    await $.session.start(bandSession)
+    const band = await bandOf($, { columns: 120 })
+    expect(findByKey(band?.tree, 'env-row')).toBeUndefined()
+    expect(band?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'band-cache'])
+  })
+})
+
 

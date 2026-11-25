@@ -84,6 +84,9 @@ const RATE_SOURCE = 'user-supplied rates'
 type PingRecord = { at: number; idle: number; read: number; write: number; usd: number | null; warm: boolean }
 type Miss = { at: number; tokens: number; usd: number | null }
 type GuardMode = 'warn'
+type EnvPref = 'auto' | 'show' | 'hide'
+type AgentSnapshot = { id: string; type: string; description: string; status: string }
+type BgTask = { id: string; kind: 'Bash' | 'Monitor'; label: string; startedAt: number }
 
 export type State = {
   sid: string
@@ -209,6 +212,16 @@ export type State = {
   branch: string
   /** What a branch press copies: the branch itself, or the bare short revision when detached. */
   branchCopy: string
+  /** Host OS platform from `$.session.info()`, used to hide Row 1 on macOS by default. */
+  platform: string
+  /** Working-tree diff line counts from `$.vcs.diff` (or bounded `git diff --numstat HEAD`). */
+  diffAdded: number
+  diffRemoved: number
+  /** Active subagents/teammates from `$.agent.list()`. */
+  agentsRunning: number
+  agentsList: AgentSnapshot[]
+  /** Running background shells/monitors tracked best-effort since load via `tool.call` + `task-notification`. */
+  bgTasks: BgTask[]
   /**
    * The one-off line pinned on the status line ahead of the readout, or null for
    * none. It carries a cache-state notice — a cold resume, a cold send, a recorded
@@ -494,6 +507,11 @@ export function resetForClear(s: State) {
   s.compactAt = null
   s.history = []
   s.notice = null
+  s.diffAdded = 0
+  s.diffRemoved = 0
+  s.agentsRunning = 0
+  s.agentsList = []
+  s.bgTasks = []
   disarm(s)
 }
 
@@ -862,30 +880,59 @@ const ENV_CHROME = 4
 const ENV_SEPARATOR = '  ·  '
 const ENV_LEAD = 4
 const ENV_MIN_NAME = 4
+const BRANCH_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#c6c1ba" stroke-width="1.4"><path d="M4 11V5m0 5c0-3 7 0 7-5"/><circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="11" cy="3.5" r="1.5"/></svg>'
+
+function showEnvRow(s: State, pref: EnvPref): boolean {
+  if (pref === 'show') return true
+  if (pref === 'hide') return false
+  return s.platform !== 'macos'
+}
+
+function cacheButton(
+  Button: ElementConstructor<ButtonProps>,
+  openPane: (id: string, press: UiPressArgument) => Promise<void>,
+): RenderElement {
+  return Button({
+    key: 'band-cache',
+    label: 'Cache',
+    plain: true,
+    onPress: press => openPane('ttw-cache', press),
+  })
+}
 
 /**
- * The folder and branch buttons, as one non-wrapping row for the band to stack above
- * the weather row. Null where the host reports no folder: with no root there is no
- * row, and with no branch there is no branch button and no separator. Each plain,
- * dim Button keeps its full text as its accessible name; the display text is cut to
- * the budget so the row stays on one line, the folder first — a branch that cannot
- * keep a few characters beside it is dropped whole rather than left dangling. A Text
- * child truncates at the end as the backstop where the real width runs shorter.
+ * Row 1 (Environment & actions): folder + branch on the left; optional diff
+ * counts, bold `Background x|y`, and `Cache` on the right. Null when hidden
+ * (macOS / `environmentRow: 'hide'`) or when the host reports no project root.
  */
 function envRow(
   Box: ElementConstructor<BoxProps>,
   Text: ElementConstructor<TextProps>,
   Button: ElementConstructor<ButtonProps>,
+  Svg: ElementConstructor<SvgProps> | undefined,
   columns: number,
   s: State,
+  showEnv: boolean,
   copy: (text: string, press: UiPressArgument, label: string) => Promise<void>,
+  openPane: (id: string, press: UiPressArgument) => Promise<void>,
 ): RenderElement | null {
-  if (!s.rootPath && !s.folder) return null
+  if (!showEnv || (!s.rootPath && !s.folder)) return null
   const folder = s.folder || s.rootPath
   const branch = s.branch
   const room = columns - ENV_INSET
-  const aloneName = Math.max(room - ENV_CHROME - ENV_LEAD, ENV_MIN_NAME)
-  const pairName = room - 2 * (ENV_CHROME + ENV_LEAD) - widthOf(ENV_SEPARATOR)
+  const bgX = String(s.agentsRunning)
+  const bgY = String(s.bgTasks.length)
+  const bgLabel = `Background ${bgX}|${bgY}`
+  const hasDiff = s.diffAdded > 0 || s.diffRemoved > 0
+  const diffText = hasDiff ? `+${s.diffAdded} −${s.diffRemoved}` : ''
+  const baseRightWidth = (bgLabel.length + ENV_CHROME) + ('Cache'.length + ENV_CHROME) + 2
+  const diffWidth = diffText ? diffText.length + 2 : 0
+  const showDiff = Boolean(diffText) && room - (baseRightWidth + diffWidth + 2) >= 24
+  const rightWidth = baseRightWidth + (showDiff ? diffWidth : 0)
+  const leftRoom = Math.max(room - rightWidth - 2, ENV_CHROME + ENV_LEAD + ENV_MIN_NAME)
+  const branchLead = Svg ? 2 : ENV_LEAD
+  const aloneName = Math.max(leftRoom - ENV_CHROME - ENV_LEAD, ENV_MIN_NAME)
+  const pairName = leftRoom - (ENV_CHROME + ENV_LEAD) - (ENV_CHROME + branchLead) - widthOf(ENV_SEPARATOR)
   let folderShown = clip(folder, aloneName)
   let branchShown = ''
   if (branch && pairName >= widthOf(folder) + widthOf(branch)) {
@@ -897,25 +944,87 @@ function envRow(
     folderShown = clip(folder, folderRoom)
     branchShown = clip(branch, pairName - folderRoom)
   }
-  const button = (key: string, icon: string, full: string, shown: string, text: string) =>
-    Box({
-      flexShrink: 1, minWidth: 0,
-      children: [
-        Button({
-          key, label: `${icon}  ${full}`, plain: true, dimColor: true,
-          onPress: press => copy(text, press, key === 'env-folder' ? 'Folder path' : 'Branch'),
-          children: [Text({ dimColor: true, wrap: 'truncate-end', children: `${icon}  ${shown}` })],
-        }),
-      ],
-    })
-  const children: RenderElement[] = [button('env-folder', '📁', folder, folderShown, s.rootPath || s.folder)]
+  const folderBtn = Box({
+    flexShrink: 1, minWidth: 0,
+    children: [
+      Button({
+        key: 'env-folder', label: `📁  ${folder}`, plain: true, dimColor: true,
+        onPress: press => copy(s.rootPath || s.folder, press, 'Folder path'),
+        children: [Text({ dimColor: true, wrap: 'truncate-end', children: `📁  ${folderShown}` })],
+      }),
+    ],
+  })
+  const leftChildren: RenderElement[] = [folderBtn]
   if (branchShown) {
-    children.push(
-      Box({ flexShrink: 0, children: [Text({ dimColor: true, children: ENV_SEPARATOR })] }),
-      button('env-branch', '🌿', branch, branchShown, s.branchCopy || branch),
+    leftChildren.push(Box({ flexShrink: 0, children: [Text({ dimColor: true, children: ENV_SEPARATOR })] }))
+    if (Svg) {
+      leftChildren.push(
+        Box({
+          flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 1,
+          children: [
+            Svg({ source: BRANCH_SVG, alt: 'Branch', width: 14, height: 14 }),
+            Button({
+              key: 'env-branch', label: branch, plain: true, dimColor: true,
+              onPress: press => copy(s.branchCopy || branch, press, 'Branch'),
+              children: [Text({ dimColor: true, wrap: 'truncate-end', children: branchShown })],
+            }),
+          ],
+        }),
+      )
+    } else {
+      leftChildren.push(
+        Box({
+          flexShrink: 1, minWidth: 0,
+          children: [
+            Button({
+              key: 'env-branch', label: `🌿  ${branch}`, plain: true, dimColor: true,
+              onPress: press => copy(s.branchCopy || branch, press, 'Branch'),
+              children: [Text({ dimColor: true, wrap: 'truncate-end', children: `🌿  ${branchShown}` })],
+            }),
+          ],
+        }),
+      )
+    }
+  }
+  const leftBox = Box({ key: 'env-left', flexDirection: 'row', flexWrap: 'nowrap', flexShrink: 1, minWidth: 0, children: leftChildren })
+  const rightChildren: RenderElement[] = []
+  if (showDiff) {
+    rightChildren.push(
+      Box({
+        key: 'env-diff', flexDirection: 'row', flexShrink: 0,
+        children: [
+          Text({ color: Svg ? '#ace0b6' : 'green', children: `+${s.diffAdded} ` }),
+          Text({ color: Svg ? '#f4a8b0' : 'red', children: `−${s.diffRemoved}` }),
+        ],
+      }),
     )
   }
-  return Box({ key: 'env-row', flexDirection: 'row', flexWrap: 'nowrap', minWidth: 0, children })
+  rightChildren.push(
+    Button({
+      key: 'env-bg',
+      label: bgLabel,
+      plain: true,
+      onPress: press => openPane('ttw-background', press),
+      children: [
+        'Background ',
+        Text({ bold: true, children: bgX }),
+        '|',
+        Text({ bold: true, children: bgY }),
+      ],
+    }),
+    cacheButton(Button, openPane),
+  )
+  const rightBox = Box({ key: 'env-actions', flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: 1, children: rightChildren })
+  return Box({
+    key: 'env-row',
+    flexDirection: 'row',
+    flexWrap: 'nowrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    columnGap: 2,
+    minWidth: 0,
+    children: [leftBox, rightBox],
+  })
 }
 
 /**
@@ -937,7 +1046,9 @@ function band(
   Svg: ElementConstructor<SvgProps> | undefined,
   props: { bodyColumns: number; isWorking?: boolean },
   s: State,
+  showEnv: boolean,
   copy: (text: string, press: UiPressArgument, label: string) => Promise<void>,
+  openPane: (id: string, press: UiPressArgument) => Promise<void>,
 ) {
   const columns = props.bodyColumns || 80
   const f = forecastFor(s.percent)
@@ -962,27 +1073,26 @@ function band(
         : dim(trend.text)
     parts.push(dim('  ·  '), el)
   }
-  // The distance to the point /autocompact actually fires. This is the window
-  // figure worth acting on: the free space the breakdown also reports measures
-  // nearly the same thing and reads as a near-duplicate beside it, so only this
-  // one is drawn. Absent until a context exists — with nothing in use the figure
-  // would only restate the threshold.
-  //
-  // It follows the history rather than the fill because it is the one slot whose
-  // meaning changes as it shrinks: roomy is a fact, nearly gone is a call to act.
-  // So it is dim while there is room and takes the forecast's own alarm colour
-  // once the window reaches the red step — the same moment the forecast turns,
-  // rather than a token count of its own, which would only suit one window size.
   if (s.compactAt != null && s.ctx > 0) {
     const toGo = s.compactAt - s.ctx
-    // The share is of the window, like the fill's, so both read against one
-    // denominator even though only the fill is a complement of it.
     const share = s.window > 0 ? ` (${((toGo / s.window) * 100).toFixed(1)}%)` : ''
     const text = toGo > 0 ? `${fmtTok(toGo)}${share} to go` : 'compact due'
-    parts.push(f.color === 'red' ? t({ color: 'red' }, `  ·  ${text}`) : dim(`  ·  ${text}`))
+    parts.push(
+      dim('  ·  '),
+      Button({
+        key: 'weather-headroom',
+        label: text,
+        plain: true,
+        dimColor: f.color !== 'red',
+        onPress: press => openPane('ttw-context', press),
+        children: [f.color === 'red' ? t({ color: 'red' }, text) : dim(text)],
+      }),
+    )
   }
-  const weatherLeft = Box({ key: 'weather-left', flexDirection: 'row', flexWrap: 'wrap', children: parts })
+  const weatherLeft = Box({ key: 'weather-left', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', children: parts })
+  const env = envRow(Box, Text, Button, Svg, columns, s, showEnv, copy, openPane)
   // Right-aligned turn telemetry: calls / cache tokens / hit% · speed tok/s.
+  // When Row 1 is omitted (macOS or unknown root), [Cache] sits at the end of Row 2.
   const rightParts: RenderElement[] = []
   if (s.calls > 0) rightParts.push(dim(turnCacheText(s)))
   const speed = fmtSpeed(s.speedToksPerSec)
@@ -990,17 +1100,21 @@ function band(
     if (rightParts.length) rightParts.push(dim(' · '))
     rightParts.push(dim(speed))
   }
+  if (!env) {
+    if (rightParts.length) rightParts.push(dim('  '))
+    rightParts.push(cacheButton(Button, openPane))
+  }
   const weather = rightParts.length
     ? Box({
         key: 'weather-row',
         flexDirection: 'row',
         flexWrap: 'wrap',
         justifyContent: 'space-between',
+        alignItems: 'center',
         columnGap: 2,
-        children: [weatherLeft, Box({ key: 'weather-right', flexDirection: 'row', children: rightParts })],
+        children: [weatherLeft, Box({ key: 'weather-right', flexDirection: 'row', alignItems: 'center', children: rightParts })],
       })
     : Box({ key: 'weather-row', flexDirection: 'row', children: [weatherLeft] })
-  const env = envRow(Box, Text, Button, columns, s, copy)
   const ratio = s.window > 0 ? Math.min(1, Math.max(0, s.ctx / s.window)) : 0
   const pctWidth = `${Math.round(ratio * 100)}%`
   const children: RenderElement[] = []
@@ -1349,6 +1463,7 @@ export function freshState(): State {
     window: 0, percent: 0, windowSource: null, free: 0, compactAt: null,
     history: [], now: 0, surface: '', notice: null,
     rootPath: '', folder: '', branch: '', branchCopy: '',
+    platform: '', diffAdded: 0, diffRemoved: 0, agentsRunning: 0, agentsList: [], bgTasks: [],
   }
 }
 
@@ -1434,43 +1549,132 @@ async function branchFromGit($: EngineInterface, root: string): Promise<EnvBranc
   }
 }
 
-async function readBranch($: EngineInterface, root: string): Promise<EnvBranch | undefined> {
+function parseNumstat(stdout: string): { added: number; removed: number } {
+  let added = 0
+  let removed = 0
+  for (const line of stdout.split(/\r?\n/)) {
+    const m = /^(\d+)\s+(\d+)\s+/.exec(line)
+    if (!m) continue
+    added += Number(m[1])
+    removed += Number(m[2])
+  }
+  return { added, removed }
+}
+
+async function diffFromGit($: EngineInterface, root: string): Promise<{ added: number; removed: number }> {
+  try {
+    const r = await $.process.run(['git', 'diff', '--numstat', 'HEAD'], { cwd: root, timeoutMs: GIT_COMMAND_MS })
+    if (r.exitCode === 0 && !r.isStdoutTruncated && !r.isStderrTruncated) return parseNumstat(r.stdout)
+  } catch {}
+  return { added: 0, removed: 0 }
+}
+
+async function readBranchAndDiff(
+  $: EngineInterface,
+  root: string,
+  wantDiff: boolean,
+): Promise<{ branch?: EnvBranch; added: number; removed: number }> {
   let found: VcsDetectResult | undefined
   try {
     // Absent on an older host or rejected by this one; either leaves fallbacks open.
     found = await $.vcs.detect({ path: root })
   } catch { /* fall back to the files */ }
   // Null is the host's answer that no repository is here: nothing else is asked.
-  if (found === null) return undefined
+  if (found === null) return { added: 0, removed: 0 }
   if (found) {
-    if (found.branch) return { label: found.branch, copy: found.branch }
-    // Only Git's revision is a SHA to shorten; another system's is not.
-    return found.vcs === 'git' && found.revision ? detachedRev(found.revision) : undefined
+    const branch = found.branch
+      ? { label: found.branch, copy: found.branch }
+      : (found.vcs === 'git' && found.revision ? detachedRev(found.revision) : undefined)
+    let added = 0
+    let removed = 0
+    if (wantDiff) {
+      let gotDiff = false
+      try {
+        const diff = await $.vcs.diff({ path: root, vcs: found.vcs, base: 'head', isStatOnly: true })
+        if (diff && 'files' in diff && Array.isArray(diff.files)) {
+          for (const f of diff.files) {
+            added += f.added
+            removed += f.removed
+          }
+          gotDiff = true
+        }
+      } catch {}
+      if (!gotDiff && found.vcs === 'git') {
+        const fallback = await diffFromGit($, root)
+        added = fallback.added
+        removed = fallback.removed
+      }
+    }
+    return { branch, added, removed }
   }
-  return (await branchFromHead($, root)) ?? (await branchFromGit($, root))
+  const headBranch = await branchFromHead($, root)
+  if (headBranch) return { branch: headBranch, added: 0, removed: 0 }
+  const gitBranch = await branchFromGit($, root)
+  if (!gitBranch) return { added: 0, removed: 0 }
+  const diff = wantDiff ? await diffFromGit($, root) : { added: 0, removed: 0 }
+  return { branch: gitBranch, added: diff.added, removed: diff.removed }
 }
 
 /**
- * Re-reads the session's project root and branch into the state. `startCwd` is the
- * session-start directory, used only when the root cannot be read at start; a root
- * the host reports as empty is a session with none. Never rejects.
+ * Re-reads the session's project root, branch, and diff counts into the state.
+ * `startCwd` is the session-start directory, used only when the root cannot be
+ * read at start; a root the host reports as empty is a session with none. Never rejects.
  */
-async function refreshEnv($: EngineInterface, s: State, startCwd = '') {
+async function refreshEnv($: EngineInterface, s: State, startCwd = '', wantDiff = true) {
   try {
     let root: string
     try { root = await $.session.root() } catch { root = startCwd }
     if (!root) {
       s.rootPath = s.folder = s.branch = s.branchCopy = ''
+      s.diffAdded = s.diffRemoved = 0
       return
     }
     s.rootPath = root
     s.folder = folderOf(root)
-    const found = await readBranch($, root)
-    s.branch = found?.label ?? ''
-    s.branchCopy = found?.copy ?? ''
+    const found = await readBranchAndDiff($, root, wantDiff)
+    s.branch = found.branch?.label ?? ''
+    s.branchCopy = found.branch?.copy ?? ''
+    s.diffAdded = found.added
+    s.diffRemoved = found.removed
   } catch {
     s.branch = s.branchCopy = ''
+    s.diffAdded = s.diffRemoved = 0
   }
+}
+
+const ACTIVE_AGENT_STATUSES = new Set(['pending', 'running', 'waiting'])
+
+async function refreshAgents($: EngineInterface, s: State): Promise<boolean> {
+  try {
+    const list = await $.agent.list()
+    const nextList: AgentSnapshot[] = list.map(a => ({
+      id: a.id,
+      type: a.type,
+      description: a.description,
+      status: a.status,
+    }))
+    const nextRunning = nextList.filter(a => ACTIVE_AGENT_STATUSES.has(a.status)).length
+    const changed = nextRunning !== s.agentsRunning || nextList.length !== s.agentsList.length
+    s.agentsList = nextList
+    s.agentsRunning = nextRunning
+    return changed
+  } catch {
+    return false
+  }
+}
+
+function extractTaskIds(content: unknown): string[] {
+  if (!Array.isArray(content)) return []
+  const ids: string[] = []
+  for (const block of content) {
+    if (!block || typeof block !== 'object') continue
+    const text = 'text' in block && typeof block.text === 'string' ? block.text : ''
+    if (!text) continue
+    for (const m of text.matchAll(/<task-id>([^<]+)<\/task-id>/g)) {
+      if (m[1]) ids.push(m[1].trim())
+    }
+  }
+  return ids
 }
 
 // --- Host pricing provenance -------------------------------------------------
@@ -1606,17 +1810,26 @@ async function refresh($: EngineInterface, s: State): Promise<string> {
   return display(d, d.model)
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
   const s = freshState()
   const claimed = new Set<string>()
+  const rawPref = options?.environmentRow
+  const envPref: EnvPref = rawPref === 'show' || rawPref === 'hide' ? rawPref : 'auto'
 
   on('session.start', async ($, e, next) => {
     const r = await next(e)
     s.sid = await $.session.id()
     // Keep the captured surface as a fallback if the live roster cannot be read.
     s.surface = e.surface ?? ''
+    try {
+      const info = await $.session.info()
+      s.platform = info.platform ?? ''
+    } catch {
+      s.platform = ''
+    }
     const now = await $.clock.now()
-    await refreshEnv($, s, e.cwd)
+    await refreshEnv($, s, e.cwd, showEnvRow(s, envPref))
+    await refreshAgents($, s)
     await prune($, s, now)
     const saved = await $.store.get(deadlineKey(s))
     const savedEvery = await $.store.get(everyKey(s))
@@ -1681,7 +1894,15 @@ export const register: Register = on => {
       }
       $.ui.toast(message, { timeoutMs: 4000 })
     }
-    return band(ui.Box, ui.Text, ui.Button, Svg, e.props, s, copy)
+    const openPane = async (id: string, _press: UiPressArgument) => {
+      const title = id === 'ttw-cache' ? 'Cache'
+        : id === 'ttw-background' ? 'Background tasks'
+        : 'Context and compaction'
+      try {
+        await $.ui.open({ id, title, focus: true })
+      } catch {}
+    }
+    return band(ui.Box, ui.Text, ui.Button, Svg, e.props, s, showEnvRow(s, envPref), copy, openPane)
   })
 
   // When a /clear runs, session.end fires with reason 'clear'. Reset the session's
@@ -1693,7 +1914,8 @@ export const register: Register = on => {
       s.stopped = null
       resetForClear(s)
       s.sid = await $.session.id()
-      await refreshEnv($, s)
+      await refreshEnv($, s, '', showEnvRow(s, envPref))
+      await refreshAgents($, s)
       await publish($, s)
     }
     return r
@@ -1876,9 +2098,99 @@ export const register: Register = on => {
     s.history.push(s.ctx)
     if (s.history.length > HISTORY) s.history = s.history.slice(-HISTORY)
     // Before arm(): its paint, armed or not, is what redraws the band with the new values.
-    await refreshEnv($, s)
+    await refreshEnv($, s, '', showEnvRow(s, envPref))
+    await refreshAgents($, s)
     await arm($, s)
     if (!s.deadline) await publish($, s)
     return r
   })
+
+  on('agent.spawn', async ($, e, next) => {
+    const r = await next(e)
+    try {
+      if (await refreshAgents($, s)) $.ui.invalidate('ui.render')
+    } catch {}
+    return r
+  }).catch(($, e, next) => next(e))
+
+  on('agent.report', async ($, e, next) => {
+    const r = await next(e)
+    try {
+      if (await refreshAgents($, s)) $.ui.invalidate('ui.render')
+    } catch {}
+    return r
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
+    const r = await next(e)
+    try {
+      if (await refreshAgents($, s)) $.ui.invalidate('ui.render')
+    } catch {}
+    return r
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const r = await next(e)
+    try {
+      const res = record(r.result)
+      const id = typeof res?.backgroundTaskId === 'string' ? res.backgroundTaskId : ''
+      if (id && !s.bgTasks.some(t => t.id === id)) {
+        const input = record(e)
+        const label = String(input?.description || input?.command || 'Shell').trim().slice(0, 60) || 'Shell'
+        s.bgTasks.push({ id, kind: 'Bash', label, startedAt: await $.clock.now() })
+        $.ui.invalidate('ui.render')
+      }
+    } catch {}
+    return r
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', { tool: 'Monitor' }, async ($, e, next) => {
+    const r = await next(e)
+    try {
+      const res = record(r.result)
+      const id = typeof res?.taskId === 'string' ? res.taskId : ''
+      if (id && !s.bgTasks.some(t => t.id === id)) {
+        const input = record(e)
+        const label = String(input?.description || input?.command || 'Monitor').trim().slice(0, 60) || 'Monitor'
+        s.bgTasks.push({ id, kind: 'Monitor', label, startedAt: await $.clock.now() })
+        $.ui.invalidate('ui.render')
+      }
+    } catch {}
+    return r
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', { tool: 'TaskStop' }, async ($, e, next) => {
+    const r = await next(e)
+    try {
+      const res = record(r.result)
+      const input = record(e)
+      const id = typeof res?.task_id === 'string' ? res.task_id
+        : typeof input?.task_id === 'string' ? input.task_id : ''
+      if (id) {
+        const before = s.bgTasks.length
+        s.bgTasks = s.bgTasks.filter(t => t.id !== id)
+        if (s.bgTasks.length !== before) $.ui.invalidate('ui.render')
+      }
+    } catch {}
+    return r
+  }).catch(($, e, next) => next(e))
+
+  on('session.append', async ($, e, next) => {
+    const r = await next(e)
+    try {
+      if (e.origin.kind === 'task-notification') {
+        const ids = extractTaskIds(e.message.content)
+        let changed = false
+        if (ids.length) {
+          const done = new Set(ids)
+          const before = s.bgTasks.length
+          s.bgTasks = s.bgTasks.filter(t => !done.has(t.id))
+          if (s.bgTasks.length !== before) changed = true
+        }
+        if (await refreshAgents($, s)) changed = true
+        if (changed) $.ui.invalidate('ui.render')
+      }
+    } catch {}
+    return r
+  }).catch(($, e, next) => next(e))
 }
