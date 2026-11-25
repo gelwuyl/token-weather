@@ -1190,7 +1190,7 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'band-content', position: 'relative', flexDirection: 'column', paddingX: 1 },
+          props: { key: 'band-content', position: 'relative', flexDirection: 'column', paddingX: 1, paddingBottom: 'xs' },
           children: [
             {
               type: 'Box',
@@ -1235,7 +1235,7 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'waterline-track-wrap', position: 'relative', flexDirection: 'column' },
+          props: { key: 'waterline-track-wrap', position: 'absolute', bottom: -1, left: -1, right: -1, flexDirection: 'column' },
           children: [{ type: 'Svg', props: { height: 6, isInteractive: true } }],
         },
       ],
@@ -1279,12 +1279,12 @@ describe('the band above the prompt', () => {
         { type: 'Box', props: { key: 'waterline-tint', position: 'absolute', top: -1, bottom: -1, left: -1 } },
         {
           type: 'Box',
-          props: { key: 'band-content', position: 'relative', flexDirection: 'column', paddingX: 1 },
+          props: { key: 'band-content', position: 'relative', flexDirection: 'column', paddingX: 1, paddingBottom: 'xs' },
           children: [{ type: 'Box', props: { key: 'weather-row', flexDirection: 'row' } }],
         },
         {
           type: 'Box',
-          props: { key: 'waterline-track-wrap', position: 'relative', flexDirection: 'column' },
+          props: { key: 'waterline-track-wrap', position: 'absolute', bottom: -1, left: -1, right: -1, flexDirection: 'column' },
           children: [{ type: 'Svg', props: { height: 6, isInteractive: true } }],
         },
       ],

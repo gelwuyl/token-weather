@@ -1164,11 +1164,15 @@ function band(
         position: 'relative',
         flexDirection: 'column',
         paddingX: 1,
+        paddingBottom: 'xs',
         children: env ? [env, weather] : [weather],
       }),
       Box({
         key: 'waterline-track-wrap',
-        position: 'relative',
+        position: 'absolute',
+        bottom: -1,
+        left: -1,
+        right: -1,
         flexDirection: 'column',
         children: [Svg({ source: track.source, alt: track.alt, height: 6, isInteractive: true })],
       }),
@@ -1980,7 +1984,7 @@ function renderBackgroundPane(
   children.push(
     Text({
       dimColor: true,
-      children: 'Subagents come from the engine roster; shells and monitors are tracked best-effort from tool calls while loaded (pre-load shells, Terminal tabs, and Workflow workers are not listed). Opening this never starts or stops tasks.',
+      children: 'Subagents come from the engine roster; shells and monitors are tracked best-effort from tool calls while loaded (pre-load shells, Terminal tabs, and Workflow workers are not listed). Plugins cannot open Desktop\'s built-in Background tasks panel directly; use Desktop\'s tasks button for the full host list. Opening this never starts or stops tasks.',
     }),
     Box({
       flexDirection: 'row',
