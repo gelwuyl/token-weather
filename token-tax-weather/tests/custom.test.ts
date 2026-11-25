@@ -2337,6 +2337,11 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     expect(textElements(diffNode).map(shownText).join('')).toBe('+1083 −109')
     const bgBtn = wide?.buttons.find(b => b.key === 'env-bg')
     expect(bgBtn?.label).toBe('Background 2|0')
+    expect(bgBtn?.props).toMatchObject({ variant: 'secondary' })
+    expect(bgBtn?.props?.plain).toBeUndefined()
+    const cacheBtn = wide?.buttons.find(b => b.key === 'band-cache')
+    expect(cacheBtn?.props).toMatchObject({ variant: 'secondary' })
+    expect(cacheBtn?.props?.plain).toBeUndefined()
 
     // Narrow width hides diff counts first while keeping folder, branch, Background, and Cache.
     const narrow = await bandOf($, { columns: 68 })

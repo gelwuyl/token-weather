@@ -974,7 +974,7 @@ function cacheButton(
   return Button({
     key: 'band-cache',
     label: 'Cache',
-    plain: true,
+    variant: 'secondary',
     onPress: press => openPane('ttw-cache', press),
   })
 }
@@ -1082,7 +1082,7 @@ function envRow(
     Button({
       key: 'env-bg',
       label: bgLabel,
-      plain: true,
+      variant: 'secondary',
       onPress: press => openPane('ttw-background', press),
       children: [
         'Background ',
@@ -1215,8 +1215,9 @@ function band(
       + (s.compactAt != null && s.ctx > 0 ? 18 : 0)
     const rightLen = (s.calls > 0 ? turnCacheText(s).length : 0)
       + (speed ? (s.calls > 0 ? 3 : 0) + speed.length : 0)
-      + (!env ? 7 : 0)
+      + (!env ? 9 : 0)
     const weatherRows = rightParts.length > 0 && leftLen + rightLen + 4 > columns - 2 ? 2 : 1
+    const buttonSizerRow = () => Box({ paddingY: 'xs', children: [Text({ children: ' ' })] })
     // Keep a flow sizer first, then the full-bleed tint and bottom track, and
     // place band-content last as an absolute layer so buttons always sit above
     // the bleed overlay for both paint and pointer hit-testing.
@@ -1227,8 +1228,10 @@ function band(
         paddingX: 1,
         paddingBottom: 'sm',
         children: [
-          ...(env ? [Text({ children: ' ' })] : []),
-          ...Array.from({ length: weatherRows }, () => Text({ children: ' ' })),
+          ...(env ? [buttonSizerRow()] : []),
+          ...Array.from({ length: weatherRows }, (_, i) =>
+            !env && i === weatherRows - 1 ? buttonSizerRow() : Text({ children: ' ' }),
+          ),
         ],
       }),
     ]
