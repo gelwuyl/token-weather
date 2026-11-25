@@ -1364,7 +1364,7 @@ function band(
         key: 'band-sizer',
         flexDirection: 'column',
         paddingX: 1,
-        paddingBottom: 'xs',
+        paddingBottom: 0,
         children: [
           ...(env ? [Text({ children: ' ' })] : []),
           ...Array.from({ length: weatherRows }, () => Text({ children: ' ' })),

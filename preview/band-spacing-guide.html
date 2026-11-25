@@ -535,9 +535,9 @@
       <div class="inspector-card" id="inspector">
         <div>
           <strong id="insName">band-sizer</strong><br>
-          <code id="insProps">paddingX: 1, paddingBottom: 'xs'</code>
+          <code id="insProps">paddingX: 1, paddingBottom: 0</code>
         </div>
-        <div id="insDesc">Normal-flow spacer box that reserves the card's height. Removing <code>paddingTop: 'xs'</code> and <code>gap: 'xs'</code> eliminated the extra top/middle air, while keeping <code>paddingBottom: 'xs'</code> leaves ~6–8px clearance above the bottom waterline track.</div>
+        <div id="insDesc">Normal-flow spacer box that reserves the card's height. Setting <code>paddingTop: 0</code>, <code>paddingBottom: 0</code>, and omitting <code>gap</code> keeps the card as compact as possible above the bottom waterline track.</div>
       </div>
     </div>
 
@@ -585,8 +585,8 @@
           <tr>
             <td><code>band-sizer</code></td>
             <td>Flow height reservation</td>
-            <td><code>paddingX: 1</code>, <code>paddingBottom: 'xs'</code> (no <code>paddingTop</code>, no <code>gap</code>)</td>
-            <td>Reserves exact row height plus ~6–8px bottom clearance above the track.</td>
+            <td><code>paddingX: 1</code>, <code>paddingBottom: 0</code> (no <code>paddingTop</code>, no <code>gap</code>)</td>
+            <td>Reserves exact row height with zero extra bottom clearance above the track.</td>
           </tr>
           <tr>
             <td><code>band-content</code></td>
@@ -602,9 +602,9 @@
           </tr>
           <tr>
             <td><code>env-actions</code></td>
-            <td>Diff + Background + Cache</td>
+            <td>Diff + <code>[ X | Y ]</code> + Cache</td>
             <td><code>gap: 1</code>, <code>alignItems: 'center'</code></td>
-            <td>1-cell horizontal spacing between diff counts, <code>Background x|y</code>, and <code>Cache</code>.</td>
+            <td>1-cell horizontal spacing between diff counts, bold <code>[ X | Y ]</code>, and <code>Cache</code>.</td>
           </tr>
           <tr>
             <td><code>weather-row</code></td>
@@ -637,7 +637,7 @@
 
   const DEFAULTS = {
     sizerPaddingTop: 0,
-    sizerPaddingBottom: 'xs',
+    sizerPaddingBottom: 0,
     sizerGap: 0,
     contentPaddingTop: 0,
     contentPaddingX: 1,
@@ -672,7 +672,7 @@
     },
     'band-sizer': {
       name: 'band-sizer',
-      desc: "Normal-flow spacer box that reserves the card's height. Removing paddingTop and gap eliminated extra top/middle air, while keeping paddingBottom: 'xs' leaves ~8px clearance above the bottom waterline track."
+      desc: "Normal-flow spacer box that reserves the card's height. Setting paddingTop: 0, paddingBottom: 0, and omitting gap keeps the card as compact as possible above the bottom waterline track."
     },
     'band-content': {
       name: 'band-content',
@@ -802,11 +802,9 @@
     const clearance = sizerHeight - contentHeight;
     const isDefault = Object.keys(DEFAULTS).every(k => state[k] === DEFAULTS[k]);
 
-    if (clearance < 4) {
+    if (clearance < 0) {
       fitBadge.className = 'status-badge warn';
-      fitBadge.textContent = clearance < 0
-        ? `Overlap warning: band-content exceeds band-sizer by ${-clearance}px`
-        : `Tight clearance (${clearance}px above bottom track)`;
+      fitBadge.textContent = `Overlap warning: band-content exceeds band-sizer by ${-clearance}px`;
     } else {
       fitBadge.className = 'status-badge';
       fitBadge.textContent = `${isDefault ? 'Matches current plugin (0.6.0)' : 'Modified from plugin default'} · ${clearance}px bottom clearance`;
