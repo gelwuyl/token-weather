@@ -2,6 +2,21 @@
 
 All notable changes to `token-tax-weather` are documented in this file.
 
+## [0.6.0] — 2026-11-25 (Context waterline & platform-aware composer band)
+
+### Added
+- **Platform-aware layout in one unified codebase:** Reads `$.session.info().platform` plus optional `userConfig.environmentRow` (`"auto" | "show" | "hide"`). Windows and non-macOS hosts show Row 1 above Row 2; macOS omits Row 1 and places `Cache` at the end of Row 2 after `tok/s`.
+- **Context waterline & live mid-turn fill:** Desktop `AbovePrompt` renders a `Follow forecast` muted background tint `Box` and a 6px bottom `Svg` track with a white compaction tick at `compactAt / window` and `Edge pulse + sweep` animation while `isWorking` is true (`terminal` keeps a `Box`/`Text` fallback). Main-loop `turn.step` updates live `ctx` and `percent` mid-turn without mutating completed-turn history or telemetry.
+- **Row 1 expansion:** Outline branch `Svg` on Desktop (`🌿` on terminal), `+added −removed` diff counts via `$.vcs.diff` (`isStatOnly: true`) with bounded `git diff --numstat HEAD` fallback (hidden when narrow or outside a repo), bold `Background x|y` (`x` via `$.agent.list()`, `y` tracked best-effort via `tool.call` + `task-notification`), and `Cache`.
+- **Interactive panes (`$.ui.open`):** `Cache` (report, diagnostic, and explicit two-step confirmation before arming warming; disabled in native preview), read-only `Background tasks` (with explicit scope note), and read-only `Context and compaction` (opened from clickable `<toGo>`).
+
+### Changed
+- **Turn-only band telemetry & cumulative session footer:** Right-aligned `<n> calls / cache <tokens> / <hit>% · <speed> tok/s` on Row 2, `<toGo> (<share>%) to go` headroom wording, and cumulative session totals paired in the footer as `unarmed · session <tokens>, <hit>% hit` (working even when model rates are unconfigured).
+
+### Verification record
+- `157 pass, 0 fail` on bundled `2.1.330` engine tests, strict `tsc --noEmit`, and `claude plugin validate` clean (pre-existing directory-only license/icon findings noted).
+- Native Desktop `0.6.0` preview staged for live Electron observation and Stage B `judge` audit.
+
 ## [0.5.0] — 2026-11-24 (feat/env-band milestone)
 
 ### Added

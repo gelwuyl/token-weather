@@ -4,8 +4,8 @@
 
 Every long-running agent session lives under atmospheric pressure. Context accumulates turn by turn, the prompt cache cools in the silence between human thoughts, and autocompaction looms at the window's edge. `token-tax-weather` gives this invisible physics a visible, unobtrusive horizon right where you compose your next thought:
 
-- **The AbovePrompt band** charts the live weather of your context window: current atmospheric fill, remaining headroom before `/autocompact`, a 3-bar trajectory sparkline, directional delta trend, turn cache efficiency, and token generation speed.
-- **The status line** anchors persistent telemetry beside the model picker: whether `/ttw-keepwarm` is armed, absolute clock times for the next ping and window expiry, cumulative session tokens saved, and the model's rate discount — or, where no connected surface can paint the band, the context facts themselves.
+- **The AbovePrompt band** charts the live weather of your context window: a platform-aware environment/action row (Windows/non-macOS) or compact Row 2 `[Cache]` placement (macOS), a forecast-matched context waterline with live mid-turn `turn.step` fill, remaining headroom before `/autocompact`, a 3-bar trajectory sparkline, directional delta trend, turn cache efficiency, token generation speed, and interactive `Cache`, `Background`, and `Context & compaction` panes.
+- **The status line** anchors persistent telemetry beside the model picker: `unarmed` or `on` with absolute clock times for the next ping and window expiry, plus cumulative session cache reads and hit rate (`session <tokens>, <hit>% hit`) — or, where no connected surface can paint the band, the context facts themselves.
 - **A notice** briefly supersedes the status line when a threshold is breached or an action demands attention: cold resumes, expiring caches, and unbudgeted writes.
 
 ## Install
@@ -79,48 +79,46 @@ The search halts once the bracket narrows to a two-minute margin, locking into t
 
 ## The band
 
-### Environment row (0.5.0)
+### Environment row & platform layout (0.6.0)
 
-The band stacks the environment above the context weather, with both rows sharing
-one horizontal inset:
+One unified `0.6.0` plugin serves both Windows and macOS using `$.session.info().platform` and an optional `environmentRow` plugin setting (`"auto" | "show" | "hide"`, default `"auto"`):
+
+- **Windows / non-macOS (`"auto"` or `"show"`):** Row 1 sits above Row 2 under one horizontal inset:
 
 ```text
-📁  observatory  ·  🌿  feat/environment-band
-☁  Cloudy  164.1k / 362k (45%)
+📁  observatory  ·  <branch-svg> feat/env-band          +12 −3  Background 2|1  Cache
+☁  Cloudy  164.1k / 362k (45%)  ·  ▂▃▄  ·  ▲ +12k  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s
 ```
 
-The folder is the last segment of the **session's project root**, including its
-own worktree, not the main checkout. Pressing it copies the full root path.
-The branch button copies the full branch name; detached Git HEAD is shown as
-`@1b1279d` and copies `1b1279d` without the decorative `@`. A folder outside a
-repository has no branch button or separator. If the host reports no root,
-only the weather row remains.
+- **macOS (`"auto"` on `platform === 'macos'`, or `"hide"`):** Row 1 is omitted and `[Cache]` moves to the end of Row 2 right after `<speed> tok/s`:
 
-Long labels shorten to keep the environment row on one line; their accessible
-names and copy payloads remain complete. Environment readings refresh at start,
-after a completed main turn, and on `/clear`, including while warming is armed.
-A host directory move appears at the next refresh. A shell-only `cd` does not
-change the session project root.
+```text
+☁  Cloudy  164.1k / 362k (45%)  ·  ▂▃▄  ·  ▲ +12k  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s  Cache
+```
 
-Copies target the surface on which the button was pressed. A brief toast
-confirms a successful copy, distinguishes an unconfirmed result from failure,
-and reports when the clipboard is unavailable. Text included in a failure toast
-is for reference, not a guaranteed selectable clipboard fallback. No copy is
-reported successful without confirmation from the engine.
+On Row 1 (when shown):
+- **Folder & branch (left):** The folder is the last segment of the **session's project root**, including its own worktree, not the main checkout. Pressing it copies the full root path. The branch button (with an outline branch `Svg` on Desktop or `🌿` on terminal) copies the full branch name; detached Git HEAD is shown as `@1b1279d` and copies `1b1279d` without the decorative `@`. A folder outside a repository has no branch button or separator. If the host reports no root, Row 1 is omitted and `[Cache]` moves to Row 2.
+- **Diff counts (right):** `+added −removed` from `$.vcs.diff` (`isStatOnly: true`), with a bounded `git diff --numstat HEAD` fallback when `$.vcs.detect` is unavailable (never after an authoritative no-repo answer). Hidden when both counts are zero or when the pane narrows below the Row 1 diff budget.
+- **`Background x|y` (right):** `x` counts active subagents/teammates (`pending`, `running`, `waiting`) from `$.agent.list()`; `y` counts running background shells and monitors tracked best-effort since plugin load via `tool.call` (`Bash`, `Monitor`, `TaskStop`) and `task-notification` events (pre-load shells, Terminal panel tabs, and Workflow workers are excluded). Pressing it opens the read-only **Background tasks** pane.
+- **`Cache` (right, or end of Row 2 on macOS):** Opens the **Cache** pane with live report, pricing diagnostic, and explicit two-step confirmation before arming `/ttw-keepwarm` (never auto-arms on open).
 
-See [the native Desktop development preview](preview/README.md) for the
-pre-deployment approach. It loads a separately named, warming-disabled copy into
-the actual Desktop session without updating the installed plugin. Native button
-sizing, host routing, and OS clipboard delivery require observation in that app;
-a Browser reconstruction is not acceptance evidence.
+Long labels shorten to keep Row 1 on one line; their accessible names and copy payloads remain complete. Environment readings refresh at start, after a completed main turn, and on `/clear`, including while warming is armed. A host directory move appears at the next refresh. A shell-only `cd` does not change the session project root.
 
-### Context weather
+Copies target the surface on which the button was pressed. A brief toast confirms a successful copy, distinguishes an unconfirmed result from failure, and reports when the clipboard is unavailable. Text included in a failure toast is for reference, not a guaranteed selectable clipboard fallback. No copy is reported successful without confirmation from the engine.
+
+See [the native Desktop development preview](preview/README.md) for the pre-deployment approach. It loads a separately named, warming-disabled copy into the actual Desktop session without updating the installed plugin. Native button sizing, host routing, and OS clipboard delivery require observation in that app; a Browser reconstruction is not acceptance evidence.
+
+### Context weather & waterline
 
 The composer is where intent becomes a prompt. The band sits directly above it, transforming the hidden physics of the engine into quiet peripheral awareness — so you sense the weight of the conversation and the proximity of compaction before you press Return.
 
 ```text
-<forecast>  <context> / <window> (<percent>%) · [sparkline] · [trend] · [<to go> to go (<to-go%>)] · [<n> calls / <tokens> cache / <hit>%] · [<speed> tok/s]
+<forecast>  <context> / <window> (<percent>%) · [sparkline] · [trend] · [<to go> (<to-go%>) to go]    [<n> calls / cache <tokens> / <hit>%] · [<speed> tok/s]  [Cache]
 ```
+
+- **Context waterline (Desktop):** A muted `Follow forecast` background tint fills the band proportionally to `ctx / window`, paired with a 6px bottom `Svg` track showing the measured fill, a white compaction tick at `compactAt / window`, and an `Edge pulse + sweep` animation active only while the model is working (`isWorking`). On `terminal`, a plain `Box`/`Text` track renders instead.
+- **Live mid-turn fill:** Main-loop `turn.step` updates live `ctx` and `percent` as each model call completes, while sparkline, trend, turn cache, speed, and session totals update on `turn.complete`.
+- **Interactive panes:** Pressing `<to go>` opens the read-only **Context and compaction** pane (never runs `/compact`); pressing `Background x|y` opens **Background tasks**; pressing `Cache` opens **Cache**.
 
 **Slots with no data are omitted, never left blank; `·` separates slots and `/` separates fields within one.** Token counts use `k` or `M`, to one decimal place, trailing `.0` dropped.
 
@@ -129,29 +127,29 @@ The composer is where intent becomes a prompt. The band sits directly above it, 
 | Slot | Forms | Shown when | What it means |
 | --- | --- | --- | --- |
 | **forecast** | `☀ Clear` · `☁ Cloudy` · `☂ Showers` · `☇ Storm` · `↯ Compact soon` | Always | The atmospheric barometer: yellow (<25%), cyan (25–50%), blue (50–75%), magenta (75–90%), and red (90%+). The forecast sets the dominant color for the entire leading group |
-| **fill** | `<context> / <window> (<percent>%)` | Always | The engine's empirical ground truth — the actual prompt footprint ingested by the model on the last turn, measured against the window ceiling. Both the fill percentage and headroom `to go` share this exact denominator |
+| **fill** | `<context> / <window> (<percent>%)` | Always | The engine's empirical ground truth — the actual prompt footprint ingested by the model (live per `turn.step` mid-turn, reconciled on `turn.complete`), measured against the window ceiling. Both the fill percentage and headroom `to go` share this exact denominator |
 | **sparkline** | up to three bars from `▁▂▃▄▅▆▇█` | A completed reading exists, and 56+ columns | A three-bar seismic trajectory. Scaled against the window and painted in the forecast's hue, showing whether context is cresting or stabilizing across recent turns without demanding numeric reading |
 | **trend** | `▲ +<tokens>` · `▼ <tokens>` · `steady` | Two or more readings, and 72+ columns | Directional velocity of context since the last turn. The glyph carries direction; color communicates consequence: green on reduction (`▼`), yellow on growth (`▲`), urgent red when growth enters `Compact soon`, and dim for quiet equilibrium (`steady`) |
-| **to go** | `<tokens> to go (<to-go%>)` · `compact due` | A context exists, and the engine reports an autocompact threshold | Remaining headroom before `/autocompact` triggers and shears history. Stays unobtrusively dim while headroom remains; flashes red in exact synchrony with the forecast ramp at 90% |
-| **turn cache** | `<n> calls / <tokens> cache / <hit>%` | A turn has completed | The mechanical efficiency of the turn just gone: roundtrip model calls, prompt tokens served warm from cache, and cache hit percentage. Never silent: cold turns report `0 cache / 0%` with honest precision |
+| **to go** | `<tokens> (<to-go%>) to go` · `compact due` | A context exists, and the engine reports an autocompact threshold | Clickable headroom before `/autocompact` triggers and shears history (opens the read-only `Context and compaction` pane). Stays unobtrusively dim while headroom remains; turns red in exact synchrony with the forecast ramp at 90% |
+| **turn cache** | `<n> calls / cache <tokens> / <hit>%` | A turn has completed | Right-aligned mechanical efficiency of the last completed turn: roundtrip model calls, prompt tokens served warm from cache, and cache hit percentage. Never silent: cold turns report `cache 0 / 0%` with honest precision |
 | **speed** | `<speed> tok/s` | Generation timing is recorded | Model generation throughput averaged across all calls of the completed turn |
 
 **Widest to narrowest:**
 
 ```text
-↯  Compact soon  326.5k / 362k (90%)  ·  ▆▇█  ·  ▲ +12k  ·  compact due  ·  42 calls / 13.7M cache / 99%  ·  68 tok/s
-☇  Storm  299.9k / 362k (83%)  ·  ▄▅▆  ·  ▲ +12k  ·  20.1k to go (5.6%)  ·  42 calls / 12.6M cache / 99%  ·  68 tok/s
-☁  Cloudy  164.1k / 362k (46%)  ·  ▂▃▄  ·  ▲ +12k  ·  155.9k to go (43.1%)  ·  1 call / 164.1k cache / 99%
-☀  Clear  60.2k / 362k (17%)  ·  259.8k to go (71.8%)  ·  1 call / 0 cache / 0%
-☁  Cloudy  164.1k / 362k (46%)  ·  1 call / 0 cache / 0%
+↯  Compact soon  326.5k / 362k (90%)  ·  ▆▇█  ·  ▲ +12k  ·  compact due    42 calls / cache 13.7M / 99% · 68 tok/s
+☇  Storm  299.9k / 362k (83%)  ·  ▄▅▆  ·  ▲ +12k  ·  20.1k (5.6%) to go    42 calls / cache 12.6M / 99% · 68 tok/s
+☁  Cloudy  164.1k / 362k (46%)  ·  ▂▃▄  ·  ▲ +12k  ·  155.9k (43.1%) to go    1 call / cache 164.1k / 99%
+☀  Clear  60.2k / 362k (17%)  ·  259.8k (71.8%) to go    1 call / cache 0 / 0%
+☁  Cloudy  164.1k / 362k (46%)    1 call / cache 0 / 0%
 ```
 
 - **Every percentage in the band shares the window as its single denominator**, preventing misleading mental conversions across varying bases.
 - **Only the sparkline and trend drop under narrow viewports.** Concrete metrics remain anchored for as long as terminal width allows.
 - **The turn cache slot unifies three interdependent facts** — model calls, cache volume, and hit rate. Dividing cache volume by calls reveals the effective context carried per step.
-- **`cache` reports zero rather than fading into silence.** A cold turn explicitly prints `0 cache / 0%`, confirming the cache served nothing rather than leaving the operator to wonder if telemetry dropped.
-- **The session token count lives on the status line**, keeping the AbovePrompt band dedicated to the tactical dynamics of the current turn.
-- **The fill is the engine's reported input side, not a synthetic sum of category estimates.** It represents the exact input tokens the model processed (uncached, cache-read, and cache-written combined). `/ttw-cache-tax` prints both `context` and `rows` side by side so discrepancies in local category estimates remain transparent.
+- **`cache` reports zero rather than fading into silence.** A cold turn explicitly prints `cache 0 / 0%`, confirming the cache served nothing rather than leaving the operator to wonder if telemetry dropped.
+- **Cumulative session totals live in the status line**, keeping the AbovePrompt band dedicated to the current context and last completed turn.
+- **The fill is the engine's reported input side, not a synthetic sum of category estimates.** It represents the exact input tokens the model processed (uncached, cache-read, and cache-written combined). `/ttw-cache-tax` and the `Context and compaction` pane print both `context` and `rows` side by side so discrepancies in local category estimates remain transparent.
 - **Headroom is reported solely as `to go` to compaction.** Rather than confusing users with multiple conflicting free-space numbers, `to go` measures the true operational distance from current fill to the autocompact threshold.
 
 ## The status line
@@ -161,8 +159,8 @@ The composer is where intent becomes a prompt. The band sits directly above it, 
 | The line | Drawn when | Carries |
 | --- | --- | --- |
 | **a notice** | an event demands immediate attention | what happened, the cost impact, and what to do — an ephemeral high-priority alert that outranks all standard telemetry |
-| **the desktop and terminal form** | no notice, and a connected surface draws the band | warming state, clock-time pings, session savings, rate discount, and command hints |
-| **the VS Code and mobile form** | no notice, and no connected surface draws the band | state, ping, bare context count, turn cache, speed, and savings — self-contained fallback telemetry |
+| **the desktop and terminal form** | no notice, and a connected surface draws the band | warming state (`unarmed` / `on` / `stopped`), clock-time pings, and cumulative session cache reads + hit rate (`session <tokens>, <hit>% hit`) |
+| **the VS Code and mobile form** | no notice, and no connected surface draws the band | state, ping, bare context count, turn cache, speed, and cumulative session totals — self-contained fallback telemetry |
 
 **Only one of the three can ever draw.** On the desktop and terminal surfaces you only ever see the desktop and terminal form; the other is for a session attached to VS Code or a phone. The app clips this row and reveals the rest on hover, so the plugin writes the whole string and a long line costs nothing. It is plain text — the price carries no colour, so its form is the whole of what it can say.
 
@@ -190,12 +188,12 @@ The composer is where intent becomes a prompt. The band sits directly above it, 
 | --- | --- | --- | --- |
 | **resume** | `cold resume · first message ≈<usd>` | a resumed or forked session's prompt cache is likely expired | at the end of the turn it belongs to |
 | **guard** | `cold <age> · re-write ≈<usd> · sending` | a prompt is sent after the estimated cache lifetime has elapsed | at the end of the turn it belongs to |
-| **cold write** | `cold write <tokens> · <usd> · /ttw-keepwarm` | a turn records a large fresh cache write | at the end of the turn *after* it, since it is raised at the end of its own |
+| **cold write** | `cold write <tokens> · <usd> · unarmed` | a turn records a large fresh cache write | at the end of the turn *after* it, since it is raised at the end of its own |
 
 ```text
 cold resume · first message ≈$4.01
 cold 2h00m · re-write ≈$4.01 · sending
-cold write 200.5k · $4.01 · /ttw-keepwarm
+cold write 200.5k · $4.01 · unarmed
 ```
 
 **A figure the plugin cannot price reads `n/a`**, and the resume form then falls back to `cold resume · the next message re-writes the context`. A guard never blocks or drops a prompt. The rates behind each figure are in `/ttw-cache-tax`.
@@ -203,54 +201,52 @@ cold write 200.5k · $4.01 · /ttw-keepwarm
 ### The desktop and terminal form, while the band is drawing
 
 ```text
-<state> · [ends <clock>] · [ping] · [<cost>] · [/ttw-keepwarm to arm the window] · /ttw-cache-tax for the full card
+<state> · [ends <clock>] · [ping] · [session <tokens>, <hit>% hit]
 ```
 
 | # | Slot | Forms | Shown when | What it means |
 | --- | --- | --- | --- | --- |
-| 1 | **state** | `off` · `on` · `stopped: <reason>` | Always | `stopped` names why a window gave up **early**, which is what tells a failure from a window that simply ran out its hours — that one reads `off`, as an unarmed window does |
+| 1 | **state** | `unarmed` · `on` · `stopped: <reason>` | Always | `stopped` names why a window gave up **early**, which is what tells a failure from a window that simply ran out its hours — that one reads `unarmed`, as an idle window does |
 | 2 | **window** | `ends <clock>` | A warming window is armed | When the window `/ttw-keepwarm` armed runs out — a budget this plugin chose, not a cache lifetime a provider promised |
 | 3 | **ping** | `ping at <clock>` · `(held <gap>)` · `(went at <gap>)` · `ping after first turn` · `ping after next turn` | A warming window is armed | The gap is what the last ping proved about the provider's TTL, and it moved the interval the next ping uses. The two `ping after` forms stand in for the time while there is no warm reading to count from |
-| 4 | **cost** | `<tokens> session, <saving>% saved` · `n/a` | A context exists | **Session savings and rate discount.** Shows total cache tokens saved across all turns since `/clear`, paired with the model's rate discount. Displays `0 session, 93% saved` before any turn has hit cache. |
-| 5 | **arm hint** | `/ttw-keepwarm to arm the window` | No warming window is armed | The command that changes the state in slot 1 |
-| 6 | **card hint** | `/ttw-cache-tax for the full card` | Always | Everything this row has no width for |
+| 4 | **session** | `session <tokens>, <hit>% hit` | A context exists | **Cumulative session cache reads and hit rate** (`readSession / promptSession`) across all completed turns since `/clear`, independent of whether model rates are configured |
 
 ```text
-off · 41.6M session, 93% saved · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card
-on · ends 7:00pm · ping at 1:50pm · 41.6M session, 93% saved · /ttw-cache-tax for the full card
-on · ends 7:00pm · ping at 2:40pm (held 50m) · 41.6M session, 93% saved · /ttw-cache-tax for the full card
-on · ends 7:00pm · ping at 2:15pm (went at 50m) · 41.6M session, 93% saved · /ttw-cache-tax for the full card
-on · ends 7:00pm · ping after first turn · 93% saved · /ttw-cache-tax for the full card
-stopped: ping not sent (nothing-to-fork) · 41.6M session, 93% saved · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card
+unarmed · session 41.6M, 96% hit
+on · ends 7:00pm · ping at 1:50pm · session 41.6M, 96% hit
+on · ends 7:00pm · ping at 2:40pm (held 50m) · session 41.6M, 96% hit
+on · ends 7:00pm · ping at 2:15pm (went at 50m) · session 41.6M, 96% hit
+on · ends 7:00pm · ping after first turn
+stopped: ping not sent (nothing-to-fork) · session 41.6M, 96% hit
 ```
 
-**The cost slot pairs session tokens with the rate discount.** The **session tokens** count what the cache has saved across all completed turns since `/clear` (`0 session` before the first cached turn). The **saving** is what a carried token costs against an uncarried one. **A surcharge or a zero keeps its signed money** — `+$0.03`, `+$0.00` — because a percentage could not say it. **No rates at all is `n/a`**.
+**The session slot pairs cumulative reads with cumulative hit rate.** Both figures accumulate across completed turns since `/clear` (`0, 0% hit` before the first cached turn) and work even when no model rates are configured. Rate discounts and dollar comparisons live in `/ttw-cache-tax` and the `Cache` pane.
 
 ### The VS Code and mobile form, while no surface raises the band
 
-**The same facts, compactly, with the context as a bare token count** — there is no room for the window beside it. It is the desktop and terminal form plus the window, minus the hints.
+**The same facts, compactly, with the context as a bare token count** — there is no room for the window beside it. It is the desktop and terminal form plus the window and turn telemetry.
 
 ```text
-<state> · [ping] · <context> · [<n> calls / <tokens> cache / <hit>%] · [<speed> tok/s] · [<cost>]
+<state> · [ping] · <context> · [<n> calls / cache <tokens> / <hit>%] · [<speed> tok/s] · [session <tokens>, <hit>% hit]
 ```
 
 | # | Slot | Forms | Shown when | What it means |
 | --- | --- | --- | --- | --- |
-| 1 | **state** | `off` · `ends <clock>` · `stopped: <reason>` | Always | The same facts as the other form's state slot, with no `on`: an armed window is already saying when it ends |
+| 1 | **state** | `unarmed` · `ends <clock>` · `stopped: <reason>` | Always | The same facts as the other form's state slot, with no `on`: an armed window is already saying when it ends |
 | 2 | **ping** | As the desktop and terminal form's | A warming window is armed | |
 | 3 | **context** | `ctx <tokens>` · `no context yet` | Always | A bare count, because this row has no width for the window beside it |
-| 4 | **cache** | `<n> calls / <tokens> cache / <hit>%` | A turn has completed | The band's turn cache slot, in the same words, because this row is the only surface showing it |
+| 4 | **cache** | `<n> calls / cache <tokens> / <hit>%` | A turn has completed | The band's turn cache slot, in the same words, because this row is the only surface showing it |
 | 5 | **speed** | `<speed> tok/s` | Generation timing is recorded | Model generation throughput |
-| 6 | **cost** | As the desktop and terminal form's | A context exists | |
+| 6 | **session** | `session <tokens>, <hit>% hit` | A context exists | Cumulative session cache reads and hit rate since `/clear` |
 
 ```text
-off · ctx 199.1k · 1 call / 190.4k cache / 99% · 41.6M session, 93% saved
-ends 7:00pm · ping at 1:50pm · ctx 199.1k · 1 call / 190.4k cache / 99% · 41.6M session, 93% saved
-ends 7:00pm · ping after next turn · ctx 199.1k · 1 call / 0 cache / 0% · 41.6M session, 93% saved
-off · no context yet
+unarmed · ctx 199.1k · 1 call / cache 190.4k / 99% · session 41.6M, 96% hit
+ends 7:00pm · ping at 1:50pm · ctx 199.1k · 1 call / cache 190.4k / 99% · session 41.6M, 96% hit
+ends 7:00pm · ping after next turn · ctx 199.1k · 1 call / cache 0 / 0% · session 41.6M, 96% hit
+unarmed · no context yet
 ```
 
-**The forecast, fill, sparkline, trend, to-go, session and command hints are all dropped here** — this row has no width for them, and no band above it carries them either, which is why the window slots are here and not there.
+**The forecast, fill, sparkline, trend, and to-go are all dropped here** — this row has no width for them, and no band above it carries them either, which is why the window slots are here and not there.
 
 ## Rates and price comparison
 
@@ -284,8 +280,8 @@ export const RATES: Record<string, Rates> = {
 }
 ```
 
-- **Keys match the engine's exact model ID**, never the UI picker's display label. Unconfigured models display `n/a`; rates are never borrowed across models.
-- **The rate discount is invariant to context size.** The status line displays `41.6M session, 93% saved` (or `0 session, 93% saved` before cache hits). The percentage is `(input - cacheRead) ÷ input` — because token count cancels out of the fraction, the discount percentage is constant across all context sizes, while the dollar value it represents grows with every turn.
+- **Keys match the engine's exact model ID**, never the UI picker's display label. Unconfigured models display `n/a` in `/ttw-cache-tax` and the `Cache` pane; rates are never borrowed across models.
+- **The rate discount is invariant to context size.** In `/ttw-cache-tax` and the `Cache` pane, the percentage is `(input - cacheRead) ÷ input` — because token count cancels out of the fraction, the discount percentage is constant across all context sizes, while the dollar value it represents grows with every turn. Meanwhile, the status line reports cumulative session cache reads and hit rate (`session <tokens>, <hit>% hit`) regardless of whether rates are configured.
 - **The break-even reality.** When a provider prices `cacheWrite` at zero, a cold re-write incurs no dollar surcharge. At those rates, paid warming cannot pay for itself in monetary savings alone; its true return is eliminating the time-to-first-token latency penalty of re-ingesting massive context windows.
 
 ## Privacy and limits

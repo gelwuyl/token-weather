@@ -17,16 +17,19 @@ and clipboard handlers. The generator makes only development-safety adaptations:
 
 - Separate plugin name and `/preview-ttw-…` command names avoid installed command
   ownership conflicts and isolate persistent store values.
-- The warming command refuses to arm, and the paid fork call is removed as a
-  second safeguard. No preview model request is sent.
+- The warming command and the `Cache` pane's arming action both refuse to arm,
+  and the paid fork call is removed as a second safeguard. No preview model
+  request is sent.
 - The installed status line is left alone; the preview does not write a duplicate.
 - While a valid preview band exists, an AbovePromptList hook leaves out the old
   plugin's band in this session only. If the preview produces no band, the old
   one is retained. Other plugins' rows are unchanged.
 - A load toast identifies the development preview, not a completed native test.
 
-The preview manifest records the candidate source hash for reproducibility.
-None of these preview-only adaptations is made to the release module.
+The preview manifest reads the version and `userConfig` dynamically from
+`token-tax-weather/.claude-plugin/plugin.json` and records the candidate source
+hash for reproducibility. None of these preview-only adaptations is made to the
+release module.
 
 ## What counts as evidence
 
@@ -34,11 +37,20 @@ The plugin-authoring engine loads or asks to enable the staged mod at turn end.
 A staged folder or successful validation is not a successful load. A successful
 load notice is not proof of correct paint or clipboard delivery either.
 
-Inspect the native composer: folder and branch must share a line above weather,
-with no double inset or broken narrow labels. Press folder and branch and inspect
-the toast and pasted clipboard text. Existing commands and telemetry must remain
-usable. Only observed outcomes count; record any refusal or missing behaviour.
-Do not start the Stage B judge until Stage A has a meaningful native demonstration.
+Inspect the native composer:
+- On Windows/non-macOS, Row 1 shows folder, branch `Svg`, diff counts (hidden
+  when narrow), bold `Background x|y`, and `Cache` on one line above Row 2; on
+  macOS (or `environmentRow: "hide"`), Row 1 is omitted and `Cache` sits at the
+  end of Row 2 after `tok/s`.
+- The `Follow forecast` waterline tint `Box` clips cleanly inside the band's
+  rounded corners, and the bottom `Svg` track stretches full width with the
+  white compaction tick and `Edge pulse + sweep` motion while working.
+- Press folder and branch and inspect the toast and pasted clipboard text; open
+  `Cache`, `Background`, and `Context and compaction` panes and verify read-only
+  views and disabled warming in preview.
+- Existing commands and telemetry must remain usable. Only observed outcomes
+  count; record any refusal or missing behaviour. Do not start the Stage B
+  judge until Stage A has a meaningful native demonstration.
 
 Removal or refresh of the development copy is separate from an installed plugin
 update. No global settings, CLI interface demo, installed copy reload, Desktop
