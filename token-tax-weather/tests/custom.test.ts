@@ -1369,8 +1369,8 @@ describe('the band above the prompt', () => {
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    // Right actions take 29 cells + 2 gap + 2 inset = 33; 27 left cells leave 8 for names (4 each).
-    const edge = await bandOf($, { columns: 60 })
+    // Right actions take 22 cells + 2 gap + 2 inset = 26; 27 left cells leave 8 for names (4 each).
+    const edge = await bandOf($, { columns: 53 })
     expect(envShown(edge)).toEqual(['📁  a-v…', '  ·  ', 'fea…'])
   })
 
@@ -1379,7 +1379,7 @@ describe('the band above the prompt', () => {
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const under = await bandOf($, { columns: 59 })
+    const under = await bandOf($, { columns: 52 })
     expect(envShown(under)).toEqual(['📁  a-very-long-proje…'])
     expect(envButtons(under).map(b => b.key)).toEqual(['env-folder'])
   })
@@ -1389,7 +1389,7 @@ describe('the band above the prompt', () => {
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const narrow = await bandOf($, { columns: 48 })
+    const narrow = await bandOf($, { columns: 41 })
     expect(envShown(narrow)).toEqual(['📁  a-very…'])
     expect(envRowOf(narrow)).toMatchObject({ type: 'Box', props: { flexDirection: 'row', flexWrap: 'nowrap' } })
     expect(envButtons(narrow).map(b => b.key)).toEqual(['env-folder'])
@@ -2365,15 +2365,20 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     const diffNode = findByKey(wide?.tree, 'env-diff')
     expect(textElements(diffNode).map(shownText).join('')).toBe('+1083 −109')
     const bgBtn = wide?.buttons.find(b => b.key === 'env-bg')
-    expect(bgBtn?.label).toBe('Background 2|0')
+    expect(bgBtn?.label).toBe(' 2 | 0 ')
+    expect(bgBtn?.props?.label).toBe('Background 2|0')
     expect(bgBtn?.props).toMatchObject({ variant: 'secondary' })
     expect(bgBtn?.props?.plain).toBeUndefined()
+    const bgNode = findByKey(wide?.tree, 'env-bg')
+    expect(textElements(bgNode).map(shownText).join('')).toBe('20')
+    expect(textElements(bgNode).every(el => el.props?.weight === 'bold')).toBe(true)
+    expect(JSON.stringify(bgNode)).toContain('" | "')
     const cacheBtn = wide?.buttons.find(b => b.key === 'band-cache')
     expect(cacheBtn?.props).toMatchObject({ variant: 'secondary' })
     expect(cacheBtn?.props?.plain).toBeUndefined()
 
-    // Narrow width hides diff counts first while keeping folder, branch, Background, and Cache.
-    const narrow = await bandOf($, { columns: 68 })
+    // Narrow width hides diff counts first while keeping folder, branch, [ x | y ], and Cache.
+    const narrow = await bandOf($, { columns: 61 })
     expect(findByKey(narrow?.tree, 'env-diff')).toBeUndefined()
     expect(narrow?.buttons.map(b => b.key)).toEqual(['env-folder', 'env-branch', 'env-bg', 'band-cache', 'weather-headroom'])
   })
@@ -2421,13 +2426,13 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     await $.session.start(bandSession)
     await $.tool.call({ tool: 'Bash', command: 'npm run watch', description: 'Watch tests' })
     await $.tool.call({ tool: 'Monitor', command: 'tail -f app.log', description: 'Tail log', timeout_ms: 60000 })
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|2')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 2 ')
 
     // Denied TaskStop leaves bash-1 running; allowed TaskStop removes mon-1.
     await $.tool.call({ tool: 'TaskStop', task_id: 'bash-1' })
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|2')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 2 ')
     await $.tool.call({ tool: 'TaskStop', task_id: 'mon-1' })
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|1')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 1 ')
 
     // Quoted <task-notification> XML inside user prose must NOT remove bash-1.
     messages.push({
@@ -2436,7 +2441,7 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
       toolUses: [],
     })
     await $.turn.complete(turn())
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|1')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 1 ')
 
     // task-notification via prompt.submit removes bash-1 without hooking session.append.
     await $.prompt.submit({
@@ -2444,26 +2449,26 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
       wait: false,
       origin: { kind: 'task-notification' },
     })
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|0')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 0 ')
     expect(w.invalidations.length).toBeGreaterThan(0)
 
     // Re-add and verify turn.complete reconciles well-formed task-notification rows via $.session.messages.
     await $.tool.call({ tool: 'Bash', command: 'npm run watch', description: 'Watch tests' })
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|1')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 1 ')
     messages.push({
       role: 'user',
       text: '<task-notification><task-id>bash-1</task-id><status>completed</status></task-notification>',
       toolUses: [],
     })
     await $.turn.complete(turn())
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|0')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 0 ')
 
     // Re-add and verify /clear resets tracked background tasks.
     messages.length = 0
     await $.tool.call({ tool: 'Bash', command: 'npm run watch', description: 'Watch tests' })
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|1')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 1 ')
     await $.session.end({ reason: 'clear', sessionId: 'S1', resume: {} as any })
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|0')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 0 ')
   })
 
   test('terminal surface keeps leaf branch icon without Svg', async ($, on) => {
@@ -2829,7 +2834,7 @@ describe('interactive panes (T9)', () => {
     await $.session.end({ reason: 'clear', sessionId: 'S2', resume: {} as any })
     releasePreClear()
     await preClearCall
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|0')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 0 ')
   })
 
   test('zero-input turn.step preserves live context via refreshWindow instead of wiping fill to zero, and usage-less turn.complete preserves last measured cache snapshot', async ($, on) => {

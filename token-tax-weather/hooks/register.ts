@@ -1139,9 +1139,10 @@ function envRow(
   const bgX = String(s.agentsRunning)
   const bgY = String(s.bgTasks.length)
   const bgLabel = `Background ${bgX}|${bgY}`
+  const bgDisplay = ` ${bgX} | ${bgY} `
   const hasDiff = s.diffAdded > 0 || s.diffRemoved > 0
   const diffText = hasDiff ? `+${s.diffAdded} −${s.diffRemoved}` : ''
-  const baseRightWidth = (bgLabel.length + ENV_CHROME) + ('Cache'.length + ENV_CHROME) + 2
+  const baseRightWidth = (bgDisplay.length + ENV_CHROME) + ('Cache'.length + ENV_CHROME) + 2
   const diffWidth = diffText ? diffText.length + 2 : 0
   const showDiff = Boolean(diffText) && room - (baseRightWidth + diffWidth + 2) >= 24
   const rightWidth = baseRightWidth + (showDiff ? diffWidth : 0)
@@ -1222,10 +1223,11 @@ function envRow(
       variant: 'secondary',
       onPress: press => openPane('ttw-background', press),
       children: [
-        'Background ',
-        Text({ bold: true, children: bgX }),
-        '|',
-        Text({ bold: true, children: bgY }),
+        ' ',
+        Text({ weight: 'bold', children: bgX }),
+        ' | ',
+        Text({ weight: 'bold', children: bgY }),
+        ' ',
       ],
     }),
     cacheButton(Button, openPane),
