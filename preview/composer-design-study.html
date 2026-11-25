@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Tax Weather — Waterline lab</title>
+<style>
+  :root { color-scheme:dark; --page:#191919; --band:#272726; --composer:#303030; --text:#eeeae4; --muted:#c6c1ba; --rule:#45433f; font:15px/1.5 'Segoe UI',system-ui,sans-serif; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--page); color:var(--text); }
+  main { width:min(1065px,100% - 36px); margin:28px auto 56px; }
+  h1,h2,p,dl,dd { margin:0; }
+  h1 { font-size:clamp(25px,4vw,35px); line-height:1.2; letter-spacing:-.025em; }
+  h2 { font-size:17px; }
+  p, .hint, label { color:var(--muted); }
+  header p { margin-top:6px; max-width:74ch; }
+  button,select { font:inherit; color:var(--text); background:#333231; border:1px solid #53514d; border-radius:6px; min-height:29px; padding:3px 9px; cursor:pointer; }
+  button:hover,select:hover { background:#41403e; }
+  button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible { outline:2px solid #a4ceff; outline-offset:3px; }
+  button[aria-pressed="true"] { border-color:#a0bde0; background:#293b51; }
+  button:disabled { cursor:default; }
+  .options { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:17px 0 11px; font-size:13px; }
+  .options label { display:inline-flex; align-items:center; gap:6px; }
+  .options select { max-width:100%; }
+  .scene { width:100%; margin-inline:auto; }
+  [data-room="tight"] .scene { max-width:610px; }
+  .band { position:relative; isolation:isolate; overflow:hidden; border:1px solid #353331; border-radius:12px; background:var(--band); padding:7px 11px 13px; font-variant-numeric:tabular-nums; }
+  .tint { position:absolute; z-index:-1; inset:0 auto 0 0; width:var(--used); background:var(--wash); pointer-events:none; transition:width 340ms ease-out,background-color 240ms ease-out; }
+  .env,.project,.actions,.weather,.telemetry,.reading { display:flex; align-items:center; }
+  .env { gap:8px; justify-content:space-between; }
+  .project { min-width:0; gap:5px; }
+  .project button { display:flex; align-items:center; gap:5px; min-width:0; background:transparent; border-color:transparent; padding:2px 4px; }
+  .project button:hover { background:#353332; }
+  .project span:not(.sep) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .icon { flex:none; width:15px; height:15px; color:var(--muted); }
+  .actions { flex:none; gap:5px; font-size:12px; }
+  .actions b { font-weight:700; color:var(--text); }
+  .actions .sep { color:var(--muted); font-weight:400; }
+  .changes { color:#ace0b6; white-space:nowrap; }
+  .changes span { color:#f4a8b0; }
+  .reading { justify-content:space-between; align-items:baseline; flex-wrap:wrap; column-gap:10px; row-gap:2px; margin-top:3px; }
+  .band[data-platform="macos"] .env { display:none; }
+  .band[data-platform="macos"] .reading { margin-top:0; }
+  .telemetry button { font-size:12px; min-height:24px; padding:1px 8px; }
+  .weather,.telemetry { align-items:baseline; gap:0 7px; min-width:0; font-size:13px; }
+  .weather { flex-wrap:wrap; }
+  .weather { color:var(--muted); }
+  .weather strong,.weather .quantity,.spark { color:var(--forecast); }
+  .weather strong,.weather .quantity,.telemetry span { white-space:nowrap; }
+  .sep,.telemetry { color:var(--muted); }
+  .trend { color:#edca8d; }
+  .trend.down { color:#ace0b6; }
+  .headroom { background:transparent; color:inherit; border-color:transparent; padding:0 2px; min-height:23px; text-decoration:underline dotted; text-underline-offset:3px; white-space:nowrap; }
+  .headroom:hover { background:#353332; }
+  .band[data-alert="true"] .headroom { color:var(--forecast); }
+  .band:has(.headroom:is(:hover,:focus-visible)) .threshold { height:13px; box-shadow:0 0 6px #fff8; }
+  [data-placement="right"] .telemetry { margin-left:auto; }
+  .track { position:absolute; inset:auto 0 0; height:4px; background:#464747; }
+  .filled { position:absolute; inset:0 auto 0 0; width:var(--used); overflow:hidden; background:var(--mark); transition:width 340ms ease-out,background-color 240ms ease-out; }
+  .threshold { position:absolute; bottom:0; left:var(--limit); width:2px; height:9px; background:#fff; box-shadow:0 0 0 1px #191919; transform:translateX(-50%); }
+  .pending-sweep { display:none; position:absolute; inset:0; overflow:hidden; }
+  .pending-sweep::after { content:''; position:absolute; inset:0 auto 0 -24%; width:24%; background:linear-gradient(90deg,transparent,#fff9,transparent); animation:sweep 1.65s linear infinite; }
+  .pulse { display:none; position:absolute; left:var(--used); top:0; width:7px; height:4px; background:#fff; transform:translateX(-100%); animation:pulse 1.8s ease-in-out infinite; }
+  .band[data-working="true"][data-motion="sweep"] .pending-sweep,.band[data-working="true"][data-motion="pulse"] .pulse,.band[data-working="true"][data-motion="both"] .pending-sweep,.band[data-working="true"][data-motion="both"] .pulse { display:block; }
+  @keyframes sweep { to { left:100%; } }
+  @keyframes pulse { 0%,100% { opacity:.2; } 50% { opacity:.9; } }
+  .composer { display:flex; align-items:center; gap:8px; height:41px; padding:0 12px; margin-top:7px; border:1px solid #53514d; border-radius:13px; background:var(--composer); color:var(--muted); }
+  .composer b { font-size:18px; font-weight:400; color:var(--text); }
+  .footer { display:flex; justify-content:flex-end; align-items:baseline; min-height:28px; gap:13px; font-size:12px; }
+  .footer .passive { min-width:0; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; color:var(--muted); }
+  .footer .host { flex:none; white-space:nowrap; }
+  .annotation { display:flex; justify-content:space-between; flex-wrap:wrap; gap:3px 15px; font-size:12px; }
+  .replay { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:14px; }
+  .replay p { flex-basis:100%; font-size:13px; }
+  .matrix { border-top:1px solid var(--rule); margin-top:22px; padding-top:13px; }
+  .matrix dl { display:grid; grid-template-columns:max-content 1fr; gap:5px 15px; font-size:13px; margin:7px 0 0; }
+  dt { font-weight:600; }
+  .matrix dd { color:var(--muted); min-width:0; overflow-wrap:anywhere; }
+  details { margin-top:12px; color:var(--muted); font-size:13px; }
+  summary { cursor:pointer; color:var(--text); }
+  dialog { width:min(460px,100% - 26px); border:1px solid #5d5953; border-radius:11px; padding:14px 16px 16px; background:#282726; color:var(--text); }
+  dialog::backdrop { background:#111b; }
+  .dialog-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:9px; }
+  .dialog-body { font-size:14px; }
+  .dialog-body dl { display:grid; grid-template-columns:1fr auto; gap:4px 14px; margin:8px 0; }
+  .dialog-body p+p { margin-top:6px; }
+  .cache-row { display:flex; flex-wrap:wrap; gap:5px 10px; justify-content:space-between; align-items:center; padding:7px 0; border-bottom:1px solid var(--rule); }
+  .cache-row code { display:block; font-size:12px; color:#caddf5; }
+  .cache-options { display:flex; flex-wrap:wrap; gap:7px; margin-top:10px; align-items:center; }
+  #message { margin-top:8px; }
+  @media (max-width:630px) { .short-hide { display:none; } .options { column-gap:8px; } }
+  [data-room="tight"] .short-hide { display:none; }
+  @media (max-width:440px) { main { width:calc(100% - 22px); } .actions button { padding-inline:5px; } .project { gap:0; } .matrix dl { grid-template-columns:1fr; gap:1px; } .matrix dd+dt { margin-top:5px; } }
+  @media (prefers-reduced-motion:reduce) { .tint,.filled,.pending-sweep::after,.pulse { animation:none; transition:none; } .pending-sweep,.pulse { visibility:hidden; } }
+</style>
+</head>
+<body>
+<main id="lab" data-room="medium">
+  <header><h1>Context waterline</h1><p>Compare the composer layouts and replay a turn with sample usage. This is a local design study: no model requests, real compaction, warming, or settings changes.</p></header>
+  <div class="options" aria-label="Design controls">
+    <label>Platform <select id="platform"><option value="windows">Windows (Row 1 + Row 2)</option><option value="macos">macOS (Row 2 + Cache)</option></select></label>
+    <label>Right telemetry <select id="stats-format"><option value="turn-only">4 calls / cache 1.5M / 97% · 40 tok/s (session in footer)</option><option value="user">4 calls / cache 1.5M / 97% · session 4.7M · 40 tok/s</option></select></label>
+    <label>While waiting <select id="motion"><option value="both">Edge pulse + sweep</option><option value="pulse">Edge pulse</option><option value="sweep">Track sweep</option><option value="still">Still</option></select></label>
+    <label>Footer metric <select id="footer-metric"><option value="session-hit">Cumulative session hit % (session 4.7M, 96% hit)</option><option value="warming-only">Warming only</option><option value="rate-discount">Static rate discount (93% saved)</option></select></label>
+    <label>Tint <select id="tint"><option value="forecast">Follow forecast</option><option value="blue">Fixed blue</option></select></label>
+    <button type="button" id="narrow" aria-pressed="false">Less room</button>
+  </div>
+  <div class="scene">
+    <div id="band" class="band" data-platform="windows" data-placement="right" data-motion="both" data-working="false">
+      <div class="tint" aria-hidden="true"></div>
+      <div class="env">
+        <div class="project">
+          <button id="folder" type="button" title="Project folder"><svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 4h4l1.5 1.5H14V13H2z"/></svg><span>feat-env-band</span></button>
+          <span class="sep" aria-hidden="true">·</span>
+          <button id="branch" type="button" title="Git branch"><svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M4 11V5m0 5c0-3 7 0 7-5"/><circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="11" cy="3.5" r="1.5"/></svg><span>feat/env-band</span></button>
+        </div>
+        <div class="actions" id="env-actions"><span class="changes short-hide">+1083 <span>−109</span></span><button id="agents" type="button" aria-label="Background: 2 subagents, 1 shell">Background <b>2</b><span class="sep">|</span><b>1</b></button><button id="cache" type="button">Cache</button></div>
+      </div>
+      <div class="reading">
+        <div class="weather" aria-label="Context weather">
+          <strong id="forecast"></strong><span class="quantity" id="quantity"></span>
+          <span class="sep history" aria-hidden="true">·</span><span class="spark history" id="spark" aria-label="Last three completed context readings"></span>
+          <span class="sep history" aria-hidden="true">·</span><span class="trend history" id="trend"></span>
+          <span class="sep" aria-hidden="true">·</span><button class="headroom" type="button" id="headroom" aria-haspopup="dialog"></button>
+        </div>
+        <div class="telemetry" id="band-stats"></div>
+      </div>
+      <div class="track" id="track" role="meter" aria-label="Main context used" aria-valuemin="0" aria-valuemax="512000">
+        <div class="filled"><div class="pending-sweep"></div></div><div class="pulse"></div><div class="threshold" title="Auto-compaction threshold: 479k of 512k"></div>
+      </div>
+    </div>
+    <div class="composer" aria-hidden="true"><b>+</b> Type / for commands</div>
+    <div class="footer"><span class="passive" id="footer"></span><span class="host">Fable 5&nbsp; Extra&nbsp; Auto</span></div>
+    <div class="annotation"><p>White tick: auto-compact at 479k / 512k (93.6%).</p><p id="foot-length"></p></div>
+  </div>
+  <div class="replay">
+    <button type="button" id="simulate">Play sample steps</button><button type="button" id="advance">Next reading</button><button type="button" id="reset">Reset</button>
+    <label>Sample <select id="snapshot"><option value="0">Storm</option><option value="1">Storm, step 1</option><option value="2">Compact soon</option><option value="3">Past threshold</option><option value="4">After compaction</option></select></label>
+    <p id="phase" role="status">Last completed turn shown. Play a sample to compare motion.</p>
+  </div>
+  <section class="matrix" aria-labelledby="footer-heading">
+    <h2 id="footer-heading">Footer states</h2>
+    <div class="options"><label>Preview state <select id="footer-pick"></select></label></div>
+    <dl id="foot-cases"></dl>
+    <details><summary>What changed, and what stays the same</summary><dl>
+      <dt>Right of weather</dt><dd>Context sits on the left; last completed turn cache and speed (<code>4 calls / cache 1.5M / 97% · 40 tok/s</code>) sit on the right. Cumulative session totals stay together in the footer.</dd>
+      <dt>Edge pulse + sweep</dt><dd>While waiting for the next model step, a subtle sweep travels inside the measured fill while the leading edge pulses. Neither fabricates unmeasured token growth.</dd>
+      <dt>Background 2|1</dt><dd><code>2</code> (subagents) comes directly from <code>$.agent.list()</code>. <code>1</code> (background shells/monitors) has no list API on <code>$</code>, so it can only be tracked from <code>tool.call</code> and completion notices while the mod is loaded.</dd>
+      <dt>Why “93% saved” changed to “96% hit”</dt><dd>In the current code, <code>savedPct</code> computes <code>1 − cacheRead / input</code> from the model’s configured rates (for <code>claude-fable-5</code>, <code>1 − 0.03 / 0.43 = 93%</code>), so it never moves during a session and shows <code>n/a</code> for unconfigured models. Replacing it with cumulative <code>session 4.7M, 96% hit</code> (<code>readSession / promptSession</code>) pairs both cumulative session metrics in the footer, while <code>97%</code> in the band stays the <em>last turn’s</em> hit rate.</dd>
+      <dt>Forecast tint</dt><dd>Length is measured occupancy. Color backs up the forecast icon and label; it does not carry meaning alone.</dd>
+    </dl></details>
+  </section>
+</main>
+<dialog id="panel" aria-labelledby="panel-title">
+  <div class="dialog-head"><h2 id="panel-title"></h2><form method="dialog"><button autofocus type="submit">Close</button></form></div>
+  <div class="dialog-body" id="panel-body"></div>
+</dialog>
+<script>
+const get = id => document.getElementById(id);
+const windowTokens = 512000, compactAt = 479000;
+const palette = [
+  { max:25, icon:'☀', word:'Clear', ink:'#ecd074', wash:'#393323', mark:'#d0a943' },
+  { max:50, icon:'☁', word:'Cloudy', ink:'#a5dbe8', wash:'#24363b', mark:'#78bccd' },
+  { max:75, icon:'☂', word:'Showers', ink:'#abc9fa', wash:'#27354a', mark:'#7ca7e9' },
+  { max:90, icon:'☇', word:'Storm', ink:'#f0b0d4', wash:'#3b2c3a', mark:'#d587ba' },
+  { max:Infinity, icon:'↯', word:'Compact soon', ink:'#f6b2ad', wash:'#402e2e', mark:'#df8e86' },
+];
+const readings = [428900, 448000, 473200, 481200, 146000];
+const turn = { calls:4, read:1490000, hit:97, speed:39.6, sessionRead:4690000, sessionHit:96 };
+const nextTurn = { calls:5, read:1820000, hit:98, speed:41.2, sessionRead:6510000, sessionHit:97 };
+const band = get('band'), footer = get('footer'), panel = get('panel');
+let sample = 0, position = 0, working = false, timer = null;
+let history = [356000,392000,428900], last = turn;
+const fmt = n => n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${+(n / 1e3).toFixed(1)}k` : String(n);
+const cacheText = () => `${last.calls} ${last.calls === 1 ? 'call' : 'calls'} / cache ${fmt(last.read)} / ${last.hit}%`;
+const speedText = () => `${last.speed >= 10 ? Math.round(last.speed) : last.speed.toFixed(1)} tok/s`;
+const sessionText = () => `session ${fmt(last.sessionRead)}`;
+function telemetryParts() {
+  const mode = get('stats-format').value;
+  if (mode === 'turn-only') return [cacheText(), speedText()];
+  return [cacheText(), sessionText(), speedText()];
+}
+function footerCases() {
+  const inBand = get('stats-format').value !== 'turn-only';
+  const metric = get('footer-metric').value;
+  const tail = metric === 'session-hit'
+    ? (inBand ? `${last.sessionHit}% hit` : `${sessionText()}, ${last.sessionHit}% hit`)
+    : metric === 'rate-discount'
+      ? (inBand ? '93% rate discount' : `${sessionText()}, 93% saved`)
+      : (inBand ? '' : sessionText());
+  const join = (...parts) => parts.filter(Boolean).join(' · ');
+  return [
+    ['Off', join('unarmed', tail)],
+    ['Armed, scheduled', join('on · ends 7:00pm · ping at 1:50pm', tail)],
+    ['Armed, after a hit', join('on · ends 7:00pm · ping at 2:40pm (held 50m)', tail)],
+    ['Armed, first turn pending', 'on · ends 7:00pm · ping after first turn'],
+    ['Armed, cache cold', join('on · ends 7:00pm · ping after next turn', tail)],
+    ['Stopped, no request to reuse', join('stopped: no reusable request', tail, 'unarmed')],
+    ['Cold-write notice', 'cold write 200.5k · $0.00 · unarmed'],
+    ['No pricing rates', metric === 'rate-discount' ? 'unarmed · n/a' : join('unarmed', tail)],
+    ['No context yet', 'unarmed · no context yet'],
+  ];
+}
+function draw() {
+  const raw = readings[sample] / windowTokens * 100;
+  const percent = Math.round(raw), theme = palette.find(f => percent < f.max);
+  const left = compactAt - readings[sample], delta = history.at(-1) - history.at(-2);
+  band.dataset.alert = String(theme.word === 'Compact soon');
+  const wash = get('tint').value === 'blue' ? '#284361' : theme.wash;
+  const mark = get('tint').value === 'blue' ? '#7ca7e9' : theme.mark;
+  band.style.setProperty('--used', raw + '%');
+  band.style.setProperty('--limit', (compactAt / windowTokens * 100) + '%');
+  band.style.setProperty('--forecast', theme.ink);
+  band.style.setProperty('--wash', wash);
+  band.style.setProperty('--mark', mark);
+  band.dataset.working = String(working);
+  band.dataset.motion = get('motion').value;
+  get('forecast').textContent = `${theme.icon}  ${theme.word}`;
+  get('quantity').textContent = `${fmt(readings[sample])} / ${fmt(windowTokens)} (${percent}%)`;
+  get('spark').textContent = history.map(n => '▁▂▃▄▅▆▇█'[Math.min(7, Math.floor(n / windowTokens * 7))]).join('');
+  get('trend').textContent = delta === 0 ? 'steady' : delta > 0 ? `▲ +${fmt(delta)}` : `▼ ${fmt(-delta)}`;
+  get('trend').classList.toggle('down', delta < 0);
+  get('headroom').textContent = left > 0 ? `${fmt(left)} (${(left / windowTokens * 100).toFixed(1)}%) to go` : 'compact due';
+  get('headroom').title = 'Show context and compaction details';
+  const track = get('track');
+  track.setAttribute('aria-valuenow', String(readings[sample]));
+  track.setAttribute('aria-valuetext', `${fmt(readings[sample])} of ${fmt(windowTokens)} tokens. Auto-compaction threshold ${fmt(compactAt)}.`);
+  const platform = get('platform').value;
+  band.dataset.platform = platform;
+  const cacheBtn = get('cache');
+  const stats = get('band-stats');
+  stats.innerHTML = telemetryParts().map((part, i) => `${i ? '<span aria-hidden="true">·</span>' : ''}<span>${part}</span>`).join('');
+  if (platform === 'macos') stats.append(cacheBtn);
+  else get('env-actions').append(cacheBtn);
+  drawFooter();
+}
+function drawFooter() {
+  const cases = footerCases();
+  const index = Number(get('footer-pick').value), text = cases[index][1];
+  footer.textContent = text;
+  footer.title = text;
+  const wrapped = get('band-stats').offsetTop > get('forecast').offsetTop + 6;
+  get('foot-length').textContent = `${text.length} chars in footer · right telemetry ${wrapped ? 'wraps onto next line' : 'fits on one line'}.`;
+  [...get('foot-cases').querySelectorAll('dd')].forEach((dd,i) => dd.textContent = `${cases[i][1]} (${cases[i][1].length} chars)`);
+}
+footerCases().forEach(([label], i) => {
+  get('footer-pick').add(new Option(label, i));
+  const dt = document.createElement('dt'), dd = document.createElement('dd');
+  dt.textContent = label;
+  get('foot-cases').append(dt,dd);
+});
+get('footer-pick').value = '1';
+get('footer-pick').onchange = drawFooter;
+for (const id of ['platform','stats-format','footer-metric','tint','motion']) get(id).onchange = draw;
+get('narrow').onclick = () => {
+  const compact = get('lab').dataset.room !== 'tight';
+  get('lab').dataset.room = compact ? 'tight' : 'medium';
+  get('narrow').setAttribute('aria-pressed', String(compact));
+  drawFooter();
+};
+function cancelReplay() {
+  clearTimeout(timer); timer = null; working = false;
+  get('simulate').textContent = 'Play sample steps';
+}
+function reset() {
+  cancelReplay(); sample = position = 0; history = [356000,392000,428900]; last = turn;
+  get('snapshot').value = '0'; get('phase').textContent = 'Last completed turn shown. Play a sample to compare motion.';
+  draw();
+}
+function setSample(i) { sample = i; get('snapshot').value = String(i); }
+function complete(i) { history = [history.at(-2), history.at(-1), readings[i]]; last = nextTurn; }
+function advance() {
+  if (position === 4) { reset(); return; }
+  position += 1;
+  setSample(position);
+  if (position === 4) complete(position);
+  get('phase').textContent = position === 4
+    ? 'The next response after sample compaction is in. Context fell, and the completed-turn figures updated.'
+    : `Main model step ${position} reported ${fmt(readings[position])}. Waiting for the next reading; turn totals are still from the previous turn.`;
+  draw();
+}
+get('simulate').onclick = () => {
+  if (timer !== null) { cancelReplay(); get('phase').textContent = 'Replay paused at the last measured reading.'; draw(); return; }
+  reset(); working = true;
+  get('simulate').textContent = 'Pause replay';
+  get('phase').textContent = 'Waiting for step 1. The fill holds at the last known reading.';
+  draw();
+  const tick = () => {
+    advance();
+    if (position < 4) timer = setTimeout(tick, 2100);
+    else { cancelReplay(); draw(); }
+  };
+  timer = setTimeout(tick, 2100);
+};
+get('advance').onclick = () => { cancelReplay(); advance(); };
+get('reset').onclick = reset;
+get('snapshot').onchange = e => {
+  const i = Number(e.target.value); reset(); setSample(i); position = i;
+  if (i === 4) complete(i);
+  get('phase').textContent = i === 4 ? 'Sample after compaction; no command ran.' : 'Selected sample reading; no command ran.';
+  draw();
+};
+function showPanel(title, html) {
+  get('panel-title').textContent = title;
+  get('panel-body').innerHTML = html;
+  panel.showModal();
+}
+get('headroom').onclick = () => {
+  const remaining = compactAt - readings[sample];
+  showPanel('Context and compaction', `<dl><dt>Context used</dt><dd>${fmt(readings[sample])} / ${fmt(windowTokens)}</dd><dt>Auto-compact at</dt><dd>${fmt(compactAt)} (93.6%)</dd><dt>${remaining < 0 ? 'Past the threshold' : 'Room to auto-compact'}</dt><dd>${fmt(Math.abs(remaining))}</dd></dl><p>The tint is usage. The white tick is the compaction threshold, not the end of the full window.</p><p>This is read-only; opening these details never runs /compact.</p>`);
+};
+get('agents').onclick = () => showPanel('Background tasks', '<p><strong>Subagents (2 running · via $.agent.list())</strong></p><p>Explore — Review recent changes · Running</p><p>Builder — Implement the environment row · Running</p><p>Advisor — Check design assumptions · Completed</p><p><strong>Other background tasks (1 running · tracked since load)</strong></p><p>Shell — npm test watcher · Running</p><p>Note: subagents come from the engine roster; background shells/monitors have no list API and are tracked from tool calls while loaded. Opening this never starts tasks.</p>');
+for (const id of ['folder','branch']) get(id).onclick = () => showPanel(id === 'folder' ? 'Project folder' : 'Git branch', `<p>${id === 'folder' ? 'feat-env-band' : 'feat/env-band'}</p><p>In Desktop this control copies the complete value. The study leaves the clipboard alone.</p>`);
+get('cache').onclick = () => {
+  showPanel('Cache', '<p>Read the current cache report or check its pricing sources. Opening Cache does not arm warming.</p><div class="cache-row"><div>View cache report <code>/ttw-cache-tax</code></div><button type="button" id="report">View report</button></div><div class="cache-row"><div>Check pricing sources <code>/ttw-cache-tax-diagnostic</code></div><button type="button" id="pricing">Run diagnostic</button></div><div class="cache-row"><div>Keep the cache warm <code>/ttw-keepwarm</code></div><div class="cache-options"><label>Window <select id="duration"><option>90m</option><option>6h</option></select></label><button type="button" id="review">Review warming</button></div></div><div id="message" role="status"></div>');
+  get('report').onclick = () => get('message').textContent = `Sample last turn: ${cacheText()} · ${speedText()} · ${sessionText()} (${last.sessionHit}% session hit; configured rate discount 93%). No command ran.`;
+  get('pricing').onclick = () => get('message').textContent = 'The diagnostic describes where rates came from. The discount in this sample is a rate comparison, not a bill.';
+  get('review').onclick = () => {
+    get('message').innerHTML = `<p><code>/ttw-keepwarm ${get('duration').value}</code> can send billable idle pings. Explicit confirmation would be required.</p><div class="cache-options"><button type="button" id="confirm-arm">Confirm in demo</button><button type="button" id="cancel-arm">Cancel</button></div>`;
+    get('cancel-arm').focus();
+    get('cancel-arm').onclick = () => { get('message').textContent = 'Canceled. No command ran.'; get('review').focus(); };
+    get('confirm-arm').onclick = () => { get('message').textContent = 'Confirmation shown in the demo only. No warming was armed.'; get('review').focus(); };
+  };
+};
+draw();
+</script>
+</body>
+</html>

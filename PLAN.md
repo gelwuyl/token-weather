@@ -1,163 +1,202 @@
-# Stacked environment band — Approved 0.5.0 Blueprint
+# Context waterline & platform-aware composer band — Approved 0.6.0 Blueprint
 
 ## Problem / Objective
 
-Restore immediate awareness of the session's folder and Git branch above the
-context-weather row, without reducing the weather row's available width or
-repeating the host's permission mode or surface indicators.
+Upgrade `token-tax-weather` from the `0.5.0` stacked environment-row milestone
+(recorded in `CHANGELOG.md` and git history at `783d6c5`) to `0.6.0` with:
 
-Approved on 2026-11-23, with the clarification that the user uses Claude Desktop,
-not the CLI interface. On 2026-11-24 the user rejected the Browser reconstruction
-as acceptance evidence and approved a temporary native Desktop development
-preview under a separate identity. The candidate must be seen in the actual
-Desktop composer; engine verification supports, but does not replace, that
-observation. The installed Windows plugin remains at 0.4.27 until separately
-approved. The prior band/status split remains a constraint; this blueprint
-supersedes the earlier execution plan, not its established telemetry semantics.
+1. **Platform-aware composer layout in one unified codebase:** Windows (and
+   non-macOS hosts) show Row 1 (folder, branch outline icon, diff counts,
+   `Background x|y`, and `Cache`) above Row 2; macOS omits Row 1 and places
+   `[Cache]` at the end of Row 2 right after `<speed> tok/s`.
+2. **Context waterline & live mid-turn fill:** `Follow forecast` muted
+   background tint and bottom track (`Edge pulse + sweep` while waiting, white
+   compaction tick at `compactAt / window`), advancing live per completed
+   main-loop `turn.step`.
+3. **Turn-only band telemetry & cumulative session footer:** Right-align
+   `<n> calls / cache <tokens> / <hit>% · <speed> tok/s` on Row 2, reword
+   headroom to `<toGo> (<share>%) to go`, and move cumulative session totals
+   together into the footer as `session <tokens>, <hit>% hit` with `unarmed`
+   wording.
+4. **Interactive panes (`$.ui.open`):** `Cache`, `Background`, and
+   `Context & compaction` panes opened from `[Cache]`, `[Background x|y]`, and
+   clickable `<toGo>`.
+
+Approved on 2026-11-25 after interactive Browser design-study verification
+(`preview/composer-design-study.html`) and `advisor` review. `main` (`1b1279d`,
+`0.4.27`) and the installed Windows `0.4.27` plugin stay untouched until
+explicit integration/deployment approval.
 
 ## Approach & Implementation Decisions
 
-### Band composition and display contract
+### Platform-aware layout & single-codebase management
 
-The existing AbovePrompt render interface remains the only band seam. A column
-with one shared horizontal inset contains an environment row above the existing
-weather row. The environment row is horizontal and non-wrapping; its absence
-leaves the weather row with its original inset. The weather grammar, forecast,
-colours, thresholds, notices, and status-line fallback remain unchanged.
+One unified `token-tax-weather` codebase (`0.6.0`) serves both Windows and
+macOS from the same marketplace (`gelwuyl/token-tax-weather`):
 
-The environment row contains dim, plain buttons labelled `📁  <folder>` and
-`🌿  <branch>`, separated by `  ·  `. The folder is the final segment of the
-session project root, not the repository's main checkout. The environment row
-has its own rendering helper so it can be removed without changing weather
-formatting. Missing roots omit the environment row. Missing branches omit both
-the branch button and separator. Existing command ownership, survey, and
-no-window gates continue to apply to the entire band.
+- At `session.start`, read `$.session.info()` (`platform?: 'macos' | 'windows' | 'wsl' | 'linux' | 'unknown'`).
+  If `$.session.info()` is unavailable or rejects on an older host, default to
+  showing Row 1.
+- Optional `userConfig.environmentRow` (`"auto" | "show" | "hide"`, default
+  `"auto"`) lets `"auto"` hide Row 1 on `platform === 'macos'` and show it
+  elsewhere, while allowing manual override in plugin config without maintaining
+  separate branches or plugins.
+- When Row 1 is shown (Windows / non-macOS / `"show"`): Row 1 renders above
+  Row 2 with `[Cache]` on Row 1's right action group.
+- When Row 1 is hidden (macOS / `"hide"`): Row 1 is omitted and `[Cache]`
+  renders at the end of Row 2 after `<speed> tok/s` (or after the last
+  weather/telemetry slot when speed is absent).
 
-The environment row stays one line at narrow widths. A conservative character
-budget, non-wrapping row containers, and truncating Text children constrain the
-button labels. Emoji consume two terminal cells in the budget. Display labels
-may be shortened; accessible names and copy payloads retain the full values.
-No new maxLines requirement is introduced. Native Desktop button chrome cannot
-be measured by the Browser mockup and remains a runtime verification limit.
+### Row 1 (Environment & actions, when shown)
 
-### Environment readings
+- **Left:** Folder button (`📁  <folder>`, click copies full `rootPath`) ·
+  branch outline `Svg` (`desktop`) or `🌿` (`terminal`) + branch button
+  (`<branch>`, click copies full branch name or 7-char detached rev without `@`).
+- **Right:**
+  - `+added −removed` diff counts (green/red text, omitted when outside a repo,
+    when both counts are `0`, or on narrow widths below the Row 1 diff budget).
+    Read via `$.vcs.diff({ path: root, vcs, base: 'head', isStatOnly: true })`
+    when `$.vcs.detect` identifies a repo, with bounded `git diff --numstat HEAD`
+    fallback when `$.vcs.detect` is unavailable/errors (never after an
+    authoritative `null` no-repo answer).
+  - Bold `[Background x|y]` button (`Background ` + bold `x` + `|` + bold `y`):
+    `x` = active subagents/teammates from `$.agent.list()` (`pending`,
+    `running`, `waiting`); `y` = running background shells/monitors tracked
+    best-effort since load via `tool.call` (`Bash` `backgroundTaskId`,
+    `Monitor` `taskId`, `TaskStop` `task_id`) and `session.append`
+    (`origin.kind === 'task-notification'` / `message.task`). Never relies on
+    `classic.*` hooks (bypassed by `cc-plugin-sec-default` in `139be06`).
+  - `[Cache]` button.
+- `Create PR` is omitted.
+- All environment, diff, and background counts are cached in `State` across
+  lifecycle hooks (`session.start`, `turn.complete`, `session.end`, `tool.call`,
+  `session.append`, `agent.spawn`, `agent.report`) — never queried inside
+  synchronous `ui.render`.
 
-Refresh at session start, main-turn completion, and clear. Read the current
-session project root each time, so a host directory/worktree move is reflected
-at the next refresh. A shell-only change of directory does not redefine the
-project root. A detected change invalidates the band even while warming is
-armed. Branch work never runs while rendering and never prevents weather or
-commands from starting when a read fails.
+### Row 2 (Weather & turn telemetry)
 
-Prefer the engine's optional version-control detection interface. A null answer
-means no repository and ends detection with no fallback filesystem reads or
-processes. For Git, a branch is shown verbatim; detached HEAD is shown as
-`@<7-character revision>`. Another version-control system's revision is not
-formatted as a Git SHA. A detection failure or an older host lacking that
-interface permits a read-only HEAD fallback, including Git worktree `gitdir:`
-indirection; the last fallback is bounded Git commands with successful exit
-codes required. No shell interpolation, writes, network requests, or settings
-changes are used. Failure clears an old branch instead of keeping stale data.
+- **Left:** `<icon> <word>  <ctx> / <window> (<pct>%)  ·  <spark>  ·  <trend>  ·  <toGo> (<share>%) to go`
+  (or `compact due` when `toGo <= 0`). `<toGo>` is a plain `Button` opening the
+  read-only `Context & compaction` pane.
+- **Right:** Last completed turn telemetry (`<n> calls / cache <tokens> / <hit>% · <speed> tok/s`),
+  wrapping cleanly onto its own line on narrow widths without dropping figures.
+  On macOS (or when Row 1 is hidden), `[Cache]` sits at the end of this group.
 
-### Copy interactions
+### Context waterline, forecast tint & mid-turn updates
 
-Buttons return their asynchronous handler's promise. Folder presses copy the
-full project-root path; branch presses copy the full branch name, or the short
-revision without the decorative `@` for detached HEAD. Route the copy to the
-press's surface rather than a surface captured when the tree was drawn.
+- **Desktop (`surface === 'desktop'`):**
+  - `Follow forecast` muted background tint via an absolutely positioned `Box`
+    (`position: 'absolute'`, `top: 0`, `bottom: 0`, `left: 0`, `width: '<pct>%'`,
+    `backgroundColor` matched to the active forecast tier with verified dark-mode
+    contrast).
+  - Bottom waterline track via `Svg` (`height: 6`, `isInteractive: true`,
+    `viewBox="0 0 1000 6"`, `preserveAspectRatio="none"`): muted track base,
+    forecast-matched fill bar, white compaction tick at `compactAt / window`,
+    and combined `Edge pulse + sweep` CSS `@keyframes` active only while
+    `e.props.isWorking` is true.
+- **Terminal (`surface === 'terminal'`):**
+  - `terminal` lacks `Svg` and arbitrary hex washes, so it keeps `🌿` for the
+    branch icon and renders a plain `Box`/`Text` waterline fallback without
+    failing `ui.render` validation.
+- **Mid-turn `turn.step` updates:**
+  - On main-loop `turn.step` (`!e.agentId`), after `const res = yield* next(e)`,
+    if `res?.usage` is present, compute that single call's prompt footprint
+    (`input_tokens + cache_read_input_tokens + cache_creation_input_tokens`),
+    update live `s.ctx` and `s.percent`, and call `$.ui.invalidate('ui.render')`.
+  - `s.history` (sparkline/trend), `s.calls`, `s.lastRead`, `s.lastPrompt`,
+    `s.speedToksPerSec`, `s.readSession`, and `s.promptSession` continue to
+    update only on `turn.complete`.
 
-Every result gets a brief toast. Only a confirmed copy reports success;
-`unanswered` reports uncertainty, other negative results report unavailability,
-and exceptions use generic wording rather than echoing a host error. Negative
-feedback includes the original text for reference, but is not advertised as a
-selectable or working clipboard fallback on Desktop.
+### Interactive Panes (`$.ui.open`)
 
-### Packaging and compatibility
+- **`Cache` (`id: 'ttw-cache'`):** Shows live cache/context summary plus buttons
+  to view the `/ttw-cache-tax` report, run `/ttw-cache-tax-diagnostic`, and
+  review `/ttw-keepwarm` with an explicit two-step confirmation before calling
+  `startWindow` (never auto-arms on open; disabled in native preview).
+- **`Background` (`id: 'ttw-background'`):** Read-only list of active subagents
+  (`$.agent.list()`) and tracked shells/monitors, explicitly noting that pre-load
+  shells, Terminal panel tabs, and Workflow workers are excluded.
+- **`Context & compaction` (`id: 'ttw-context'`):** Read-only breakdown of
+  `ctx`, `rowsTokens`, `free`, `compactAt`, and `windowSource`.
 
-Both plugin versions become 0.5.0. The worktree ignore is declared before any
-commit. Preserve existing terminal and bandless-surface behaviour and tests;
-new visual and interaction acceptance targets Desktop only. Do not add a
-terminal demo, older-host certification project, state migration, new settings,
-or public API. Optional newer interfaces and existing compatible primitives
-avoid needless breakage without claiming native tests on older hosts.
+### Footer (`$.ui.status`)
 
-### Slash command names
+- Replace `/ttw-keepwarm` wording with `unarmed` when off or stopped; drop
+  `/ttw-cache-tax for the full card` and the static `93% saved` rate discount
+  from the footer (rate comparisons remain in `/ttw-cache-tax` and the `Cache`
+  pane).
+- Add `promptSession` to `State` (accumulated in `turn.complete` alongside
+  `readSession`, reset in `resetForClear`) and display cumulative session totals
+  together in the footer as `session <readTokens>, <hit>% hit`
+  (`readSession / promptSession`), working even when model rates are
+  unconfigured.
 
-The 0.5.0 candidate registers `/ttw-keepwarm`, `/ttw-cache-tax`, and
-`/ttw-cache-tax-diagnostic` instead of the unprefixed names. Argument handling,
-warming, reports, and store keys stay unchanged. No legacy aliases are added.
-The mod skips occupied names and does not answer calls for names it did not
-claim. The session-local native development preview keeps a distinct
-`/preview-ttw-` namespace and does not arm warming.
+### Native preview & scratch probe hygiene
+
+- Update `preview/stage-native.mjs` to read the version dynamically from
+  `token-tax-weather/.claude-plugin/plugin.json`, preserve `userConfig`, and
+  disable warming in both `/preview-ttw-keepwarm` and the `[Cache]` pane.
+- Keep `C:\Users\gelwu\OneDrive\Desktop\script\token-tax-weather\.claude\probe-waterline`
+  until all waterline primitives are built and verified inside
+  `token-tax-weather/`, then remove it (with user permission if needed).
 
 ## Testing Decisions
 
-Keep the highest existing test seam: the engine event fixtures and the engine's
-Desktop surface mount. Add call-recording answers beneath the plugin for root,
-version-control detection, filesystem reads, processes, clipboard, and toast.
-Assertions inspect the drawn Box hierarchy and keyed Buttons, then press those
-Buttons. Text-only concatenation is retained for weather assertions, not used
-as evidence for the environment row. Invalid trees must fail loudly; a valid
-empty pass is the only case treated as an absent band. This introduces test
-helpers, not a new production seam.
+Keep the highest existing test seam: engine event fixtures and `$.ui.mount` on
+both `desktop` and `terminal` surfaces. Key the column children in `AbovePrompt`
+so `bandOf` reads the weather row reliably even with the bottom waterline track
+present.
 
-Good tests describe visible behaviours and side-effect boundaries: folder plus
-branch on one row above weather; folder-only and unknown-root omission; short
-Git revision on detached HEAD; full copy text despite truncation; all copy
-results; refreshed branch/root on a completed main turn and clear; armed
-warming refresh; root separators and trailing slashes; worktree indirection;
-no fallback after an authoritative no-repository answer; and no failed process
-output used as a branch. Preserve the 112 existing telemetry and safety tests.
-Add the current isCollapsed render prop to fixtures.
+Update intentional footer/telemetry/layout assertions in
+`token-tax-weather/tests/custom.test.ts` and
+`token-tax-weather/tests/diagnostic.test.ts` (`unarmed`, `session <tokens>, <hit>% hit`,
+`<toGo> (<share>%) to go`, `cache <tokens>`, Row 1 `Svg`/diff/`Background x|y`/`Cache`,
+and macOS Row 2 `[Cache]` placement), while preserving all warming, guard,
+command-ownership, and diagnostic invariants.
 
-Use the bundled 2.1.330 engine for plugin test and validate. Using its executable
-as development tooling is not a live CLI interface test. Acceptance requires all
-tests passing, no hook or manifest validation failures, no TypeScript warnings,
-and a strict no-emit type-check against this build's declarations (including
-unused-local checking). Declarations and temporary compiler config remain
-unpublished build artifacts. Pre-existing directory-profile license/icon
-findings are outside this feature and must remain explicitly reported.
-
-The native preview uses a session-local development plugin and the candidate's
-actual renderer and real project readings, not a Browser reconstruction. Give it
-a separate plugin and command identity to coexist with the installed 0.4.27
-copy without changing settings or taking its commands. The preview must not
-arm warming or make paid model calls. Stage it in the current plugin-authoring
-session folder and validate before reporting it ready to load. Loading happens
-at turn end under the engine's own enablement gate. Verify the load notice and
-the actual Desktop band, inspect native screenshots at wide and narrow pane
-sizes, and press the folder/branch controls. A validation pass, staged files, or
-an enablement notice alone does not prove successful native paint or clipboard.
-Keep any unobserved native behaviour explicitly unverified. The rejected Browser
-prototype is not an acceptance deliverable.
+Add coverage for:
+- `promptSession` accumulation and `/clear` reset, including unconfigured models.
+- `turn.step` live `s.ctx`/`s.percent` updates without mutating `s.history` or
+  completed-turn telemetry until `turn.complete`.
+- Platform-aware layout (`platform: 'macos'` vs `'windows'` and `userConfig.environmentRow`
+  overrides `'show'` / `'hide'`).
+- `$.vcs.diff` + bounded `git diff --numstat HEAD` fallback + authoritative `null`
+  no-repo omission.
+- `Background x|y` tracking (`$.agent.list()`, `Bash` `backgroundTaskId`,
+  `Monitor` `taskId`, `TaskStop` `task_id`, `session.append` `task-notification`).
+- `Pane` rendering and explicit two-step warming confirmation in `Cache` pane
+  (plus disabled warming in generated native preview).
+- Both `desktop` (`Svg` + tint `Box`) and `terminal` (`🌿` + `Box`/`Text` fallback)
+  mounts passing `claude plugin test`, `claude plugin validate`, and strict
+  `tsc --noEmit`.
 
 ### Quality bar and stopping condition
 
-Stage A ends with an interactive native Desktop demonstration of the stacked
-row; tests and the rejected Browser prototype do not replace that demonstration. Then a fresh judge audits
-the implementation and preview against this blueprint, and actionable gaps are
-fixed and rechecked. Stop with a committed, verified feature branch and preview
-for user review, or with a concrete blocker. Do not equate that checkpoint with
-native Desktop runtime approval, deployment, or integration. Main and
-origin/main stay at 1b1279d; Windows installed plugin stays at 0.4.27. No paid
-model calls, reload of the installed plugin, restart, merge, rebase, or push.
+- **Quality bar:** All `2.1.330` engine tests green, zero hook/manifest
+  validation errors (pre-existing directory-only license/icon findings noted
+  separately), strict `tsc --noEmit` clean, live native Desktop screenshots
+  confirming full-width `Svg` stretch, rounded-corner tint clipping, narrow
+  wrapping, and pane/copy interactions, and a passing fresh `judge` audit
+  against this blueprint.
+- **Stopping condition:** Stop at the committed `feat/env-band` branch and
+  refreshed native preview for user review. `main` (`1b1279d` / `0.4.27`) and
+  the installed Windows `0.4.27` plugin stay untouched, with no paid model
+  calls, merge, rebase, or push.
 
 ## User Stories / Scope
 
 | Ticket | End-to-end behaviour | Blocking edges | Acceptance; failure modes and mitigations |
 | --- | --- | --- | --- |
-| 1. Establish verifiable environment-band packaging | The 0.5.0 candidate is identifiable and the existing engine seam can expose both valid environment trees and failures. | Approval | Matching versions, worktree ignored, isCollapsed fixture fixed, call-recording fixtures, invalid trees not swallowed, existing tests green. Stage only named files; generated outputs stay ignored. |
-| 2. Show the stacked environment row | A Desktop user sees folder and branch on one line above unchanged weather, including narrow panes. | 1 | Separate horizontal children in the column, single inset, keyed dim buttons, deterministic truncation, clean omission and existing gates. Avoid unsupported props; verify Desktop mount. |
-| 3. Keep the environment truthful | A Desktop user sees the current project folder and branch or detached revision after a turn or clear. | 1 | Primary detection, authoritative null, HEAD/worktree/process fallbacks, successful exit checks, root and branch changes with warming armed, failed reads clear stale values. No reads or processes during render. |
-| 4. Copy the complete environment value | A Desktop user pressing a shortened folder/branch gets the complete copy payload and honest result feedback. | 2 | Promise-returning handlers, press surface, complete path/branch/revision payloads, success, uncertainty, unavailable and exception feedback tested. Do not claim unconfirmed Desktop clipboard success. |
-| 5. Demonstrate and harden the Desktop candidate | The user can review the running native Desktop band before deciding on installation. | 2, 3, 4 | Session-local development identity, actual composer paint and presses observed, native screenshots, no hook refusal, docs matching behaviour, all verification gates and fresh judge pass. Unobserved native behaviours stay explicitly unverified. |
+| **T6. Cumulative session footer & turn-only telemetry** | Footer shows `unarmed` and `session <tokens>, <hit>% hit` (even without model rates); Row 2 right-aligns `<n> calls / cache <tokens> / <hit>% · <speed> tok/s` and formats `<toGo> (<share>%) to go`. | Approval | Add `promptSession` to `State` and `resetForClear`; keep `savedPct` and cost comparisons in `/ttw-cache-tax`; update intentional footer/telemetry assertions in `custom.test.ts` and `diagnostic.test.ts` while preserving warming, guard, and diagnostic invariants. |
+| **T7. Live mid-turn fill & Desktop waterline** | Context fill and forecast advance per completed main-loop `turn.step`; Desktop band shows `Follow forecast` muted tint `Box` and bottom `Svg` track (`Edge pulse + sweep` while `isWorking`, white compaction tick at `compactAt / window`); terminal keeps `Box`/`Text` fallback. | T6 | Update `s.ctx`/`s.percent` + `$.ui.invalidate('ui.render')` in `turn.step` (`!e.agentId`, non-null `usage`); key column children so `bandOf` reads the weather row reliably; verify both `desktop` and `terminal` mounts in `claude plugin test`. |
+| **T8. Row 1 expansion & platform-aware macOS/Windows layout** | Windows shows Row 1 (`folder · branch-svg branch` + `+added −removed` + bold `Background x\|y` + `Cache`); macOS omits Row 1 and places `[Cache]` at the end of Row 2 after `tok/s`. | T7 | Read `$.session.info().platform` + `userConfig.environmentRow`; refresh diff via `$.vcs.diff` (`isStatOnly: true`) with bounded `git diff --numstat HEAD` fallback and null-repo omission; refresh `x` via `$.agent.list()` and `y` via `tool.call` (`Bash`/`Monitor`/`TaskStop` `task_id`) + `session.append` (`task-notification`); keep `🌿` on `terminal`. |
+| **T9. Interactive Panes (`Cache`, `Background`, `Context & compaction`)** | Clicking `[Cache]`, `[Background x\|y]`, or `<toGo>` opens its `$.ui.open` pane; `[Cache]` offers report, diagnostic, and explicit-confirmation warming controls (disabled in native preview). | T6, T8 | Two-step confirmation before `startWindow` (never auto-arms on open); `Background` pane explicitly notes pre-load shells, Terminal tabs, and Workflow workers are excluded; update `preview/stage-native.mjs` to read version dynamically and disable warming in both `/preview-ttw-keepwarm` and the `[Cache]` pane. |
+| **T10. Native Desktop demonstration & Stage B hardening** | Refreshed `token-tax-weather-preview` `0.6.0` runs in live Claude Desktop with verified Electron layout, interactions, updated docs, and fresh `judge` sign-off. | T7, T8, T9 | Stage refreshed native preview; observe live Desktop screenshots for full-width `Svg` stretch, rounded-corner clipping of the tint `Box`, narrow wrapping, pane opens, and copy toasts; pass `2.1.330` `claude plugin test`, `validate`, strict `tsc --noEmit`, and fresh `judge` audit. |
 
 ## Out of Scope
 
-Changing main or origin/main; syncing or updating the Windows installation;
-enabling development mods outside the approved session preview; terminal/CLI
-visual demos; claiming a browser is the
-native Desktop renderer; paid warming/probes; changing telemetry, rates, cache
-accounting or permissions; settings/lockfiles/migrations; a plugin-directory
-submission or licensing decision; integration, pushing, or a pull request before
-integration approval.
+Changing `main` or `origin/main`; syncing or updating the installed Windows or
+macOS marketplace copies before integration approval; paid warming/probes;
+`Create PR` button; `classic.*` hook reliance; plugin-directory submission or
+licensing changes; integration, pushing, or opening a pull request before
+explicit approval.
