@@ -120,6 +120,8 @@ export type State = {
   lastRequestAt: number
   lastModel: string | null
   ctx: number
+  /** Last positive `context.tokens` observed from `$.session.usage()`, used to detect mid-turn engine updates in `turn.step`. */
+  lastLiveTokens: number
   /** Context size at the end of the last completed main turn, preserved across mid-turn `turn.step` updates for compaction detection. */
   lastCompletedCtx: number
   /** True when `/compact` ran since the last completed main turn so its post-compaction rewrite is not flagged as a cold miss. */
@@ -553,6 +555,7 @@ export function resetForClear(s: State) {
   s.last = null
   s.stopped = null
   s.ctx = 0
+  s.lastLiveTokens = 0
   s.lastCompletedCtx = 0
   s.compactedPending = false
   s.rowsTokens = 0
@@ -943,6 +946,7 @@ async function refreshWindow(
       // drifts from it whenever a row is deferred, unlisted or unaccounted, which is
       // exactly what put this band at odds with the popover.
       const live = typeof context.tokens === 'number' && context.tokens > 0 ? context.tokens : null
+      if (live != null) s.lastLiveTokens = live
       const bdTokens = typeof breakdown.totalTokens === 'number' && breakdown.totalTokens > 0 ? breakdown.totalTokens : null
       if (preferBreakdown && bdTokens != null) {
         s.ctx = bdTokens
@@ -970,7 +974,9 @@ async function refreshWindow(
       s.windowSource = null
       s.free = 0
       s.compactAt = null
-      return { liveTokens: typeof context.tokens === 'number' && context.tokens > 0 ? context.tokens : null, bdTokens: null }
+      const live = typeof context.tokens === 'number' && context.tokens > 0 ? context.tokens : null
+      if (live != null) s.lastLiveTokens = live
+      return { liveTokens: live, bdTokens: null }
     }
     // No breakdown means no free row and no threshold; a stale pair is worse than
     // an absent one, so both are cleared rather than kept.
@@ -1748,7 +1754,7 @@ function card(s: State, now: number, surfaces: readonly RenderSurface[] | null):
 
 export function freshState(): State {
   return {
-    sid: '', deadline: 0, every: PING_AFTER_MS, warmAt: 0, coldAt: null, lastRequestAt: 0, lastModel: null, ctx: 0, lastCompletedCtx: 0, compactedPending: false, rowsTokens: 0,
+    sid: '', deadline: 0, every: PING_AFTER_MS, warmAt: 0, coldAt: null, lastRequestAt: 0, lastModel: null, ctx: 0, lastLiveTokens: 0, lastCompletedCtx: 0, compactedPending: false, rowsTokens: 0,
     guard: 'warn', coldWritePending: false, misses: [], pending: null, last: null, stopped: null, lastRead: 0, lastPrompt: 0,
     readSession: 0, promptSession: 0, inputSession: 0, outputSession: 0, writeSession: 0, turns: 0, calls: 0, steps: 0,
     cycleNumber: 1, cycleStartCtx: 0, cycleTurns: 0, cycleCompactionKind: 'none', cycleSavedTokens: 0,
@@ -2165,6 +2171,40 @@ function driverBucket(tool: string): string {
   return 'Other tool outputs'
 }
 
+const DRIVER_ORDER = [
+  'Read files',
+  'Bash outputs',
+  'Search & web',
+  'Agent reports',
+  'Messages (chat)',
+  'Other tool outputs',
+] as const
+
+const DRIVER_COLORS: Record<string, { hex: string; term: 'blue' | 'yellow' | 'cyan' | 'magenta' | 'green' }> = {
+  'Read files': { hex: '#3987e5', term: 'blue' },
+  'Bash outputs': { hex: '#d95926', term: 'yellow' },
+  'Search & web': { hex: '#199e70', term: 'cyan' },
+  'Agent reports': { hex: '#c98500', term: 'yellow' },
+  'Messages (chat)': { hex: '#d55181', term: 'magenta' },
+  'Other tool outputs': { hex: '#0ca30c', term: 'green' },
+}
+
+function segmentWidths(tokens: readonly number[], avail: number, minW = 6): number[] {
+  if (tokens.length === 0) return []
+  if (tokens.length === 1) return [avail]
+  const total = Math.max(tokens.reduce((a, b) => a + b, 0), 1)
+  const widths = tokens.map(t => Math.max(minW, Math.round((t / total) * avail)))
+  let diff = avail - widths.reduce((a, b) => a + b, 0)
+  if (diff !== 0) {
+    let maxIdx = 0
+    for (let i = 1; i < widths.length; i++) {
+      if (widths[i]! > widths[maxIdx]!) maxIdx = i
+    }
+    widths[maxIdx] = Math.max(minW, widths[maxIdx]! + diff)
+  }
+  return widths
+}
+
 function computeDrivers(slice: readonly SessionMessage[]): CycleDriver[] {
   const totals = new Map<string, number>()
   const add = (name: string, chars: number) => {
@@ -2180,11 +2220,9 @@ function computeDrivers(slice: readonly SessionMessage[]): CycleDriver[] {
       }
     }
   }
-  return [...totals.entries()]
-    .map(([name, chars]) => ({ name, tokens: Math.round(chars / 4) }))
+  return DRIVER_ORDER
+    .map(name => ({ name, tokens: Math.round((totals.get(name) ?? 0) / 4) }))
     .filter(d => d.tokens > 0)
-    .sort((a, b) => b.tokens - a.tokens)
-    .slice(0, 4)
 }
 
 async function refreshCycleDrivers(
@@ -2528,7 +2566,13 @@ function renderContextPane(
           gap: 1,
           children: [
             Text({ weight: 'semibold', size: 'footnote', children: 'Largest text additions this cycle' }),
-            Text({ size: 'footnote', dimColor: true, children: 'Estimated · resets on compact' }),
+            Text({
+              size: 'footnote',
+              dimColor: true,
+              children: s.cycleDrivers.length > 0
+                ? `Total +${fmtTok(s.cycleDrivers.reduce((sum, d) => sum + d.tokens, 0))} · resets on compact`
+                : 'Estimated · resets on compact',
+            }),
           ],
         }),
         ...(s.cycleDrivers.length === 0
@@ -2542,29 +2586,67 @@ function renderContextPane(
             }),
           ]
           : (() => {
-            const maxTok = Math.max(...s.cycleDrivers.map(d => d.tokens), 1)
-            return s.cycleDrivers.map((item, idx) => {
-              const pct = Math.max(4, Math.round((item.tokens / maxTok) * 100))
-              const fillW = Math.max(8, Math.round((pct / 100) * 240))
-              const bar = Svg
-                ? Svg({
-                  source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 8" preserveAspectRatio="none"><rect x="0" y="0" width="240" height="8" rx="2" fill="rgba(128,128,128,0.22)"/><rect x="0" y="0" width="${fillW}" height="8" rx="2" fill="#3987e5"/></svg>`,
-                  alt: `${item.name} ${fmtTok(item.tokens)}`,
-                  height: 8,
-                })
-                : Text({ color: 'blue', children: '█'.repeat(Math.max(1, Math.round(pct / 10))) })
-              return Box({
-                key: `ctx-driver-${idx}`,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 1,
-                children: [
-                  Box({ width: 20, flexShrink: 0, children: [Text({ size: 'footnote', wrap: 'truncate-end', children: item.name })] }),
-                  Box({ flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 8, children: [bar] }),
-                  Box({ width: 8, flexShrink: 0, flexDirection: 'row', justifyContent: 'flex-end', children: [Text({ size: 'footnote', dimColor: true, tabular: true, children: `+${fmtTok(item.tokens)}` })] }),
-                ],
+            const totalTok = Math.max(s.cycleDrivers.reduce((sum, d) => sum + d.tokens, 0), 1)
+            const gap = 4
+            const avail = 1000 - Math.max(0, s.cycleDrivers.length - 1) * gap
+            const widths = segmentWidths(s.cycleDrivers.map(d => d.tokens), avail)
+            let cursor = 0
+            const rects = s.cycleDrivers.map((item, idx) => {
+              const w = widths[idx]!
+              const x = cursor
+              cursor += w + gap
+              const color = DRIVER_COLORS[item.name]?.hex ?? '#3987e5'
+              return `<rect x="${x}" y="0" width="${w}" height="8" fill="${color}"/>`
+            }).join('')
+            const stackedBar = Svg
+              ? Svg({
+                source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 8" preserveAspectRatio="none"><defs><clipPath id="ttw-cycle-clip"><rect x="0" y="0" width="1000" height="8" rx="4"/></clipPath></defs><rect x="0" y="0" width="1000" height="8" rx="4" fill="rgba(128,128,128,0.18)"/><g clip-path="url(#ttw-cycle-clip)">${rects}</g></svg>`,
+                alt: s.cycleDrivers.map(d => `${d.name} ${Math.round((d.tokens / totalTok) * 100)}%`).join(', '),
+                height: 8,
               })
-            })
+              : Box({
+                key: 'ctx-drivers-term-bar',
+                flexDirection: 'row',
+                children: s.cycleDrivers.map(item => {
+                  const cells = Math.max(1, Math.round((item.tokens / totalTok) * 36))
+                  const termColor = DRIVER_COLORS[item.name]?.term ?? 'blue'
+                  return Text({ color: termColor, children: '█'.repeat(cells) })
+                }),
+              })
+            const legendRows = [...s.cycleDrivers]
+              .sort((a, b) => b.tokens - a.tokens)
+              .map((item, idx) => {
+                const share = ((item.tokens / totalTok) * 100).toFixed(1)
+                const palette = DRIVER_COLORS[item.name] ?? { hex: '#3987e5', term: 'blue' as const }
+                const swatch = Svg
+                  ? Svg({
+                    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect x="0" y="0" width="10" height="10" rx="2" fill="${palette.hex}"/></svg>`,
+                    alt: item.name,
+                    width: 10,
+                    height: 10,
+                  })
+                  : Text({ color: palette.term, children: '■' })
+                return Box({
+                  key: `ctx-driver-${idx}`,
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 1,
+                  children: [
+                    Box({
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 1,
+                      children: [
+                        swatch,
+                        Text({ size: 'footnote', children: item.name }),
+                      ],
+                    }),
+                    Text({ size: 'footnote', dimColor: true, tabular: true, children: `+${fmtTok(item.tokens)} (${share}%)` }),
+                  ],
+                })
+              })
+            return [stackedBar, ...legendRows]
           })()),
       ],
     }),
@@ -3079,6 +3161,7 @@ export const register: Register = (on, options) => {
     const usage = await $.session.usage()
     if (usage.context.tokens) {
       s.ctx = usage.context.tokens
+      s.lastLiveTokens = usage.context.tokens
       s.lastCompletedCtx = usage.context.tokens
     }
     const taken = new Set((await $.command.list()).map(c => c.name))
@@ -3158,6 +3241,20 @@ export const register: Register = (on, options) => {
         : 'Context and compaction'
       const gen = s.clearGen
       try {
+        let isShown = false
+        try {
+          const panes = await $.ui.panes()
+          if (s.clearGen !== gen) return
+          isShown = panes.some(p => p.id === id && p.isShown)
+        } catch {}
+        if (isShown) {
+          if (id === 'ttw-background') {
+            s.paneBgOpen = false
+            stopBgTicker(s)
+          }
+          await $.ui.close({ id })
+          return
+        }
         const now = await $.clock.now()
         if (s.clearGen !== gen) return
         s.now = now
@@ -3190,6 +3287,12 @@ export const register: Register = (on, options) => {
     }
     return band(ui.Box, ui.Text, ui.Button, Svg, e.props, s, showEnvRow(s, envPref), copy, openPane)
   })
+
+  on('ui.close', { id: 'ttw-background' }, ($, e, next) => {
+    s.paneBgOpen = false
+    stopBgTicker(s)
+    return next(e)
+  }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'Pane', requestId: 'ttw-context' }, ($, e) => {
     const ui = $.ui.resolve(e)
@@ -3494,7 +3597,17 @@ export const register: Register = (on, options) => {
       s.accumStepsDurationMs += stepDuration
       if (res?.usage) {
         const stepCtx = res.usage.input_tokens + res.usage.cache_read_input_tokens + res.usage.cache_creation_input_tokens
-        if (stepCtx > 0) {
+        let liveNum: number | null = null
+        try {
+          const live = (await $.session.usage()).context.tokens
+          if (s.clearGen !== gen) return res
+          if (typeof live === 'number' && live > 0) liveNum = live
+        } catch {}
+        if (liveNum != null && liveNum !== s.lastLiveTokens) {
+          s.lastLiveTokens = liveNum
+          s.ctx = liveNum
+          s.percent = s.window > 0 ? Math.round((liveNum / s.window) * 100) : 0
+        } else if (stepCtx > 0) {
           s.ctx = stepCtx
           s.percent = s.window > 0 ? Math.round((stepCtx / s.window) * 100) : 0
         } else {
@@ -3555,6 +3668,7 @@ export const register: Register = (on, options) => {
       const write = u.cache_creation_input_tokens
       const live = (await $.session.usage()).context.tokens
       if (s.clearGen !== gen) return r
+      if (typeof live === 'number' && live > 0) s.lastLiveTokens = live
       s.ctx = live && live > 0 ? live : u.input_tokens + u.cache_read_input_tokens + write
       // A compaction between turns is the one thing that shrinks the context
       // by half or more — a completed turn only ever grows it. Detected here

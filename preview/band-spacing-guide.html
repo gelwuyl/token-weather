@@ -1,0 +1,576 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Composer Band — Spacing &amp; Layer Anatomy Guide</title>
+<style>
+  .viz-root {
+    color-scheme: light;
+    --page: #f3f2ef;
+    --surface-1: #fcfcfb;
+    --surface-2: #f2f1ed;
+    --surface-3: #e7e5df;
+    --border: #d8d5cd;
+    --border-strong: #b9b5ab;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted: #6e6c67;
+    --accent: #2a78d6;
+    --orange: #eb6834;
+    --aqua: #1baf7a;
+    --magenta: #e87ba4;
+    --yellow: #b26a00;
+    --card-bg: #ffffff;
+    --btn-bg: #efeeea;
+    --btn-border: #d0cdc4;
+    --wash: rgba(42, 120, 214, 0.10);
+    --track-bg: rgba(128, 128, 128, 0.22);
+    --diff-add: #18794e;
+    --diff-del: #c93b3b;
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --page: #141413;
+    --surface-1: #1a1a19;
+    --surface-2: #232321;
+    --surface-3: #2c2c29;
+    --border: #363532;
+    --border-strong: #4d4b46;
+    --text-primary: #f0efec;
+    --text-secondary: #c3c2b7;
+    --text-muted: #96948b;
+    --accent: #3987e5;
+    --orange: #d95926;
+    --aqua: #199e70;
+    --magenta: #d55181;
+    --yellow: #e5a93b;
+    --card-bg: #222220;
+    --btn-bg: #2f2f2c;
+    --btn-border: #45443f;
+    --wash: rgba(57, 135, 229, 0.12);
+    --track-bg: rgba(128, 128, 128, 0.25);
+    --diff-add: #ace0b6;
+    --diff-del: #f4a8b0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 14px/1.5 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--page);
+    color: var(--text-primary);
+  }
+  .viz-root {
+    min-height: 100vh;
+    padding: 24px 20px 48px;
+    background: var(--page);
+    color: var(--text-primary);
+  }
+  .shell { max-width: 1040px; margin: 0 auto; }
+  h1, h2, h3, p { margin: 0; }
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .topbar h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+  .topbar p { color: var(--text-secondary); margin-top: 4px; max-width: 72ch; }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  button.pill {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text-primary);
+    border-radius: 8px;
+    padding: 6px 12px;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button.pill[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: rgba(57, 135, 229, 0.16);
+    font-weight: 600;
+  }
+  .panel {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 18px;
+  }
+  .panel h2 { font-size: 15px; font-weight: 600; margin-bottom: 10px; }
+  .legend-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .layer-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-primary);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .layer-chip[aria-pressed="true"] {
+    border-color: var(--chip-color, var(--accent));
+    box-shadow: 0 0 0 1px var(--chip-color, var(--accent));
+  }
+  .swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    display: inline-block;
+  }
+
+  /* Visual anatomy stage */
+  .stage {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 28px 22px 24px;
+    position: relative;
+  }
+  .host-card {
+    position: relative;
+    background: var(--card-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    padding: 6px 8px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.12);
+  }
+  .host-tag {
+    position: absolute;
+    top: -20px;
+    left: 8px;
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .band-root {
+    position: relative;
+    border-radius: 8px;
+    min-height: 64px;
+  }
+  .waterline-bleed {
+    position: absolute;
+    top: -6px;
+    bottom: -6px;
+    left: -8px;
+    right: -8px;
+    border-radius: 11px;
+    overflow: hidden;
+    display: flex;
+    pointer-events: none;
+  }
+  .waterline-tint {
+    width: 45%;
+    background: var(--wash);
+  }
+  .band-sizer {
+    position: relative;
+    padding: 0 8px 8px 8px;
+    min-height: 62px;
+    pointer-events: none;
+  }
+  .band-content {
+    position: relative;
+    z-index: 2;
+    padding: 0 8px;
+  }
+  .env-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    min-height: 28px;
+  }
+  .env-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-secondary);
+    font-size: 13px;
+  }
+  .env-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .native-btn {
+    background: var(--btn-bg);
+    border: 1px solid var(--btn-border);
+    border-radius: 6px;
+    padding: 2px 9px;
+    font-size: 12px;
+    color: var(--text-primary);
+  }
+  .weather-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    min-height: 24px;
+  }
+  .weather-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+  }
+  .weather-right {
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .headroom {
+    color: var(--text-muted);
+    text-decoration: underline;
+  }
+  .waterline-track-wrap {
+    position: absolute;
+    left: -8px;
+    right: -8px;
+    bottom: -6px;
+    height: 20px;
+    display: flex;
+    align-items: flex-end;
+    pointer-events: none;
+  }
+  .track-bar {
+    width: 100%;
+    height: 4px;
+    background: var(--track-bg);
+    border-radius: 0 0 10px 10px;
+    position: relative;
+    overflow: hidden;
+  }
+  .track-fill {
+    width: 45%;
+    height: 100%;
+    background: var(--accent);
+  }
+  .track-tick {
+    position: absolute;
+    left: 93.5%;
+    top: 0;
+    width: 2px;
+    height: 100%;
+    background: #ffffff;
+  }
+
+  /* Highlight overlays */
+  .hl-box {
+    outline: 2px dashed transparent;
+    outline-offset: 1px;
+    transition: outline-color 120ms ease, background-color 120ms ease;
+  }
+  [data-focus="band-root"] .band-root { outline-color: var(--accent); background: rgba(57, 135, 229, 0.08); }
+  [data-focus="band-sizer"] .band-sizer-overlay { opacity: 1; }
+  [data-focus="band-content"] .band-content { outline-color: var(--aqua); background: rgba(25, 158, 112, 0.08); }
+  [data-focus="env-row"] .env-row { outline-color: var(--orange); background: rgba(217, 89, 38, 0.10); }
+  [data-focus="weather-row"] .weather-row { outline-color: var(--yellow); background: rgba(229, 169, 59, 0.10); }
+  [data-focus="waterline-bleed"] .waterline-bleed { outline: 2px dashed var(--magenta); }
+  [data-focus="waterline-track-wrap"] .waterline-track-wrap { outline: 2px dashed var(--accent); background: rgba(57, 135, 229, 0.12); }
+
+  .band-sizer-overlay {
+    position: absolute;
+    inset: 0;
+    border: 2px dashed var(--yellow);
+    border-bottom: 8px solid rgba(229, 169, 59, 0.35);
+    border-left: 8px solid rgba(229, 169, 59, 0.22);
+    border-right: 8px solid rgba(229, 169, 59, 0.22);
+    border-radius: 6px;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 3;
+  }
+
+  .inspector-card {
+    margin-top: 14px;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    gap: 12px;
+    align-items: start;
+  }
+  .inspector-card code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    background: var(--surface-3);
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th { color: var(--text-secondary); font-weight: 600; }
+  td code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    background: var(--surface-2);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 14px;
+  }
+  .note-box {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+  .note-box h3 { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .note-box p { font-size: 13px; color: var(--text-secondary); }
+  @media (max-width: 680px) {
+    .inspector-card { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="viz-root" id="root" data-focus="band-sizer">
+  <div class="shell">
+    <div class="topbar">
+      <div>
+        <h1>Composer Band — Spacing &amp; Layer Anatomy</h1>
+        <p>Click any layer chip below to highlight where that box sits inside Desktop's composer card and inspect its exact <code>register.ts</code> spacing props.</p>
+      </div>
+      <div class="controls">
+        <button class="pill" id="themeBtn" type="button">Switch to Light</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Interactive Layer Inspector</h2>
+      <div class="legend-bar" id="chips">
+        <button class="layer-chip" type="button" data-layer="band-root" aria-pressed="false" style="--chip-color: var(--accent)"><span class="swatch" style="background: var(--accent)"></span>band-root</button>
+        <button class="layer-chip" type="button" data-layer="band-sizer" aria-pressed="true" style="--chip-color: var(--yellow)"><span class="swatch" style="background: var(--yellow)"></span>band-sizer (paddingBottom: 'xs')</button>
+        <button class="layer-chip" type="button" data-layer="band-content" aria-pressed="false" style="--chip-color: var(--aqua)"><span class="swatch" style="background: var(--aqua)"></span>band-content (paddingX: 1)</button>
+        <button class="layer-chip" type="button" data-layer="env-row" aria-pressed="false" style="--chip-color: var(--orange)"><span class="swatch" style="background: var(--orange)"></span>env-row (Row 1)</button>
+        <button class="layer-chip" type="button" data-layer="weather-row" aria-pressed="false" style="--chip-color: var(--yellow)"><span class="swatch" style="background: var(--yellow)"></span>weather-row (Row 2)</button>
+        <button class="layer-chip" type="button" data-layer="waterline-bleed" aria-pressed="false" style="--chip-color: var(--magenta)"><span class="swatch" style="background: var(--magenta)"></span>waterline-bleed (tint)</button>
+        <button class="layer-chip" type="button" data-layer="waterline-track-wrap" aria-pressed="false" style="--chip-color: var(--accent)"><span class="swatch" style="background: var(--accent)"></span>waterline-track-wrap (Svg)</button>
+      </div>
+
+      <div class="stage">
+        <div class="host-card">
+          <span class="host-tag">Desktop outer card (host border + ~1 cell outer padding)</span>
+          <div class="band-root hl-box">
+            <div class="waterline-bleed">
+              <div class="waterline-tint"></div>
+            </div>
+            <div class="band-sizer-overlay" title="band-sizer paddingX: 1 and paddingBottom: 'xs'"></div>
+            <div class="band-content hl-box">
+              <div class="env-row hl-box">
+                <div class="env-left">
+                  <span>📁 feat-env-band</span>
+                  <span>·</span>
+                  <span>⑂ feat/env-band</span>
+                </div>
+                <div class="env-actions">
+                  <span style="color: var(--diff-add); font-size: 12px;">+120</span>
+                  <span style="color: var(--diff-del); font-size: 12px;">−14</span>
+                  <span class="native-btn">Background <strong>0|0</strong></span>
+                  <span class="native-btn">Cache</span>
+                </div>
+              </div>
+              <div class="weather-row hl-box">
+                <div class="weather-left">
+                  <span style="color: var(--accent); font-weight: 600;">☁ Cloudy</span>
+                  <span style="color: var(--accent);">230.6k / 512k (45%)</span>
+                  <span style="color: var(--accent);">▃▅▆</span>
+                  <span style="color: var(--yellow);">▲ +57.4k</span>
+                  <span class="headroom">248.4k (48.5%) to go</span>
+                </div>
+                <div class="weather-right">3 calls / cache 180k / 98% · 42 tok/s</div>
+              </div>
+            </div>
+            <div class="waterline-track-wrap">
+              <div class="track-bar">
+                <div class="track-fill"></div>
+                <div class="track-tick"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="inspector-card" id="inspector">
+        <div>
+          <strong id="insName">band-sizer</strong><br>
+          <code id="insProps">paddingX: 1, paddingBottom: 'xs'</code>
+        </div>
+        <div id="insDesc">Normal-flow spacer box that reserves the card's height. Removing <code>paddingTop: 'xs'</code> and <code>gap: 'xs'</code> eliminated the extra top/middle air, while keeping <code>paddingBottom: 'xs'</code> leaves ~6–8px clearance above the bottom waterline track.</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>How <code>Space</code> Values Work in Claude Code Plugins</h2>
+      <div class="grid-2">
+        <div class="note-box">
+          <h3>Allowed <code>Space</code> values (<code>claude-code.d.ts</code>)</h3>
+          <p><code>type Space = number | 'xs' | 'sm' | 'md' | 'lg' | 'xl'</code><br>There is <strong>no <code>'xxs'</code></strong>. Passing any string outside those five fails tree validation and causes Desktop to drop the entire band.</p>
+        </div>
+        <div class="note-box">
+          <h3>Why <code>'xs'</code> looks bigger in Desktop than Terminal</h3>
+          <p>In Terminal, <code>'xs'</code> down is <code>0</code> rows. In Desktop, <code>'xs'</code> maps to Desktop's smallest CSS spacing step (~6–8px). Using <code>0</code> (or omitting <code>gap</code> / <code>paddingTop</code> / <code>paddingBottom</code>) removes that step completely.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Exact Current Settings Reference</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Layer / Key</th>
+            <th>Role</th>
+            <th>Current Props</th>
+            <th>Why it is set this way</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>band-root</code></td>
+            <td>Outer plugin container</td>
+            <td><code>position: 'relative'</code>, <code>flexDirection: 'column'</code></td>
+            <td>Anchors the absolute bleed, track, and content layers.</td>
+          </tr>
+          <tr>
+            <td><code>band-sizer</code></td>
+            <td>Flow height reservation</td>
+            <td><code>paddingX: 1</code>, <code>paddingBottom: 'xs'</code> (no <code>paddingTop</code>, no <code>gap</code>)</td>
+            <td>Reserves exact row height plus ~6–8px bottom clearance above the track.</td>
+          </tr>
+          <tr>
+            <td><code>band-content</code></td>
+            <td>Interactive Row 1 + Row 2</td>
+            <td><code>position: 'absolute'</code>, <code>top: 0, left: 0, right: 0</code>, <code>paddingX: 1</code> (no <code>paddingY</code>, no <code>gap</code>)</td>
+            <td>Sits last in DOM order so buttons stay clickable above <code>waterline-bleed</code>, with zero extra vertical gap between Row 1 and Row 2.</td>
+          </tr>
+          <tr>
+            <td><code>env-row</code></td>
+            <td>Row 1 (folder/branch vs actions)</td>
+            <td><code>columnGap: 2</code>, <code>alignItems: 'center'</code>, <code>justifyContent: 'space-between'</code></td>
+            <td>Keeps folder/branch left-aligned and diff/buttons right-aligned on one line.</td>
+          </tr>
+          <tr>
+            <td><code>env-actions</code></td>
+            <td>Diff + Background + Cache</td>
+            <td><code>gap: 1</code>, <code>alignItems: 'center'</code></td>
+            <td>1-cell horizontal spacing between diff counts, <code>Background x|y</code>, and <code>Cache</code>.</td>
+          </tr>
+          <tr>
+            <td><code>weather-row</code></td>
+            <td>Row 2 (weather vs telemetry)</td>
+            <td><code>columnGap: 2</code>, <code>alignItems: 'center'</code>, <code>justifyContent: 'space-between'</code></td>
+            <td>Keeps forecast/fill/headroom left and turn telemetry right-aligned when wrapped.</td>
+          </tr>
+          <tr>
+            <td><code>waterline-bleed</code></td>
+            <td>Full-bleed background tint</td>
+            <td><code>position: 'absolute'</code>, <code>top: -1, bottom: -1, left: -1, right: -1</code></td>
+            <td>Negative 1-cell offsets reach past Desktop's outer card padding to the card border.</td>
+          </tr>
+          <tr>
+            <td><code>waterline-track-wrap</code></td>
+            <td>Bottom progress bar + tick</td>
+            <td><code>position: 'absolute'</code>, <code>bottom: -1, left: -1, right: -1</code>, <code>Svg height: 20</code></td>
+            <td>Pins the 4px progress bar flush along the bottom edge of the outer card.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<script>
+  const INFO = {
+    'band-root': {
+      name: 'band-root',
+      props: "position: 'relative', flexDirection: 'column'",
+      desc: 'Root container returned by AbovePrompt. Holds band-sizer in normal flow so Desktop knows how tall the card is, while anchoring the three absolute layers.'
+    },
+    'band-sizer': {
+      name: 'band-sizer',
+      props: "paddingX: 1, paddingBottom: 'xs' (no paddingTop, no gap)",
+      desc: "Normal-flow spacer box that reserves the card's height. Removing paddingTop: 'xs' and gap: 'xs' eliminated the extra top/middle air, while keeping paddingBottom: 'xs' leaves ~6–8px clearance above the bottom waterline track."
+    },
+    'band-content': {
+      name: 'band-content',
+      props: "position: 'absolute', top: 0, left: 0, right: 0, paddingX: 1 (no paddingY, no gap)",
+      desc: 'Holds Row 1 (env-row) and Row 2 (weather-row). Placed last in the tree so pointer clicks hit buttons instead of waterline-bleed, with zero vertical gap between Row 1 and Row 2.'
+    },
+    'env-row': {
+      name: 'env-row (Row 1)',
+      props: "flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', columnGap: 2",
+      desc: 'Top row inside band-content. Native secondary buttons (Background x|y and Cache) give Row 1 its natural height; columnGap: 2 keeps at least 2 cells between branch and actions.'
+    },
+    'weather-row': {
+      name: 'weather-row (Row 2)',
+      props: "flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 2",
+      desc: 'Bottom text row inside band-content. Sits directly under env-row with no extra gap, and wraps telemetry right-aligned when narrow.'
+    },
+    'waterline-bleed': {
+      name: 'waterline-bleed',
+      props: "position: 'absolute', top: -1, bottom: -1, left: -1, right: -1, flexGrow: usedW / (1000 - usedW)",
+      desc: "Full-bleed background tint layer. Negative 1-cell offsets extend across Desktop's outer card padding so the tint edge aligns pixel-for-pixel with the bottom track."
+    },
+    'waterline-track-wrap': {
+      name: 'waterline-track-wrap',
+      props: "position: 'absolute', bottom: -1, left: -1, right: -1, Svg height: 20",
+      desc: 'Bottom progress bar and white auto-compact threshold tick. Sits flush on the bottom border of Desktop’s outer card.'
+    }
+  };
+  const root = document.getElementById('root');
+  const chips = document.querySelectorAll('.layer-chip');
+  const insName = document.getElementById('insName');
+  const insProps = document.getElementById('insProps');
+  const insDesc = document.getElementById('insDesc');
+  chips.forEach(btn => {
+    btn.addEventListener('click', () => {
+      const layer = btn.dataset.layer;
+      root.dataset.focus = layer;
+      chips.forEach(c => c.setAttribute('aria-pressed', String(c === btn)));
+      const info = INFO[layer];
+      insName.textContent = info.name;
+      insProps.textContent = info.props;
+      insDesc.textContent = info.desc;
+    });
+  });
+  const themeBtn = document.getElementById('themeBtn');
+  themeBtn.addEventListener('click', () => {
+    const html = document.documentElement;
+    const next = html.dataset.theme === 'dark' ? 'light' : 'dark';
+    html.dataset.theme = next;
+    themeBtn.textContent = next === 'dark' ? 'Switch to Light' : 'Switch to Dark';
+  });
+</script>
+</body>
+</html>

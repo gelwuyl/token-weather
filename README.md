@@ -119,7 +119,7 @@ The composer is where intent becomes a prompt. The band sits directly above it, 
 
 - **Context waterline (Desktop):** A muted `Follow forecast` background tint fills the outer card proportionally to `ctx / window` (`waterline-bleed` split by `usedW : 1000 - usedW` behind `band-content`), paired with a bottom `Svg` track (`height: 20` at `bottom: -1` so its top slice sits flush on the card border) showing the measured fill, a white compaction tick at `compactAt / window`, and an `Edge pulse + sweep` animation (feathered `<linearGradient>` clipped inside the fill) active only while the model is working (`isWorking`). On `terminal`, a plain `Box`/`Text` track renders instead.
 - **Live mid-turn fill:** Main-loop `turn.step` updates live `ctx` and `percent` as each model call completes, while sparkline, trend, turn cache, speed, and session totals update on `turn.complete`.
-- **Interactive panes:** Pressing `<to go>` opens the read-only **Context and compaction** pane (never runs `/compact`); pressing `Background x|y` opens **Background tasks**; pressing `Cache` opens **Cache**.
+- **Interactive panes:** Pressing `<to go>` toggles the read-only **Context and compaction** pane (never runs `/compact`); pressing `Background x|y` toggles **Background tasks**; pressing `Cache` toggles **Cache** (clicking an already-shown pane closes it).
 
 **Slots with no data are omitted, never left blank; `·` separates slots and `/` separates fields within one.** Token counts use `k` or `M`, to one decimal place, trailing `.0` dropped.
 

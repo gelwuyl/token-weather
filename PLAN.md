@@ -135,10 +135,13 @@ macOS from the same marketplace (`gelwuyl/token-tax-weather`):
   dashboard (Variation A without Context window composition): compaction runway
   meter (`ctx / window`, `to auto-compact` / `Past threshold by`, `Svg` bar with
   white `compactAt` tick, and cycle build-up counter that resets on `/compact` or
-  inferred compaction), ranked `Largest text additions this cycle` estimated from
-  `$.session.messages()` since the cycle boundary, and `Session token breakdown`
-  (4 stat tiles for `Input`, `Output`, `Cache read`, `Cache write` surviving
-  compaction and resetting on `/clear`, plus collapsible `Recent turns`).
+  inferred compaction), proportional `Largest text additions this cycle` (single
+  segmented bar with fixed entity colors and legend rows showing `+tokens` and
+  `%` share estimated from `$.session.messages()` since the cycle boundary), and
+  `Session token breakdown` (4 stat tiles for `Input`, `Output`, `Cache read`,
+  `Cache write` surviving compaction and resetting on `/clear`, plus collapsible
+  `Recent turns`). Pressing `<toGo>`, `Background x|y`, or `Cache` toggles its
+  pane open/closed when already shown (`$.ui.panes()`).
 
 ### Footer (`$.ui.status`)
 

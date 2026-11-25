@@ -272,14 +272,31 @@ function world(on: On, opts: {
     }
     return { value: list }
   })
+  const activePanes: Array<{ id: string; title: string; isShown: boolean; isFocused: boolean; isPlaced: boolean }> = []
   on('ui.open', ($, e) => {
     openedPanes.push({ id: e.id, title: e.title })
+    for (const p of activePanes) { p.isShown = false; p.isFocused = false }
+    const existing = activePanes.find(p => p.id === e.id)
+    if (existing) {
+      existing.title = e.title ?? existing.title
+      existing.isShown = true
+      existing.isFocused = Boolean(e.focus)
+    } else {
+      activePanes.push({ id: e.id, title: e.title ?? e.id, isShown: true, isFocused: Boolean(e.focus), isPlaced: true })
+    }
     return { value: { isPlaced: true } }
   })
   on('ui.close', ($, e) => {
     closedPanes.push(e.id)
+    const idx = activePanes.findIndex(p => p.id === e.id)
+    if (idx >= 0) {
+      const wasShown = activePanes[idx]!.isShown
+      activePanes.splice(idx, 1)
+      if (wasShown && activePanes.length > 0) activePanes[activePanes.length - 1]!.isShown = true
+    }
     return { value: undefined }
   })
+  on('ui.panes', () => ({ value: activePanes.map(p => ({ ...p })) }))
   on('fs.read', ($, e) => {
     reads.push(e.path)
     const file = opts.files?.[e.path] ?? Object.entries(opts.files ?? {})
@@ -2596,6 +2613,7 @@ describe('interactive panes (T9)', () => {
     expect(pane.text).toContain('Cycle #1 · since load')
     expect(pane.text).toContain('+28.9k over 1 turn')
     expect(pane.text).toContain('Largest text additions this cycle')
+    expect(pane.text).toContain('Total +')
     expect(pane.text).toContain('Bash outputs')
     expect(pane.text).toContain('Read files')
     expect(pane.text).toContain('Session token breakdown')
@@ -2605,11 +2623,13 @@ describe('interactive panes (T9)', () => {
     expect(pane.text).toContain('24.3k')
     expect(pane.text).not.toContain('Context window composition')
     expect(pane.text).toContain('never runs /compact')
-    // Driver rows use fixed label/value column widths so horizontal bars align on both edges.
-    const d0 = findByKey(pane.tree, 'ctx-driver-0')
-    const d1 = findByKey(pane.tree, 'ctx-driver-1')
-    expect(isNode(d0) ? d0.children?.map(c => isNode(c) ? c.props?.width : undefined) : null).toEqual([20, undefined, 8])
-    expect(isNode(d1) ? d1.children?.map(c => isNode(c) ? c.props?.width : undefined) : null).toEqual([20, undefined, 8])
+    // Single stacked proportional bar renders one segmented Svg plus legend rows with percentage shares.
+    const treeJson = JSON.stringify(pane.tree)
+    expect(treeJson).toContain('ttw-cycle-clip')
+    expect(treeJson).toContain('#3987e5')
+    expect(treeJson).toContain('#d95926')
+    expect(pane.text).toMatch(/Bash outputs\n\+4k \(\d+\.\d%\)/)
+    expect(pane.text).toMatch(/Read files\n\+2k \(\d+\.\d%\)/)
 
     // Expanding Recent turns reveals per-turn delta, cache hit, and top driver.
     await pane.press('ctx-toggle-turns')
@@ -2900,6 +2920,7 @@ describe('interactive panes (T9)', () => {
 
     await afterClose.press('cache-warm-off')
     expect(w.status.at(-1)).toBe('unarmed · session 200k, 99% hit')
+    await afterClose.press('cache-close')
     await afterClose.unmount()
 
     const widget = await paneOf($, 'ttw-cache', { placement: 'widget' })
@@ -2910,6 +2931,7 @@ describe('interactive panes (T9)', () => {
     await band?.press('band-cache')
     const reopened = await paneOf($, 'ttw-cache')
     expect(reopened.text).not.toContain('keepwarm is off')
+    await reopened.press('cache-close')
     await reopened.unmount()
 
     // Terminal surface renders the same 3-row Cache pane without Svg.
@@ -3136,6 +3158,7 @@ describe('interactive panes (T9)', () => {
     expect(paneAfterMeasure.text).toContain('82.2k / 512k (16%)')
     expect(paneAfterMeasure.text).toContain('Cycle #2 · manual /compact (-420.5k)')
     expect(paneAfterMeasure.text).toContain('Counter reset after compaction')
+    await paneAfterMeasure.press('ctx-close')
     await paneAfterMeasure.unmount()
 
     // 2. Clicking headroom after an unannounced out-of-band compaction syncs BOTH the pane and the band.
@@ -3150,6 +3173,7 @@ describe('interactive panes (T9)', () => {
     const syncedPane = await paneOf($, 'ttw-context')
     expect(syncedPane.text).toContain('150k / 512k (29%)')
     expect(syncedPane.text).toContain('Cycle #3')
+    await syncedPane.press('ctx-close')
     await syncedPane.unmount()
 
     // 3. Delayed command.run compact (usage updates 400ms after next(e) resolves) catches up via recheck timer.
@@ -3172,5 +3196,49 @@ describe('interactive panes (T9)', () => {
     await flush()
     expect((await bandOf($))?.text).toContain('45k / 512k (9%)')
     expect(w.invalidations.length).toBeGreaterThan(0)
+  })
+
+  test('band buttons toggle open/close on second click and turn.step prefers updated live context.tokens over inflated step usage', async ($, on) => {
+    mock.clock(on, { now: START })
+    const live = { tokens: 173200 }
+    const w = world(on, {
+      live,
+      rawMax: 512000,
+      stepUsage: () => ({
+        input_tokens: 100,
+        cache_read_input_tokens: 230500,
+        cache_creation_input_tokens: 0,
+        output_tokens: 40,
+      }),
+    })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn({ usage: usage({ cache_read_input_tokens: 173200, cache_creation_input_tokens: 0 }) }))
+
+    // First click opens each pane; second click while shown closes it; clicking a hidden tab brings it to front.
+    const band = await bandOf($)
+    await band?.press('weather-headroom')
+    expect(w.openedPanes.at(-1)?.id).toBe('ttw-context')
+    await band?.press('weather-headroom')
+    expect(w.closedPanes.at(-1)).toBe('ttw-context')
+
+    await band?.press('env-bg')
+    expect(w.openedPanes.at(-1)?.id).toBe('ttw-background')
+    await band?.press('band-cache')
+    expect(w.openedPanes.at(-1)?.id).toBe('ttw-cache')
+    // Background is now a hidden tab behind Cache -> clicking Background brings it to front instead of closing it.
+    await band?.press('env-bg')
+    expect(w.openedPanes.at(-1)?.id).toBe('ttw-background')
+    // Clicking Background again while shown closes it.
+    await band?.press('env-bg')
+    expect(w.closedPanes.at(-1)).toBe('ttw-background')
+    // Cache is now shown again -> clicking Cache closes it.
+    await band?.press('band-cache')
+    expect(w.closedPanes.at(-1)).toBe('ttw-cache')
+
+    // When $.session.usage().context.tokens updates mid-turn, turn.step uses it instead of inflated stepCtx.
+    live.tokens = 180000
+    await callStep($, 0)
+    expect((await bandOf($, { isWorking: true }))?.weatherLeft).toContain('180k / 512k (35%)')
+    expect((await bandOf($, { isWorking: true }))?.weatherLeft).not.toContain('230.6k')
   })
 })
