@@ -132,6 +132,11 @@ export type State = {
    * cold-write tally below does; only /clear resets it.
    */
   readSession: number
+  /**
+   * Whole prompt tokens summed over every main turn since the last /clear: the
+   * denominator for the cumulative session cache hit rate (`readSession / promptSession`).
+   */
+  promptSession: number
   /** Completed main turns since the last /clear: what `readSession` was summed over. */
   turns: number
   /**
@@ -398,20 +403,28 @@ export function fmtSpeed(speed: number | null): string {
   return `${speed >= 10 ? Math.round(speed) : speed.toFixed(1)} tok/s`
 }
 
-/** Formats the turn's cache telemetry: calls / tokens cache / hit%. */
+/** Formats the turn's cache telemetry: calls / cache tokens / hit%. */
 function turnCacheText(s: State): string {
   const hit = hitPct(s.lastRead, s.lastPrompt)
-  return `${callCountText(s)} / ${fmtTok(s.lastRead)} cache / ${hit || '0%'}`
+  return `${callCountText(s)} / cache ${fmtTok(s.lastRead)} / ${hit || '0%'}`
 }
 
 /**
- * The status line's cost slot: total tokens saved this session (since /clear),
- * and the rate discount for the model.
- *
- * Moving session tokens here from the band keeps the band focused on the turn
- * that just completed (calls / tokens cache / hit% · speed), while the status
- * line anchors the persistent session facts (state, timer, session tokens,
- * and rate discount).
+ * Cumulative session cache summary for the footer: total tokens served from
+ * cache since /clear paired with the cumulative session hit rate (`readSession / promptSession`).
+ * Works even when no pricing rates are configured for the active model.
+ */
+export function sessionSlotText(readSession: number, promptSession: number, ctx: number): string | null {
+  if (promptSession > 0) {
+    const hit = hitPct(readSession, promptSession) || '0%'
+    return `session ${fmtTok(readSession)}, ${hit} hit`
+  }
+  if (ctx > 0) return `session ${fmtTok(readSession)}, 0% hit`
+  return null
+}
+
+/**
+ * Legacy rate-discount formatter retained for unit coverage and card comparisons.
  */
 export function costSlotText(sessionTokens: number, saved: number | null, effect: number | null): string {
   // No rates for the model: nothing computable, so the unknown keeps its own form.
@@ -421,10 +434,6 @@ export function costSlotText(sessionTokens: number, saved: number | null, effect
   // money carries that distinction instead, as it always has.
   if (saved <= 0) return fmtSignedUsd(effect)
   return `${fmtTok(sessionTokens)} session, ${saved}% saved`
-}
-
-function effectSlot(s: State): string {
-  return costSlotText(s.readSession, savedPct(warmUsd(s), uncachedUsd(s)), cacheEffectUsd(s))
 }
 
 /** Everything a fork bills: the cache read, any cache write, uncached input at its own rate, and the output. */
@@ -470,6 +479,7 @@ export function resetForClear(s: State) {
   s.lastRead = 0
   s.lastPrompt = 0
   s.readSession = 0
+  s.promptSession = 0
   s.turns = 0
   s.calls = 0
   s.steps = 0
@@ -581,38 +591,39 @@ function nextPingText(s: State, now: number): string | null {
 // the last turn's own usage and never from a session lookup — at session start
 // the host may not yet have chosen one, and a footer must not be left waiting.
 function statusText(s: State, now: number): string {
-  const parts = [s.stopped ? `stopped: ${s.stopped}` : (endsText(s, now) ?? 'off')]
+  const parts = [s.stopped ? `stopped: ${s.stopped}` : (endsText(s, now) ?? 'unarmed')]
   const ping = nextPingText(s, now)
   if (ping) parts.push(ping)
   parts.push(s.ctx > 0 ? `ctx ${fmtTok(s.ctx)}` : 'no context yet')
-  // The same reading the band carries: calls / tokens cache / hit%
   if (s.calls > 0) parts.push(turnCacheText(s))
   const speed = fmtSpeed(s.speedToksPerSec)
   if (speed) parts.push(speed)
-  if (s.ctx > 0) parts.push(effectSlot(s))
+  const sess = sessionSlotText(s.readSession, s.promptSession, s.ctx)
+  if (sess) parts.push(sess)
+  if (s.stopped) parts.push('unarmed')
   return parts.join(' · ')
 }
 
-// Desktop clips long status strings and reveals their full text on hover.
-function hintsFor(s: State): string[] {
-  const hints: string[] = []
-  if (!s.deadline) hints.push('/ttw-keepwarm to arm the window')
-  hints.push('/ttw-cache-tax for the full card')
-  return hints
-}
-
-// $.ui.status accepts plain text, so the effect is distinguished by sign, not colour.
-// The state word drops the `keepwarm` prefix, as the other form's already does:
-// the row is one line in a fixed slot, and the command it names is on the same
-// line as a hint anyway.
+// $.ui.status accepts plain text. When the band is raised, the footer carries
+// warming state and cumulative session totals (`session <tokens>, <hit>% hit`).
 function hintText(s: State, now: number): string {
-  const parts = [s.stopped ? `stopped: ${s.stopped}` : s.deadline ? 'on' : 'off']
-  const ends = endsText(s, now)
-  if (ends) parts.push(ends)
-  const ping = nextPingText(s, now)
-  if (ping) parts.push(ping)
-  if (s.ctx > 0) parts.push(effectSlot(s))
-  return [...parts, ...hintsFor(s)].join(' · ')
+  const sess = sessionSlotText(s.readSession, s.promptSession, s.ctx)
+  if (s.stopped) {
+    const parts = [`stopped: ${s.stopped}`]
+    if (sess) parts.push(sess)
+    parts.push('unarmed')
+    return parts.join(' · ')
+  }
+  if (s.deadline) {
+    const parts = ['on']
+    const ends = endsText(s, now)
+    if (ends) parts.push(ends)
+    const ping = nextPingText(s, now)
+    if (ping) parts.push(ping)
+    if (sess) parts.push(sess)
+    return parts.join(' · ')
+  }
+  return sess ? `unarmed · ${sess}` : 'unarmed · no context yet'
 }
 
 function disarm(s: State) {
@@ -903,14 +914,28 @@ function band(
     // The share is of the window, like the fill's, so both read against one
     // denominator even though only the fill is a complement of it.
     const share = s.window > 0 ? ` (${((toGo / s.window) * 100).toFixed(1)}%)` : ''
-    const text = toGo > 0 ? `${fmtTok(toGo)} to go${share}` : 'compact due'
+    const text = toGo > 0 ? `${fmtTok(toGo)}${share} to go` : 'compact due'
     parts.push(f.color === 'red' ? t({ color: 'red' }, `  ·  ${text}`) : dim(`  ·  ${text}`))
   }
-  // The turn's cache telemetry: calls made / tokens served / percentage cached.
-  if (s.calls > 0) parts.push(dim(`  ·  ${turnCacheText(s)}`))
+  const weatherLeft = Box({ key: 'weather-left', flexDirection: 'row', flexWrap: 'wrap', children: parts })
+  // Right-aligned turn telemetry: calls / cache tokens / hit% · speed tok/s.
+  const rightParts: RenderElement[] = []
+  if (s.calls > 0) rightParts.push(dim(turnCacheText(s)))
   const speed = fmtSpeed(s.speedToksPerSec)
-  if (speed) parts.push(dim(`  ·  ${speed}`))
-  const weather = Box({ flexDirection: 'row', children: parts })
+  if (speed) {
+    if (rightParts.length) rightParts.push(dim(' · '))
+    rightParts.push(dim(speed))
+  }
+  const weather = rightParts.length
+    ? Box({
+        key: 'weather-row',
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'space-between',
+        columnGap: 2,
+        children: [weatherLeft, Box({ key: 'weather-right', flexDirection: 'row', children: rightParts })],
+      })
+    : Box({ key: 'weather-row', flexDirection: 'row', children: [weatherLeft] })
   // Stacked band: the environment row on top, the weather row below. The column
   // carries the one inset both rows share, so neither pads again; each row is its own
   // line, so a long folder name never squeezes the sparkline. With no environment row
@@ -1179,7 +1204,8 @@ function card(s: State, now: number, surfaces: readonly RenderSurface[] | null):
   // The running total and what it was summed over, so the figure on the band is
   // one command away from being checkable rather than taken on trust.
   if (s.turns > 0) {
-    lines.push(`usage       ${s.readSession.toLocaleString('en-US')} tokens served from cache over ${s.turns} turn${s.turns === 1 ? '' : 's'} since /clear`)
+    const hit = hitPct(s.readSession, s.promptSession)
+    lines.push(`usage       ${s.readSession.toLocaleString('en-US')} tokens served from cache over ${s.turns} turn${s.turns === 1 ? '' : 's'} since /clear${hit ? ` (${hit} hit)` : ''}`)
   }
   if (r) {
     // The three figures for one read of the context in hand, each as a share of
@@ -1228,7 +1254,7 @@ export function freshState(): State {
   return {
     sid: '', deadline: 0, every: PING_AFTER_MS, warmAt: 0, coldAt: null, lastRequestAt: 0, lastModel: null, ctx: 0, rowsTokens: 0,
     guard: 'warn', coldWritePending: false, misses: [], pending: null, last: null, stopped: null, lastRead: 0, lastPrompt: 0,
-    readSession: 0, turns: 0, calls: 0, steps: 0,
+    readSession: 0, promptSession: 0, turns: 0, calls: 0, steps: 0,
     turnOut: 0, turnDurationMs: 0, speedToksPerSec: null, accumStepsOut: 0, accumStepsDurationMs: 0,
     owns: false,
     window: 0, percent: 0, windowSource: null, free: 0, compactAt: null,
@@ -1720,8 +1746,10 @@ export const register: Register = on => {
       // The turn's whole prompt: the three input fields are disjoint slices of one
       // prompt, so their sum is what the cache was offered. Read against it, the
       // served tokens are the turn's hit rate.
-      s.lastPrompt = u.input_tokens + u.cache_read_input_tokens + write
+      const turnPrompt = u.input_tokens + u.cache_read_input_tokens + write
+      s.lastPrompt = turnPrompt
       s.readSession += u.cache_read_input_tokens
+      s.promptSession += turnPrompt
       s.turns += 1
       // A compaction's first turn rewrites the whole new context by design:
       // that write is neither a miss to record nor a warning to raise.
@@ -1732,7 +1760,7 @@ export const register: Register = on => {
         s.misses.push({ at: now, tokens: write, usd })
         // No warming is armed here: a cold write is recorded and reported, never
         // answered with spending. /ttw-keepwarm is the only thing that arms a window.
-        notice = `cold write ${fmtTok(write)}${usd == null ? '' : ` · ${fmtUsd(usd)}`} · /ttw-keepwarm`
+        notice = `cold write ${fmtTok(write)}${usd == null ? '' : ` · ${fmtUsd(usd)}`} · unarmed`
       }
     }
     s.coldWritePending = false

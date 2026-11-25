@@ -6,7 +6,7 @@ import type {
   TurnCompleteInput, TurnUsage, UiCopyResult, VcsDetectResult,
 } from 'claude-code'
 
-import { RATES, costSlotText, fmtClock, fmtShare, fmtSignedUsd, fmtSpeed, hitPct, ratesFor, savedPct } from '../hooks/register'
+import { RATES, costSlotText, fmtClock, fmtShare, fmtSignedUsd, fmtSpeed, hitPct, ratesFor, savedPct, sessionSlotText } from '../hooks/register'
 
 tier('user')
 
@@ -23,14 +23,14 @@ const UNCONFIGURED = 'claude-no-such-model'
 const WARM_PROMPT = 'Reply with the single word: warm'
 // The namespace the Custom Mod owns; the Original Mod's bare keys must be ignored.
 const DEADLINE_KEY = 'token-tax-weather:deadline:S1'
-// The idle footer: what the costing is based on while nothing is armed. Before
-// the first turn the engine has told this mod no model, and the line says so.
-const NO_MODEL_FOOTER = 'off · no context yet'
-const IDLE_FOOTER = 'off · ctx 200.5k · 1 call / 200k cache / 99% · 200k session, 93% saved'
+// The idle footer: what the status line shows while nothing is armed. Before
+// the first turn the engine has told this mod no context, and the line says so.
+const NO_MODEL_FOOTER = 'unarmed · no context yet'
+const IDLE_FOOTER = 'unarmed · ctx 200.5k · 1 call / cache 200k / 99% · session 200k, 99% hit'
 // The line where the band is raised: the band carries the readout, so this slot
-// carries the warming state, signed money, and hints.
-const HINT_FOOTER = 'off · 200k session, 93% saved · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card'
-const NO_CONTEXT_HINT_FOOTER = 'off · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card'
+// carries the warming state and cumulative session cache totals.
+const HINT_FOOTER = 'unarmed · session 200k, 99% hit'
+const NO_CONTEXT_HINT_FOOTER = 'unarmed · no context yet'
 
 // The band above the prompt is raised on `desktop` and `terminal` only, so the
 // shared session is a `vscode` one: the status line is the fallback there, and
@@ -276,6 +276,15 @@ const textElements = (node: unknown): DrawnNode[] => {
   return (node.children ?? []).flatMap(textElements)
 }
 const shownText = (node: DrawnNode) => (node.children ?? []).filter(c => typeof c === 'string').join('')
+const findByKey = (node: unknown, key: string): DrawnNode | undefined => {
+  if (!isNode(node)) return undefined
+  if (node.props?.key === key) return node
+  for (const child of node.children ?? []) {
+    const found = findByKey(child, key)
+    if (found) return found
+  }
+  return undefined
+}
 let nextBandId = 0
 async function bandOf($: Engine, over: { surface?: RenderSurface; hasSurvey?: boolean; isCollapsed?: boolean; columns?: number } = {}) {
   const surface = over.surface ?? 'desktop'
@@ -303,9 +312,16 @@ async function bandOf($: Engine, over: { surface?: RenderSurface; hasSurvey?: bo
   if (!drawnText.length && !buttons.length) return null
   const tree = await ui.drawn()
   const rows = isNode(tree) ? tree.children ?? [] : []
-  const parts = textElements(rows.at(-1))
+  const weatherRow = findByKey(tree, 'weather-row') ?? rows.at(-1)
+  const leftNode = findByKey(weatherRow, 'weather-left')
+  const rightNode = findByKey(weatherRow, 'weather-right')
+  const leftText = textElements(leftNode ?? weatherRow).map(shownText).join('')
+  const rightText = rightNode ? textElements(rightNode).map(shownText).join('') : ''
+  const parts = textElements(weatherRow)
   return {
-    text: parts.map(shownText).join(''),
+    text: rightText ? `${leftText}  ${rightText}` : leftText,
+    weatherLeft: leftText,
+    weatherRight: rightText,
     colors: parts
       .filter(part => part.props?.color)
       .map(part => ({ text: shownText(part), color: String(part.props?.color) })),
@@ -398,12 +414,14 @@ describe('warming', () => {
     expect(w.status.at(-1)).toBe(IDLE_FOOTER)
   })
 
-  test('a model with no rates is flagged, never priced with another model\'s rates', async ($, on) => {
+  test('a model with no rates still reports cumulative session hit rate without borrowing another model\'s rates', async ($, on) => {
     mock.clock(on, { now: START })
     const w = world(on, { model: UNCONFIGURED })
     await $.session.start(session)
     await $.turn.complete(turn({ usage: usage({ model: UNCONFIGURED }) }))
-    expect(w.status.at(-1)).toBe('off · ctx 200.5k · 1 call / 200k cache / 99% · n/a')
+    expect(w.status.at(-1)).toBe('unarmed · ctx 200.5k · 1 call / cache 200k / 99% · session 200k, 99% hit')
+    const card = await $.command.run(run('ttw-cache-tax', ''))
+    expect(card.text).toMatch(/cost        none configured for this model, so no cost can be shown \(n\/a\)/)
   })
 
   test('a configured model carries no unpriced flag', async ($, on) => {
@@ -424,7 +442,7 @@ describe('warming', () => {
     await flush()
     expect(w.status.at(-1)).toMatch(/^stopped: /)
     await $.turn.complete(turn())
-    expect(w.status.at(-1)).toBe('off · ctx 200.5k · 1 call / 200k cache / 99% · 400k session, 93% saved')
+    expect(w.status.at(-1)).toBe('unarmed · ctx 200.5k · 1 call / cache 200k / 99% · session 400k, 99% hit')
   })
 
   test('an armed window names when it ends and when the next ping comes, not how long either waits', async ($, on) => {
@@ -433,28 +451,28 @@ describe('warming', () => {
     await $.session.start(session)
     await $.turn.complete(turn())
     await $.command.run(run('ttw-keepwarm', '6h'))
-    expect(w.status.at(-1)).toBe('ends 7:00pm · ping at 1:50pm · ctx 200.5k · 1 call / 200k cache / 99% · 200k session, 93% saved')
+    expect(w.status.at(-1)).toBe('ends 7:00pm · ping at 1:50pm · ctx 200.5k · 1 call / cache 200k / 99% · session 200k, 99% hit')
   })
 
-  test('an armed window says so when it has no rates for the model', async ($, on) => {
+  test('an armed window still reports cumulative session hit rate when it has no rates for the model', async ($, on) => {
     mock.clock(on, { now: START })
     const w = world(on, { model: UNCONFIGURED })
     await $.session.start(session)
     await $.turn.complete(turn({ usage: usage({ model: UNCONFIGURED }) }))
     await $.command.run(run('ttw-keepwarm', '6h'))
-    expect(w.status.at(-1)).toBe('ends 7:00pm · ping at 1:50pm · ctx 200.5k · 1 call / 200k cache / 99% · n/a')
+    expect(w.status.at(-1)).toBe('ends 7:00pm · ping at 1:50pm · ctx 200.5k · 1 call / cache 200k / 99% · session 200k, 99% hit')
   })
 
   test('the fields keep their order whatever the state', async ($, on) => {
     const clock = mock.clock(on, { now: START })
     const w = world(on, {})
     await $.session.start(session)
-    // times first, then tokens, then money — the same order in every state.
-    expect(w.status.at(-1)).toBe('off · no context yet')
+    // times first, then tokens, then cumulative session — the same order in every state.
+    expect(w.status.at(-1)).toBe('unarmed · no context yet')
     await $.turn.complete(turn())
     expect(w.status.at(-1)).toBe(IDLE_FOOTER)
     await $.command.run(run('ttw-keepwarm', '6h'))
-    expect(w.status.at(-1)).toBe('ends 7:00pm · ping at 1:50pm · ctx 200.5k · 1 call / 200k cache / 99% · 200k session, 93% saved')
+    expect(w.status.at(-1)).toBe('ends 7:00pm · ping at 1:50pm · ctx 200.5k · 1 call / cache 200k / 99% · session 200k, 99% hit')
     await clock.advance(60 * MIN)
     await $.command.run(run('ttw-keepwarm', 'off'))
     expect(w.status.at(-1)).toBe(IDLE_FOOTER)
@@ -467,7 +485,7 @@ describe('warming', () => {
     await $.turn.complete(turn({ usage: usage({ cache_read_input_tokens: 141912 }) }))
     // Whole-thousands rounding would print both of these as 300k and 142k and
     // make the cache read look like half the context by coincidence of rounding.
-    expect(w.status.at(-1)).toBe('off · ctx 299.9k · 1 call / 141.9k cache / 99% · 141.9k session, 93% saved')
+    expect(w.status.at(-1)).toBe('unarmed · ctx 299.9k · 1 call / cache 141.9k / 99% · session 141.9k, 99% hit')
   })
 
   test("the Original Mod's settings keys arm nothing", async ($, on) => {
@@ -617,7 +635,7 @@ describe('pinging', () => {
     // The ceiling is now 50m and the floor is still nothing, so the midpoint is
     // half of it — and the window is still armed, because the rewrite the ping
     // just paid for has already been paid.
-    expect(w.status.at(-1)).toBe('ends 7:00pm · ping at 2:15pm (went at 50m) · ctx 200.5k · 1 call / 200k cache / 99% · 200k session, 93% saved')
+    expect(w.status.at(-1)).toBe('ends 7:00pm · ping at 2:15pm (went at 50m) · ctx 200.5k · 1 call / cache 200k / 99% · session 200k, 99% hit')
     const card = await $.command.run(run('ttw-cache-tax', ''))
     expect(card.text).toMatch(/last ping   read 0 from cache, wrote 102\.8k, \$0\.0000 \(the cache was gone after 50m idle, so the provider's TTL is under that\)/)
   })
@@ -691,7 +709,7 @@ describe('pinging', () => {
     await $.command.run(run('ttw-keepwarm', '6h'))
     await clock.advance(50 * MIN + 1)
     await flush()
-    expect(w.status.at(-1)).toBe('stopped: ping not sent (nothing-to-fork) · ctx 200.5k · 1 call / 200k cache / 99% · 200k session, 93% saved')
+    expect(w.status.at(-1)).toBe('stopped: ping not sent (nothing-to-fork) · ctx 200.5k · 1 call / cache 200k / 99% · session 200k, 99% hit · unarmed')
   })
 })
 
@@ -739,6 +757,13 @@ describe('the cost slot', () => {
     expect(costSlotText(0, 93, -0.08)).toBe('0 session, 93% saved')
     // No rates at all: the unknown keeps its own form, as it always has.
     expect(costSlotText(0, null, null)).toBe('n/a')
+  })
+
+  test('sessionSlotText pairs cumulative session reads and hit rate', () => {
+    expect(sessionSlotText(4690000, 4885000, 428900)).toBe('session 4.7M, 96% hit')
+    expect(sessionSlotText(0, 50000, 50000)).toBe('session 0, 0% hit')
+    expect(sessionSlotText(0, 0, 50000)).toBe('session 0, 0% hit')
+    expect(sessionSlotText(0, 0, 0)).toBe(null)
   })
 
   test('fmtSpeed formats generation throughput cleanly', () => {
@@ -954,7 +979,7 @@ describe('the band above the prompt', () => {
     const band = await bandOf($)
     expect(band?.text).toContain('282.8k / 512k (55%)')
     // The threshold is 512k - 20k = 492k in this fixture, so 492k - 282.8k = 209.2k.
-    expect(band?.text).toContain('209.2k to go (40.9%)')
+    expect(band?.text).toContain('209.2k (40.9%) to go')
   })
 
   test('the breakdown stands in for the fill only when the engine reports no context tokens', async ($, on) => {
@@ -999,32 +1024,30 @@ describe('the band above the prompt', () => {
     expect(band?.text).toContain('200k / 1M (20%)')
   })
 
-  test('a saving reports signed money on status, not on the band', async ($, on) => {
+  test('a saving reports cumulative session hit rate on status, not money on the band', async ($, on) => {
     mock.clock(on, { now: START })
     const w = world(on, { live: { tokens: 299912 }, rawMax: 362000 })
     await $.session.start(bandSession)
     await $.turn.complete(turn({ usage: usage({ cache_read_input_tokens: 141912 }) }))
-    // Fable reads at 0.03 against an input of 0.43, so the cache lowers the bill.
-    // The band carries the window/tokens readout with no money; status line carries signed money.
+    // The band carries the window/tokens readout with no money; status line carries cumulative session totals.
     const band = await bandOf($)
     expect(band?.text).not.toContain('($0.12)')
     expect(band?.text).not.toMatch(/[-+]\$/)
-    expect(w.status.at(-1)).toBe('off · 141.9k session, 93% saved · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card')
+    expect(w.status.at(-1)).toBe('unarmed · session 141.9k, 99% hit')
   })
 
   // No row in the table has a read rate above its input rate any more, so the
   // surcharge shape is reached through the formatter's own test rather than
-  // through a model. This one holds the two-figure slot on the second model.
-  test('the second model reports its own two costs on status, and no money on the band', async ($, on) => {
+  // through a model. This one holds the cumulative session slot on the second model.
+  test('the second model reports cumulative session hit rate on status, and no money on the band', async ($, on) => {
     mock.clock(on, { now: START })
     const w = world(on, { model: 'claude-opus-5-5', live: { tokens: 299912 }, rawMax: 362000 })
     await $.session.start(bandSession)
     await $.turn.complete(turn({ usage: usage({ model: 'claude-opus-5-5' }) }))
-    // Opus reads at 0.005 against an input of 0.0348, so the cache lowers it.
     const band = await bandOf($)
     expect(band?.text).not.toContain('$0.0015')
     expect(band?.text).not.toMatch(/[-+]\$/)
-    expect(w.status.at(-1)).toBe('off · 200k session, 86% saved · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card')
+    expect(w.status.at(-1)).toBe('unarmed · session 200k, 99% hit')
   })
 
   test('a survey holds the band, and the hook yields to it', async ($, on) => {
@@ -1148,16 +1171,18 @@ describe('the band above the prompt', () => {
             },
           ],
         },
-        { type: 'Box', props: { flexDirection: 'row' } },
+        { type: 'Box', props: { key: 'weather-row', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 2 } },
       ],
     })
     // The weather row pads nothing of its own: the column's inset is the only one.
     const rows = isNode(band?.tree) ? band.tree.children ?? [] : []
     expect(rows).toHaveLength(2)
-    expect(isNode(rows[1]) ? rows[1].props : null).toEqual({ flexDirection: 'row' })
+    expect(isNode(rows[1]) ? rows[1].props : null).toEqual({
+      key: 'weather-row', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 2,
+    })
     // Weather grammar is untouched, and no row asks for a line limit.
-    expect(band?.text).toContain('☂  Showers  200k / 362k (55%)')
-    expect(band?.text).toContain('  ·  142k to go (39.2%)  ·  1 call / 200k cache / 99%')
+    expect(band?.weatherLeft).toBe('☂  Showers  200k / 362k (55%)  ·  ▄  ·  142k (39.2%) to go')
+    expect(band?.weatherRight).toBe('1 call / cache 200k / 99%')
     expect(band?.text).not.toMatch(/proj|feat/)
     expect(JSON.stringify(band?.tree)).not.toContain('maxLines')
   })
@@ -1182,7 +1207,7 @@ describe('the band above the prompt', () => {
     expect(band?.tree).toMatchObject({
       type: 'Box',
       props: { flexDirection: 'column', paddingX: 1 },
-      children: [{ type: 'Box', props: { flexDirection: 'row' } }],
+      children: [{ type: 'Box', props: { key: 'weather-row', flexDirection: 'row' } }],
     })
     expect(isNode(band?.tree) ? band.tree.children : null).toHaveLength(1)
     expect(band?.text).toContain('☂  Showers  200k / 362k (55%)')
@@ -1513,7 +1538,7 @@ describe('the cache read is a per-turn quantity, not a size held', () => {
     const w = world(on, { live: { tokens: 200000 } })
     await $.session.start(session)
     await $.turn.complete(turn())
-    expect(w.status.at(-1)).toMatch(/· 1 call \/ 200k cache \/ 99% ·/)
+    expect(w.status.at(-1)).toMatch(/· 1 call \/ cache 200k \/ 99% ·/)
     expect(w.status.join('\n')).not.toMatch(/cached/)
   })
 
@@ -1526,7 +1551,7 @@ describe('the cache read is a per-turn quantity, not a size held', () => {
     await $.turn.complete(turn({ usage: usage({ cache_read_input_tokens: 2200000 }) }))
     const band = await bandOf($)
     // The count is what stops `2.2M` reading as a miscount beside a 155.2k context.
-    expect(band?.text).toContain('14 calls / 2.2M cache / 99%')
+    expect(band?.weatherRight).toContain('14 calls / cache 2.2M / 99%')
     const text = (await $.command.run(run('ttw-cache-tax', ''))).text
     expect(text).toMatch(/cache       2,200,000 tokens served from cache this turn over 14 calls — 99% of the turn's prompt, ≈14 × the 155\.2k context/)
     // The old line claimed a share of context and capped it at 100%; that claim is gone.
@@ -1596,7 +1621,7 @@ describe('status-line notices', () => {
     // No cold write this turn, so the notice is cleared and the line is the hint
     // line again — which is what the band surface shows when no notice is up.
     // Two turns in this session accumulated 400k cached tokens.
-    expect(w.status.at(-1)).toBe('off · 400k session, 93% saved · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card')
+    expect(w.status.at(-1)).toBe('unarmed · session 400k, 99% hit')
   })
 
   test('a notice outranks the fallback on a surface the band never reaches', async ($, on) => {
@@ -1605,12 +1630,12 @@ describe('status-line notices', () => {
     await $.session.start(session)
     await $.turn.complete(turn())
     // With no notice the readout is the fallback facts.
-    expect(w.status.at(-1) ?? '').toMatch(/^off · /)
+    expect(w.status.at(-1) ?? '').toMatch(/^unarmed · /)
     await clock.advance(2 * HOUR)
     await $.prompt.submit(prompt('hi'))
     // A live notice takes precedence over them.
     expect(w.status.at(-1)).toMatch(/^cold \d+.* · re-write ≈\$/)
-    expect(w.status.at(-1) ?? '').not.toMatch(/^off · /)
+    expect(w.status.at(-1) ?? '').not.toMatch(/^unarmed · /)
   })
 
   test('a cold write is a status notice that survives its turn and is cleared by the next', async ($, on) => {
@@ -1625,7 +1650,7 @@ describe('status-line notices', () => {
     expect(w.logs.join('\n')).not.toMatch(/cold write/)
     // It outlives its own turn; the next ordinary turn clears it and the readout returns.
     await $.turn.complete(turn())
-    expect(w.status.at(-1) ?? '').toMatch(/^off · /)
+    expect(w.status.at(-1) ?? '').toMatch(/^unarmed · /)
   })
 
   test('a cold prompt that writes zero tokens raises no cold write notice', async ($, on) => {
@@ -1637,7 +1662,7 @@ describe('status-line notices', () => {
     await $.prompt.submit(prompt('hello'))
     await $.turn.complete(turn({ usage: usage({ cache_creation_input_tokens: 0 }) }))
     expect(w.status.at(-1) ?? '').not.toMatch(/cold write/)
-    expect(w.status.at(-1) ?? '').toMatch(/^off · /)
+    expect(w.status.at(-1) ?? '').toMatch(/^unarmed · /)
   })
 
   test('a turn that halves the context is a compaction, so its rewrite is not a miss', async ($, on) => {
@@ -1659,7 +1684,7 @@ describe('status-line notices', () => {
     live.tokens = 30000
     await $.turn.complete(turn({ usage: usage({ cache_creation_input_tokens: 30000 }) }))
     expect(w.status.at(-1) ?? '').not.toMatch(/cold write/)
-    expect(w.status.at(-1) ?? '').toMatch(/^off · /)
+    expect(w.status.at(-1) ?? '').toMatch(/^unarmed · /)
   })
 
   test('a notice-bearing paint still invalidates the band, so the row the line describes is redrawn', async ($, on) => {
@@ -1681,7 +1706,7 @@ describe('status-line notices', () => {
     // The turn after it clears the notice and paints the readout, and must invalidate too.
     const atNotice = w.invalidations.length
     await $.turn.complete(turn())
-    expect(w.status.at(-1) ?? '').toMatch(/^off · /)
+    expect(w.status.at(-1) ?? '').toMatch(/^unarmed · /)
     expect(w.invalidations.length).toBeGreaterThan(atNotice)
   })
 
@@ -1708,30 +1733,25 @@ describe('the line the band frees', () => {
     expect(w.status.at(-1)).toBe(HINT_FOOTER)
   })
 
-  test('an armed window names the state, the ping, and nothing to run but the card', async ($, on) => {
+  test('an armed window names the state, the ping, and cumulative session totals', async ($, on) => {
     mock.clock(on, { now: START })
     const w = world(on, { live: { tokens: 200000 }, rawMax: 362000 })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
     await $.command.run(run('ttw-keepwarm', '6h'))
-    // Armed and warm: a ping is already coming, so there is nothing to suggest
-    // and the line does not invent one.
-    expect(w.status.at(-1)).toBe('on · ends 7:00pm · ping at 1:50pm · 200k session, 93% saved · /ttw-cache-tax for the full card')
+    expect(w.status.at(-1)).toBe('on · ends 7:00pm · ping at 1:50pm · session 200k, 99% hit')
   })
 
-  test('a window that stopped says why, and offers to start another', async ($, on) => {
+  test('a window that stopped says why, and marks the footer unarmed', async ($, on) => {
     const clock = mock.clock(on, { now: START })
     const w = world(on, { live: { tokens: 200000 }, rawMax: 362000 })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
     await $.command.run(run('ttw-keepwarm', '6h'))
-    // The first ping fires 50m in, and this build's fork answers nothing-to-fork,
-    // so the window stops there. A stopped window is not an unarmed one, and the
-    // line is the only place that difference is visible outside the card.
     await clock.advance(51 * MIN)
     await flush()
     expect(w.status.at(-1)).toBe(
-      'stopped: ping not sent (nothing-to-fork) · 200k session, 93% saved · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card',
+      'stopped: ping not sent (nothing-to-fork) · session 200k, 99% hit · unarmed',
     )
   })
 
@@ -1777,8 +1797,23 @@ describe('the session read total', () => {
     await $.turn.complete(turn())
     await $.turn.complete(turn())
     const band = await bandOf($)
-    expect(band?.text).toContain('1 call / 200k cache / 99%')
+    expect(band?.weatherRight).toContain('1 call / cache 200k / 99%')
     expect(band?.text).not.toContain('session')
+  })
+
+  test('cumulative session hit rate tracks readSession / promptSession across turns and resets on /clear', async ($, on) => {
+    mock.clock(on, { now: START })
+    const w = world(on, { live: { tokens: 200000 }, rawMax: 362000 })
+    await $.session.start(bandSession)
+    // Turn 1: cold write (0 read, 100k write -> 0% hit)
+    await $.turn.complete(turn({ usage: usage({ input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 100000 }) }))
+    // Turn 2: warm read (100k read, 0 write -> cumulative 100k / 200k = 50% hit)
+    await $.turn.complete(turn({ usage: usage({ input_tokens: 0, cache_read_input_tokens: 100000, cache_creation_input_tokens: 0 }) }))
+    const band = await bandOf($)
+    expect(band?.weatherRight).toBe('1 call / cache 100k / 100%')
+    expect(w.status.at(-1)).toBe('unarmed · session 100k, 50% hit')
+    await $.session.end({ reason: 'clear', sessionId: 'S1', resume: {} as any })
+    expect(w.status.at(-1)).toBe('unarmed · no context yet')
   })
 
   test('the band shows no session slot before a turn has reported one', async ($, on) => {
@@ -1809,20 +1844,21 @@ describe('approved band and status split', () => {
     await $.session.start(bandSession)
     await $.turn.complete(turn())
     await $.turn.complete(turn())
-    // 1. Band: forecast · <ctx tokens> of <window tokens> (<pct>%) · sparkline · trend · <n> to go · <n> calls / <n> cache / <hit>%
+    // 1. Band: left weather + right turn telemetry
     const band = await bandOf($, { columns: 120 })
     // The fixture's threshold stands in for the engine's: `rawMax` less 20000, so
     // 362k less 20k against a 200k context leaves 142k to go.
-    expect(band?.text).toBe('☂  Showers  200k / 362k (55%)  ·  ▄▄  ·  steady  ·  142k to go (39.2%)  ·  1 call / 200k cache / 99%')
+    expect(band?.weatherLeft).toBe('☂  Showers  200k / 362k (55%)  ·  ▄▄  ·  steady  ·  142k (39.2%) to go')
+    expect(band?.weatherRight).toBe('1 call / cache 200k / 99%')
     // No warming state, ping, money, or hints in band
     expect(band?.text).not.toMatch(/ttw-keepwarm|ping|left|\$|\/ttw-keepwarm|\/ttw-cache-tax/)
 
-    // 2. Status unarmed: off · signed effect · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card
-    expect(w.status.at(-1)).toBe('off · 400k session, 93% saved · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card')
+    // 2. Status unarmed: unarmed · session <tokens>, <hit>% hit
+    expect(w.status.at(-1)).toBe('unarmed · session 400k, 99% hit')
 
-    // 3. Status armed: on · ends <clock> · [ping] · signed effect · /ttw-cache-tax for the full card
+    // 3. Status armed: on · ends <clock> · [ping] · session <tokens>, <hit>% hit
     await $.command.run(run('ttw-keepwarm', '6h'))
-    expect(w.status.at(-1)).toBe('on · ends 7:00pm · ping at 1:50pm · 400k session, 93% saved · /ttw-cache-tax for the full card')
+    expect(w.status.at(-1)).toBe('on · ends 7:00pm · ping at 1:50pm · session 400k, 99% hit')
     // Separate state and time with middot not comma
     expect(w.status.at(-1)).not.toContain('keepwarm on,')
   })
@@ -1911,7 +1947,7 @@ describe('approved band and status split', () => {
     await $.turn.complete(turn())
     const band = await bandOf($, { columns: 120 })
     // The distance follows the history, so the fill is no longer beside it.
-    expect(band?.text).toContain('142k to go (39.2%)')
+    expect(band?.text).toContain('142k (39.2%) to go')
     expect(band?.text).not.toContain('136.6k')
     const card = (await $.command.run(run('ttw-cache-tax', ''))).text
     expect(card).toMatch(/free        136,600 tokens left in the window \(37\.7%\)/)
@@ -1925,10 +1961,10 @@ describe('approved band and status split', () => {
     await $.session.start(bandSession)
     await $.turn.complete(turn())
     const band = await bandOf($, { columns: 120 })
-    expect(band?.text).toContain('12k to go (3.3%)')
+    expect(band?.text).toContain('12k (3.3%) to go')
     // The slot turns red at the moment the forecast does — one ramp, one threshold,
     // rather than a token count of its own that would suit only one window size.
-    expect(band?.colors).toContainEqual({ text: '  ·  12k to go (3.3%)', color: 'red' })
+    expect(band?.colors).toContainEqual({ text: '  ·  12k (3.3%) to go', color: 'red' })
   })
 
   test('the distance to autocompact stays dim while there is room', async ($, on) => {
@@ -1937,10 +1973,10 @@ describe('approved band and status split', () => {
     await $.session.start(bandSession)
     await $.turn.complete(turn())
     const band = await bandOf($, { columns: 120 })
-    expect(band?.text).toContain('142k to go (39.2%)')
+    expect(band?.text).toContain('142k (39.2%) to go')
     // Dim carries no colour prop, which is what `colors` is filtered on: roomy is
     // a fact, not an alarm.
-    expect(band?.colors.map(c => c.text)).not.toContain('  ·  142k to go (39.2%)')
+    expect(band?.colors.map(c => c.text)).not.toContain('  ·  142k (39.2%) to go')
   })
 
   test('a context past the autocompact threshold says so rather than counting up', async ($, on) => {
@@ -1955,7 +1991,7 @@ describe('approved band and status split', () => {
     expect(band?.text).not.toMatch(/to go/)
   })
 
-  test('unknown effect reports n/a on status and keeps money off the band', async ($, on) => {
+  test('unknown effect still reports cumulative session hit rate on status and keeps money off the band', async ($, on) => {
     mock.clock(on, { now: START })
     const w = world(on, { model: UNCONFIGURED, live: { tokens: 200000 }, rawMax: 362000 })
     await $.session.start(bandSession)
@@ -1963,10 +1999,10 @@ describe('approved band and status split', () => {
     const band = await bandOf($)
     expect(band?.text).not.toContain('n/a')
     expect(band?.text).not.toMatch(/[-+]\$/)
-    expect(w.status.at(-1)).toBe('off · n/a · /ttw-keepwarm to arm the window · /ttw-cache-tax for the full card')
+    expect(w.status.at(-1)).toBe('unarmed · session 200k, 99% hit')
 
     await $.command.run(run('ttw-keepwarm', '6h'))
-    expect(w.status.at(-1)).toBe('on · ends 7:00pm · ping at 1:50pm · n/a · /ttw-cache-tax for the full card')
+    expect(w.status.at(-1)).toBe('on · ends 7:00pm · ping at 1:50pm · session 200k, 99% hit')
   })
 
   // A zero effect cannot be reached through the engine fixtures: it needs a model
@@ -2032,7 +2068,7 @@ describe('approved band and status split', () => {
     const band = await bandOf($)
     // The zero is a reading, not an absence: the turn made calls and the cache
     // served none of them, which is exactly the thing worth knowing.
-    expect(band?.text).toContain('1 call / 0 cache / 0%')
+    expect(band?.weatherRight).toContain('1 call / cache 0 / 0%')
     // The session total is on the status line, not the band.
     expect(band?.text).not.toContain('session')
 

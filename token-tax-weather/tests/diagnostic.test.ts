@@ -71,8 +71,8 @@ test('Desktop command and footer preserve a managed zero-priced exact row withou
   expect(result.text).not.toMatch(/never-display-this|SYNTHETIC_SECRET|input=9/)
   // The session start paints the compact label, and the command run paints it again.
   expect(w.status).toEqual([
-    'off · no context yet',
-    'off · no context yet',
+    'unarmed · no context yet',
+    'unarmed · no context yet',
   ])
   assertNoInference(w)
 })
@@ -85,7 +85,7 @@ test('ignored ordinary pricing in the merge is not accepted or displayed as sele
   expect(result.text).toMatch(/Merged exact row matches ignored user settings/)
   expect(result.text).toMatch(/user: modelPricing present \(ignored by host pricing\)/)
   expect(result.text).not.toMatch(/Selected rates|Multiplier:|accepted pricing available/)
-  expect(w.status.at(-1)).toBe('off · no context yet')
+  expect(w.status.at(-1)).toBe('unarmed · no context yet')
   assertNoInference(w)
 })
 
@@ -108,7 +108,7 @@ test('unattributed merged row remains candidate and never claims accepted fallba
   expect(result.text).toMatch(/UNCONFIRMED/)
   expect(result.text).toMatch(/Do not use for costs/)
   expect(result.text).not.toMatch(/accepted pricing available/)
-  expect(w.status.at(-1)).toBe('off · no context yet')
+  expect(w.status.at(-1)).toBe('unarmed · no context yet')
   assertNoInference(w)
 })
 
