@@ -62,8 +62,8 @@ const flush = async () => { for (let i = 0; i < 50; i++) await Promise.resolve()
 // one `turn.step` per call, its `index` the position in the turn from 0. The mod
 // counts these, so a test that wants a multi-call turn has to make one — a turn
 // that reports no step still made one call, which is the floor the mod applies.
-const callStep = async ($: Engine, index: number) => {
-  for await (const _ of $.turn.step({ turnId: 't1', index, model: MODEL, messageCount: 1 })) {
+const callStep = async ($: Engine, index: number, agentId?: string) => {
+  for await (const _ of $.turn.step({ turnId: 't1', index, model: MODEL, messageCount: 1, ...(agentId ? { agentId } : {}) })) {
     // The step's chunks are the model's reply arriving; nothing here reads them.
   }
 }
@@ -104,6 +104,8 @@ function world(on: On, opts: {
    */
   /** Output tokens returned on each simulated turn.step call, if any. */
   stepOutputTokens?: number
+  /** Full usage returned on each simulated turn.step call, if any. */
+  stepUsage?: Partial<TurnUsage> | ((index: number) => Partial<TurnUsage> | null)
   surfaces?: readonly RenderSurface[]
   /**
    * The environment beneath the band, each answer call-recorded (see the returned
@@ -189,6 +191,16 @@ function world(on: On, opts: {
   // step's result. The mod counts the steps and reads nothing else here, so this
   // answers with an empty response of the shape the engine declares.
   on('turn.step', async function* ($, e) {
+    const custom = typeof opts.stepUsage === 'function' ? opts.stepUsage(e.index) : opts.stepUsage
+    if (custom === null) {
+      return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn' as const, usage: null }
+    }
+    if (custom) {
+      return {
+        turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn' as const,
+        usage: { model: MODEL, input_tokens: 2, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, ...custom },
+      }
+    }
     const out = opts.stepOutputTokens ?? 0
     const usage = out > 0 ? { model: MODEL, input_tokens: 2, output_tokens: out, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } : null
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn' as const, usage }
@@ -286,7 +298,7 @@ const findByKey = (node: unknown, key: string): DrawnNode | undefined => {
   return undefined
 }
 let nextBandId = 0
-async function bandOf($: Engine, over: { surface?: RenderSurface; hasSurvey?: boolean; isCollapsed?: boolean; columns?: number } = {}) {
+async function bandOf($: Engine, over: { surface?: RenderSurface; hasSurvey?: boolean; isCollapsed?: boolean; isWorking?: boolean; columns?: number } = {}) {
   const surface = over.surface ?? 'desktop'
   const ui = await $.ui.mount({
     plugin: 'token-tax-weather',
@@ -296,7 +308,7 @@ async function bandOf($: Engine, over: { surface?: RenderSurface; hasSurvey?: bo
     props: {
       hasSurvey: over.hasSurvey ?? false,
       isCollapsed: over.isCollapsed ?? false,
-      isWorking: false,
+      isWorking: over.isWorking ?? false,
       bodyColumns: over.columns ?? 120,
       maxRows: 10,
       scroll: { bodyRows: 10, offset: 0 },
@@ -309,7 +321,8 @@ async function bandOf($: Engine, over: { surface?: RenderSurface; hasSurvey?: bo
     label: button.text,
     props: button.props,
   }))
-  if (!drawnText.length && !buttons.length) return null
+  const svgs = (await ui.findAll({ type: 'Svg' })).map(svg => svg.props)
+  if (!drawnText.length && !buttons.length && !svgs.length) return null
   const tree = await ui.drawn()
   const rows = isNode(tree) ? tree.children ?? [] : []
   const weatherRow = findByKey(tree, 'weather-row') ?? rows.at(-1)
@@ -326,6 +339,7 @@ async function bandOf($: Engine, over: { surface?: RenderSurface; hasSurvey?: bo
       .filter(part => part.props?.color)
       .map(part => ({ text: shownText(part), color: String(part.props?.color) })),
     buttons,
+    svgs,
     tree,
     press: (key: string) => ui.press({ key }),
   }
@@ -1123,7 +1137,7 @@ describe('the band above the prompt', () => {
   // and a branch needs at least 4 of them beside the folder.
   const FOLDER_PATH = '/home/dev/a-very-long-project-folder'
   const LONG_BRANCH = 'feature/some-long-branch-name'
-  const envRowOf = (band: Awaited<ReturnType<typeof bandOf>>) => (isNode(band?.tree) ? band.tree.children ?? [] : [])[0]
+  const envRowOf = (band: Awaited<ReturnType<typeof bandOf>>) => findByKey(band?.tree, 'env-row')
   // A Button's `label` prop is its accessible name; what it shows is its Text child.
   const envButtons = (band: Awaited<ReturnType<typeof bandOf>>) =>
     band?.buttons.map(b => ({ key: b.key, label: String(b.props.label) })) ?? []
@@ -1144,11 +1158,15 @@ describe('the band above the prompt', () => {
     const band = await bandOf($, { columns: 120 })
     expect(band?.tree).toMatchObject({
       type: 'Box',
-      props: { flexDirection: 'column', paddingX: 1 },
+      props: { key: 'band-root', flexDirection: 'column', position: 'relative', paddingX: 1 },
       children: [
         {
           type: 'Box',
-          props: { flexDirection: 'row', flexWrap: 'nowrap', minWidth: 0 },
+          props: { key: 'waterline-tint', position: 'absolute', top: 0, bottom: 0, left: 0, width: '55%', backgroundColor: '#27354a' },
+        },
+        {
+          type: 'Box',
+          props: { key: 'env-row', flexDirection: 'row', flexWrap: 'nowrap', minWidth: 0 },
           children: [
             {
               type: 'Box',
@@ -1172,12 +1190,13 @@ describe('the band above the prompt', () => {
           ],
         },
         { type: 'Box', props: { key: 'weather-row', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 2 } },
+        { type: 'Svg', props: { height: 6, isInteractive: true } },
       ],
     })
     // The weather row pads nothing of its own: the column's inset is the only one.
     const rows = isNode(band?.tree) ? band.tree.children ?? [] : []
-    expect(rows).toHaveLength(2)
-    expect(isNode(rows[1]) ? rows[1].props : null).toEqual({
+    expect(rows).toHaveLength(4)
+    expect(isNode(rows[2]) ? rows[2].props : null).toEqual({
       key: 'weather-row', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 2,
     })
     // Weather grammar is untouched, and no row asks for a line limit.
@@ -1206,10 +1225,14 @@ describe('the band above the prompt', () => {
     expect(band?.buttons).toEqual([])
     expect(band?.tree).toMatchObject({
       type: 'Box',
-      props: { flexDirection: 'column', paddingX: 1 },
-      children: [{ type: 'Box', props: { key: 'weather-row', flexDirection: 'row' } }],
+      props: { key: 'band-root', flexDirection: 'column', position: 'relative', paddingX: 1 },
+      children: [
+        { type: 'Box', props: { key: 'waterline-tint', position: 'absolute' } },
+        { type: 'Box', props: { key: 'weather-row', flexDirection: 'row' } },
+        { type: 'Svg', props: { height: 6, isInteractive: true } },
+      ],
     })
-    expect(isNode(band?.tree) ? band.tree.children : null).toHaveLength(1)
+    expect(isNode(band?.tree) ? band.tree.children : null).toHaveLength(3)
     expect(band?.text).toContain('☂  Showers  200k / 362k (55%)')
   })
 
@@ -2076,3 +2099,72 @@ describe('approved band and status split', () => {
     expect(card.text).toMatch(/cache       none served from cache over 1 call — the last turn reported nothing/)
   })
 })
+
+describe('waterline and mid-turn step updates (T7)', () => {
+  test('main-loop turn.step advances live context fill and invalidates without mutating history or completed-turn telemetry', async ($, on) => {
+    mock.clock(on, { now: START })
+    const w = world(on, {
+      live: { tokens: 200000 },
+      rawMax: 512000,
+      stepUsage: index => ({
+        input_tokens: 100,
+        cache_read_input_tokens: 200000 + (index + 1) * 50000,
+        cache_creation_input_tokens: 0,
+        output_tokens: 40,
+      }),
+    })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn({ usage: usage({ cache_read_input_tokens: 200000 }) }))
+    const beforeStep = w.invalidations.length
+
+    // Step 0 reports 250.1k prompt tokens -> live fill moves from 200k (39%) to 250.1k (49%),
+    // while sparkline (1 bar) and completed-turn telemetry stay on the last completed turn.
+    await callStep($, 0)
+    expect(w.invalidations.length).toBeGreaterThan(beforeStep)
+    const mid = await bandOf($, { isWorking: true })
+    expect(mid?.weatherLeft).toBe('☁  Cloudy  250.1k / 512k (49%)  ·  ▃  ·  241.9k (47.2%) to go')
+    expect(mid?.weatherRight).toBe('1 call / cache 200k / 99%')
+
+    // Subagent turn.step must not overwrite the main context bar.
+    await callStep($, 0, 'subagent-1')
+    const afterSub = await bandOf($, { isWorking: true })
+    expect(afterSub?.weatherLeft).toContain('250.1k / 512k (49%)')
+  })
+
+  test('desktop waterline renders forecast-matched tint, compaction tick, and pending pulse+sweep only while working', async ($, on) => {
+    mock.clock(on, { now: START })
+    world(on, { live: { tokens: 428900 }, rawMax: 512000 })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+
+    const idle = await bandOf($, { isWorking: false })
+    const tint = findByKey(idle?.tree, 'waterline-tint')
+    expect(tint?.props).toMatchObject({ position: 'absolute', width: '84%', backgroundColor: '#3b2c3a' })
+    expect(idle?.svgs).toHaveLength(1)
+    const idleSvg = String(idle?.svgs[0]?.source ?? '')
+    expect(idleSvg).toContain('fill="#d587ba"')
+    expect(idleSvg).toContain('fill="#ffffff"')
+    expect(idleSvg).not.toContain('@keyframes')
+
+    const working = await bandOf($, { isWorking: true })
+    const workingSvg = String(working?.svgs[0]?.source ?? '')
+    expect(workingSvg).toContain('@keyframes sweep')
+    expect(workingSvg).toContain('@keyframes pulse')
+    expect(workingSvg).toContain('clip-path="url(#ttw-fill)"')
+  })
+
+  test('terminal surface falls back to Box/Text waterline without Svg or hex background washes', async ($, on) => {
+    mock.clock(on, { now: START })
+    world(on, { live: { tokens: 200000 }, rawMax: 362000 })
+    await $.session.start({ surface: 'terminal', isInteractive: true, cwd: '/work' })
+    await $.turn.complete(turn())
+
+    const term = await bandOf($, { surface: 'terminal', columns: 80 })
+    expect(term?.svgs).toEqual([])
+    expect(findByKey(term?.tree, 'waterline-tint')).toBeUndefined()
+    const track = findByKey(term?.tree, 'waterline-track')
+    expect(track).toBeDefined()
+    expect(textElements(track).map(shownText).join('')).toContain('│')
+  })
+})
+

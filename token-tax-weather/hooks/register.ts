@@ -9,6 +9,7 @@ import type {
   RenderSurface,
   SettingsReadArgs,
   SettingsSource,
+  SvgProps,
   TextProps,
   UiPressArgument,
   VcsDetectResult,
@@ -646,15 +647,77 @@ const SPARK = '▁▂▃▄▅▆▇█'
  * the same ramp whatever the theme does to `warning` or `error`.
  */
 const FORECAST = [
-  { upTo: 25, icon: '☀', word: 'Clear', color: 'yellow' },
-  { upTo: 50, icon: '☁', word: 'Cloudy', color: 'cyan' },
-  { upTo: 75, icon: '☂', word: 'Showers', color: 'blue' },
-  { upTo: 90, icon: '☇', word: 'Storm', color: 'magenta' },
-  { upTo: Infinity, icon: '↯', word: 'Compact soon', color: 'red' },
-]
+  { upTo: 25, icon: '☀', word: 'Clear', color: 'yellow', wash: '#393323', mark: '#d0a943' },
+  { upTo: 50, icon: '☁', word: 'Cloudy', color: 'cyan', wash: '#24363b', mark: '#78bccd' },
+  { upTo: 75, icon: '☂', word: 'Showers', color: 'blue', wash: '#27354a', mark: '#7ca7e9' },
+  { upTo: 90, icon: '☇', word: 'Storm', color: 'magenta', wash: '#3b2c3a', mark: '#d587ba' },
+  { upTo: Infinity, icon: '↯', word: 'Compact soon', color: 'red', wash: '#402e2e', mark: '#df8e86' },
+] as const
 
 function forecastFor(percent: number) {
   return FORECAST.find(f => percent < f.upTo) ?? FORECAST[FORECAST.length - 1]!
+}
+
+function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: boolean): { source: string; alt: string } {
+  const ratio = s.window > 0 ? Math.min(1, Math.max(0, s.ctx / s.window)) : 0
+  const usedW = Math.round(ratio * 1000)
+  const limitX = s.compactAt != null && s.window > 0
+    ? Math.min(998, Math.max(0, Math.round(Math.min(1, Math.max(0, s.compactAt / s.window)) * 1000) - 1))
+    : null
+  const sweepW = Math.min(240, Math.max(40, Math.round(usedW * 0.35)))
+  const style = isWorking && usedW > 0
+    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="ttw-fill"><rect x="0" y="2" width="${usedW}" height="4"/></clipPath></defs>`
+    : ''
+  const fill = usedW > 0 ? `<rect x="0" y="2" width="${usedW}" height="4" fill="${f.mark}"/>` : ''
+  const pending = isWorking && usedW > 0
+    ? `<rect class="s" x="0" y="2" width="${sweepW}" height="4" fill="#ffffff" opacity="0.45" clip-path="url(#ttw-fill)"/><rect class="p" x="${Math.max(0, usedW - 7)}" y="2" width="${Math.min(7, usedW)}" height="4" fill="#ffffff"/>`
+    : ''
+  const tick = limitX != null ? `<rect x="${limitX}" y="0" width="2" height="6" fill="#ffffff"/>` : ''
+  const alt = s.compactAt != null && s.window > 0
+    ? `Context ${s.percent}%, compact at ${Math.round((s.compactAt / s.window) * 100)}%`
+    : `Context ${s.percent}%`
+  return {
+    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 6" preserveAspectRatio="none">${style}<rect x="0" y="2" width="1000" height="4" fill="#464747"/>${fill}${pending}${tick}</svg>`,
+    alt,
+  }
+}
+
+function terminalTrack(
+  Box: ElementConstructor<BoxProps>,
+  Text: ElementConstructor<TextProps>,
+  columns: number,
+  s: State,
+  f: (typeof FORECAST)[number],
+): RenderElement {
+  const width = Math.max(10, columns - 2)
+  const filled = s.window > 0 ? Math.min(width, Math.max(0, Math.round((s.ctx / s.window) * width))) : 0
+  const tick = s.compactAt != null && s.window > 0
+    ? Math.min(width - 1, Math.max(0, Math.round((s.compactAt / s.window) * width)))
+    : -1
+  const children: RenderElement[] = []
+  let run = ''
+  let runKind: 'fill' | 'rest' | null = null
+  const flushRun = () => {
+    if (!run || !runKind) return
+    children.push(runKind === 'fill'
+      ? Text({ color: f.color, children: run })
+      : Text({ dimColor: true, children: run }))
+    run = ''
+    runKind = null
+  }
+  for (let i = 0; i < width; i++) {
+    if (i === tick) {
+      flushRun()
+      children.push(Text({ color: 'white', bold: true, children: '│' }))
+      continue
+    }
+    const kind = i < filled ? 'fill' : 'rest'
+    if (runKind && runKind !== kind) flushRun()
+    runKind = kind
+    run += kind === 'fill' ? '━' : '─'
+  }
+  flushRun()
+  return Box({ key: 'waterline-track', flexDirection: 'row', children })
 }
 
 /**
@@ -852,7 +915,7 @@ function envRow(
       button('env-branch', '🌿', branch, branchShown, s.branchCopy || branch),
     )
   }
-  return Box({ flexDirection: 'row', flexWrap: 'nowrap', minWidth: 0, children })
+  return Box({ key: 'env-row', flexDirection: 'row', flexWrap: 'nowrap', minWidth: 0, children })
 }
 
 /**
@@ -871,7 +934,8 @@ function band(
   Box: ElementConstructor<BoxProps>,
   Text: ElementConstructor<TextProps>,
   Button: ElementConstructor<ButtonProps>,
-  props: { bodyColumns: number },
+  Svg: ElementConstructor<SvgProps> | undefined,
+  props: { bodyColumns: number; isWorking?: boolean },
   s: State,
   copy: (text: string, press: UiPressArgument, label: string) => Promise<void>,
 ) {
@@ -936,12 +1000,37 @@ function band(
         children: [weatherLeft, Box({ key: 'weather-right', flexDirection: 'row', children: rightParts })],
       })
     : Box({ key: 'weather-row', flexDirection: 'row', children: [weatherLeft] })
-  // Stacked band: the environment row on top, the weather row below. The column
-  // carries the one inset both rows share, so neither pads again; each row is its own
-  // line, so a long folder name never squeezes the sparkline. With no environment row
-  // the weather row sits alone under the same inset it always had.
   const env = envRow(Box, Text, Button, columns, s, copy)
-  return Box({ flexDirection: 'column', paddingX: 1, children: env ? [env, weather] : [weather] })
+  const ratio = s.window > 0 ? Math.min(1, Math.max(0, s.ctx / s.window)) : 0
+  const pctWidth = `${Math.round(ratio * 100)}%`
+  const children: RenderElement[] = []
+  if (Svg && ratio > 0) {
+    children.push(Box({
+      key: 'waterline-tint',
+      position: 'absolute',
+      top: 0,
+      bottom: 0,
+      left: 0,
+      width: pctWidth,
+      backgroundColor: f.wash,
+      children: [],
+    }))
+  }
+  if (env) children.push(env)
+  children.push(weather)
+  if (Svg) {
+    const track = waterlineTrackSvg(s, f, Boolean(props.isWorking))
+    children.push(Svg({ source: track.source, alt: track.alt, height: 6, isInteractive: true }))
+  } else {
+    children.push(terminalTrack(Box, Text, columns, s, f))
+  }
+  return Box({
+    key: 'band-root',
+    flexDirection: 'column',
+    ...(Svg ? { position: 'relative' as const } : {}),
+    paddingX: 1,
+    children,
+  })
 }
 
 // Status text is shared across connected surfaces. Use the fallback only when
@@ -1576,7 +1665,8 @@ export const register: Register = on => {
   // this band and the Original Mod's status line would both speak for one session.
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
     if (!s.owns || e.props.hasSurvey || !s.window) return next(e)
-    const { Box, Text, Button } = $.ui.resolve(e)
+    const ui = $.ui.resolve(e)
+    const Svg = e.surface === 'desktop' && 'Svg' in ui ? ui.Svg : undefined
     const copy = async (text: string, press: UiPressArgument, label: string) => {
       let message: string
       try {
@@ -1591,7 +1681,7 @@ export const register: Register = on => {
       }
       $.ui.toast(message, { timeoutMs: 4000 })
     }
-    return band(Box, Text, Button, e.props, s, copy)
+    return band(ui.Box, ui.Text, ui.Button, Svg, e.props, s, copy)
   })
 
   // When a /clear runs, session.end fires with reason 'clear'. Reset the session's
@@ -1684,10 +1774,20 @@ export const register: Register = on => {
       s.steps = Math.max(s.steps, e.index + 1)
       const res = yield* next(e)
       const stepEnd = await $.clock.now()
+      s.now = stepEnd
       const stepDuration = Math.max(1, stepEnd - stepStart)
       const outTokens = res?.usage?.output_tokens ?? 0
       s.accumStepsOut += outTokens
       s.accumStepsDurationMs += stepDuration
+      if (res?.usage) {
+        const stepCtx = res.usage.input_tokens + res.usage.cache_read_input_tokens + res.usage.cache_creation_input_tokens
+        if (stepCtx > 0) {
+          s.ctx = stepCtx
+          if (s.window > 0) s.percent = Math.round((stepCtx / s.window) * 100)
+          if (res.usage.model) s.lastModel = res.usage.model
+          try { $.ui.invalidate('ui.render') } catch {}
+        }
+      }
       return res
     }
     return yield* next(e)
