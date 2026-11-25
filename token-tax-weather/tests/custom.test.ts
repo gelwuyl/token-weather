@@ -1236,7 +1236,7 @@ describe('the band above the prompt', () => {
         {
           type: 'Box',
           props: { key: 'waterline-track-wrap', position: 'absolute', bottom: -1, left: -1, right: -1, flexDirection: 'column' },
-          children: [{ type: 'Svg', props: { height: 6, isInteractive: true } }],
+          children: [{ type: 'Svg', props: { height: 20, isInteractive: true } }],
         },
       ],
     })
@@ -1285,7 +1285,7 @@ describe('the band above the prompt', () => {
         {
           type: 'Box',
           props: { key: 'waterline-track-wrap', position: 'absolute', bottom: -1, left: -1, right: -1, flexDirection: 'column' },
-          children: [{ type: 'Svg', props: { height: 6, isInteractive: true } }],
+          children: [{ type: 'Svg', props: { height: 20, isInteractive: true } }],
         },
       ],
     })

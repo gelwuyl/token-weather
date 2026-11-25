@@ -696,18 +696,18 @@ function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: bo
     : null
   const sweepW = Math.min(240, Math.max(40, Math.round(usedW * 0.35)))
   const style = isWorking && usedW > 0
-    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="ttw-fill"><rect x="0" y="2" width="${usedW}" height="4"/></clipPath></defs>`
+    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="ttw-fill"><rect x="0" y="2" width="${usedW}" height="18"/></clipPath></defs>`
     : ''
-  const fill = usedW > 0 ? `<rect x="0" y="2" width="${usedW}" height="4" fill="${f.mark}"/>` : ''
+  const fill = usedW > 0 ? `<rect x="0" y="2" width="${usedW}" height="18" fill="${f.mark}"/>` : ''
   const pending = isWorking && usedW > 0
-    ? `<g clip-path="url(#ttw-fill)"><rect class="s" x="0" y="2" width="${sweepW}" height="4" fill="#ffffff" opacity="0.45"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="2" width="${Math.min(7, usedW)}" height="4" fill="#ffffff"/>`
+    ? `<g clip-path="url(#ttw-fill)"><rect class="s" x="0" y="2" width="${sweepW}" height="18" fill="#ffffff" opacity="0.45"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="2" width="${Math.min(7, usedW)}" height="18" fill="#ffffff"/>`
     : ''
-  const tick = limitX != null ? `<rect x="${limitX}" y="0" width="2" height="6" fill="#ffffff"/>` : ''
+  const tick = limitX != null ? `<rect x="${limitX}" y="0" width="2" height="20" fill="#ffffff"/>` : ''
   const alt = s.compactAt != null && s.window > 0
     ? `Context ${s.percent}%, compact at ${Math.round((s.compactAt / s.window) * 100)}%`
     : `Context ${s.percent}%`
   return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 6" preserveAspectRatio="none">${style}<rect x="0" y="2" width="1000" height="4" fill="#464747"/>${fill}${pending}${tick}</svg>`,
+    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none">${style}<rect x="0" y="2" width="1000" height="18" fill="#464747"/>${fill}${pending}${tick}</svg>`,
     alt,
   }
 }
@@ -1174,7 +1174,7 @@ function band(
         left: -1,
         right: -1,
         flexDirection: 'column',
-        children: [Svg({ source: track.source, alt: track.alt, height: 6, isInteractive: true })],
+        children: [Svg({ source: track.source, alt: track.alt, height: 20, isInteractive: true })],
       }),
     )
     return Box({
