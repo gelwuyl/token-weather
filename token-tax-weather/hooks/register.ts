@@ -88,6 +88,7 @@ type GuardMode = 'warn'
 type EnvPref = 'auto' | 'show' | 'hide'
 type AgentSnapshot = { id: string; type: string; description: string; status: string; label?: string; startTime?: number }
 type BgTask = { id: string; kind: 'Bash' | 'Monitor'; label: string; detail?: string; startedAt: number }
+type InFlightTask = { id: string; kind: 'Agent' | 'Bash' | 'Monitor'; label: string; detail?: string; startedAt: number }
 type FinishedTask = {
   id: string
   kind: 'Agent' | 'Bash' | 'Monitor'
@@ -233,6 +234,8 @@ export type State = {
   agentsList: AgentSnapshot[]
   /** Running background shells/monitors tracked best-effort since load via `tool.call` + `task-notification`. */
   bgTasks: BgTask[]
+  /** Foreground/in-flight Agent, Bash, and Monitor calls currently executing while loaded. */
+  inFlightTasks: InFlightTask[]
   /** Completed/stopped tasks observed live while loaded (preserves exact durations for Bash/Monitor). */
   liveFinishedTasks: FinishedTask[]
   /** Completed tasks reconstructed from `$.session.messages()` so Background pane survives reloads. */
@@ -536,6 +539,7 @@ export function resetForClear(s: State) {
   s.agentsRunning = 0
   s.agentsList = []
   s.bgTasks = []
+  s.inFlightTasks = []
   s.liveFinishedTasks = []
   s.transcriptTasks = []
   s.paneBgShowFinished = true
@@ -1162,7 +1166,29 @@ function band(
   const usedW = Math.round(ratio * 1000)
   if (Svg) {
     const track = waterlineTrackSvg(s, f, Boolean(props.isWorking), usedW)
-    const rootChildren: RenderElement[] = []
+    const leftLen = `${f.icon}  ${f.word}  ${fmtTok(s.ctx)} / ${fmtTok(s.window)} (${s.percent}%)`.length
+      + (spark ? 5 + spark.length : 0)
+      + (trend ? 5 + trend.text.length : 0)
+      + (s.compactAt != null && s.ctx > 0 ? 18 : 0)
+    const rightLen = (s.calls > 0 ? turnCacheText(s).length : 0)
+      + (speed ? (s.calls > 0 ? 3 : 0) + speed.length : 0)
+      + (!env ? 7 : 0)
+    const weatherRows = rightParts.length > 0 && leftLen + rightLen + 4 > columns - 2 ? 2 : 1
+    // Keep a flow sizer first, then the full-bleed tint and bottom track, and
+    // place band-content last as an absolute layer so buttons always sit above
+    // the bleed overlay for both paint and pointer hit-testing.
+    const rootChildren: RenderElement[] = [
+      Box({
+        key: 'band-sizer',
+        flexDirection: 'column',
+        paddingX: 1,
+        paddingBottom: 'sm',
+        children: [
+          ...(env ? [Text({ children: ' ' })] : []),
+          ...Array.from({ length: weatherRows }, () => Text({ children: ' ' })),
+        ],
+      }),
+    ]
     if (usedW > 0) {
       // Split the full-bleed outer-card box by exact 1/1000ths (`usedW : 1000 - usedW`)
       // so the wash edge and track fill align to the exact same pixel.
@@ -1193,18 +1219,7 @@ function band(
         children: bleedChildren,
       }))
     }
-    // Position foreground rows and track relatively after the absolute tint so
-    // CSS stacking paints text, buttons, and track above the wash while the
-    // negative offsets bleed into the host card's outer padding.
     rootChildren.push(
-      Box({
-        key: 'band-content',
-        position: 'relative',
-        flexDirection: 'column',
-        paddingX: 1,
-        paddingBottom: 'xs',
-        children: env ? [env, weather] : [weather],
-      }),
       Box({
         key: 'waterline-track-wrap',
         position: 'absolute',
@@ -1213,6 +1228,17 @@ function band(
         right: -1,
         flexDirection: 'column',
         children: [Svg({ source: track.source, alt: track.alt, height: 20, isInteractive: true })],
+      }),
+      Box({
+        key: 'band-content',
+        position: 'absolute',
+        top: 0,
+        left: 0,
+        right: 0,
+        flexDirection: 'column',
+        paddingX: 1,
+        paddingBottom: 'xs',
+        children: env ? [env, weather] : [weather],
       }),
     )
     return Box({
@@ -1549,7 +1575,7 @@ export function freshState(): State {
     window: 0, percent: 0, windowSource: null, free: 0, compactAt: null,
     history: [], now: 0, surface: '', notice: null,
     rootPath: '', folder: '', branch: '', branchCopy: '',
-    platform: '', diffAdded: 0, diffRemoved: 0, agentsRunning: 0, agentsList: [], bgTasks: [],
+    platform: '', diffAdded: 0, diffRemoved: 0, agentsRunning: 0, agentsList: [], bgTasks: [], inFlightTasks: [],
     liveFinishedTasks: [], transcriptTasks: [], paneBgShowFinished: true, paneBgExpandedId: null, paneBgVisited: false,
     paneWarmWindowMs: DEFAULT_WINDOW_MS, paneWarmConfirmMs: null, paneCacheOutput: null,
   }
@@ -2140,6 +2166,19 @@ function renderBackgroundPane(
       kind: t.kind,
       label: t.label,
       detail: t.detail ? `${t.kind} · ${t.detail} (${t.id})` : `${t.kind} · ${t.id}`,
+      status: 'running',
+      right: elapsed || 'running',
+    })
+  }
+  const activeAgentLabels = new Set(running.filter(r => r.kind !== 'Bash' && r.kind !== 'Monitor').map(r => r.label))
+  for (const t of s.inFlightTasks) {
+    if (t.kind === 'Agent' && activeAgentLabels.has(t.label)) continue
+    const elapsed = fmtElapsed(Math.max(0, s.now - t.startedAt))
+    running.push({
+      id: t.id,
+      kind: t.kind,
+      label: t.label,
+      detail: t.detail ? `${t.kind} · ${t.detail}` : `${t.kind} · running`,
       status: 'running',
       right: elapsed || 'running',
     })
@@ -2843,48 +2882,71 @@ export const register: Register = (on, options) => {
 
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
     const startedAt = await $.clock.now()
-    const r = await next(e)
+    const input = record(e)
+    const desc = typeof input?.description === 'string' ? input.description.trim() : ''
+    const subType = typeof input?.subagent_type === 'string' ? input.subagent_type.trim() : ''
+    const label = desc || subType || 'Subagent'
+    s.inFlightTasks = [...s.inFlightTasks.filter(t => t.id !== e.tool_use_id), {
+      id: e.tool_use_id, kind: 'Agent', label, detail: subType || undefined, startedAt,
+    }]
+    if (s.paneBgVisited) try { $.ui.invalidate('ui.render') } catch {}
+    let r: Awaited<ReturnType<typeof next>>
+    try {
+      r = await next(e)
+    } finally {
+      s.inFlightTasks = s.inFlightTasks.filter(t => t.id !== e.tool_use_id)
+    }
     try {
       const endedAt = await $.clock.now()
       if (!('deny' in r && r.deny !== undefined)) {
-        const input = record(e)
         const res = record(r.result)
         const isBg = input?.run_in_background === true
         if (!isBg) {
-          const desc = typeof input?.description === 'string' ? input.description.trim() : ''
-          const subType = typeof input?.subagent_type === 'string' ? input.subagent_type.trim() : ''
           const agentId = typeof res?.agentId === 'string' ? res.agentId : ''
           const durationMs = typeof res?.totalDurationMs === 'number' ? res.totalDurationMs : Math.max(0, endedAt - startedAt)
           recordLiveFinished(s, {
             id: agentId || e.tool_use_id,
             kind: 'Agent',
-            label: desc || subType || 'Subagent',
+            label,
             detail: [subType, agentId].filter(Boolean).join(' · ') || undefined,
             status: 'isError' in r && r.isError ? 'failed' : 'completed',
             durationMs,
           })
         }
       }
-      if (await refreshAgents($, s)) $.ui.invalidate('ui.render')
+      if (await refreshAgents($, s) || s.paneBgVisited) $.ui.invalidate('ui.render')
     } catch {}
     return r
   }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const startedAt = await $.clock.now()
-    const r = await next(e)
+    const input = record(e)
+    const cmd = typeof input?.command === 'string' ? firstLine(input.command) : ''
+    const desc = typeof input?.description === 'string' ? input.description.trim() : ''
+    const label = desc || cmd || 'Shell'
+    const detail = cmd && cmd !== label ? cmd : undefined
+    s.inFlightTasks = [...s.inFlightTasks.filter(t => t.id !== e.tool_use_id), {
+      id: e.tool_use_id, kind: 'Bash', label, detail, startedAt,
+    }]
+    if (s.paneBgVisited) try { $.ui.invalidate('ui.render') } catch {}
+    let r: Awaited<ReturnType<typeof next>>
     try {
-      if ('deny' in r && r.deny !== undefined) return r
+      r = await next(e)
+    } finally {
+      s.inFlightTasks = s.inFlightTasks.filter(t => t.id !== e.tool_use_id)
+    }
+    try {
+      if ('deny' in r && r.deny !== undefined) {
+        if (s.paneBgVisited) $.ui.invalidate('ui.render')
+        return r
+      }
       const endedAt = await $.clock.now()
-      const input = record(e)
-      const cmd = typeof input?.command === 'string' ? firstLine(input.command) : ''
-      const desc = typeof input?.description === 'string' ? input.description.trim() : ''
-      const label = desc || cmd || 'Shell'
       const res = record(r.result)
       const id = !('isError' in r && r.isError) && typeof res?.backgroundTaskId === 'string' ? res.backgroundTaskId : ''
       if (id) {
         if (!s.bgTasks.some(t => t.id === id)) {
-          s.bgTasks.push({ id, kind: 'Bash', label, detail: cmd && cmd !== label ? cmd : undefined, startedAt })
+          s.bgTasks.push({ id, kind: 'Bash', label, detail, startedAt })
           $.ui.invalidate('ui.render')
         }
       } else {
@@ -2892,7 +2954,7 @@ export const register: Register = (on, options) => {
           id: e.tool_use_id,
           kind: 'Bash',
           label,
-          detail: cmd && cmd !== label ? cmd : undefined,
+          detail,
           status: 'isError' in r && r.isError ? 'failed' : 'completed',
           durationMs: Math.max(0, endedAt - startedAt),
         })
@@ -2904,19 +2966,32 @@ export const register: Register = (on, options) => {
 
   on('tool.call', { tool: 'Monitor' }, async ($, e, next) => {
     const startedAt = await $.clock.now()
-    const r = await next(e)
+    const input = record(e)
+    const cmd = typeof input?.command === 'string' ? firstLine(input.command) : ''
+    const desc = typeof input?.description === 'string' ? input.description.trim() : ''
+    const label = desc || cmd || 'Monitor'
+    const detail = cmd && cmd !== label ? cmd : undefined
+    s.inFlightTasks = [...s.inFlightTasks.filter(t => t.id !== e.tool_use_id), {
+      id: e.tool_use_id, kind: 'Monitor', label, detail, startedAt,
+    }]
+    if (s.paneBgVisited) try { $.ui.invalidate('ui.render') } catch {}
+    let r: Awaited<ReturnType<typeof next>>
     try {
-      if ('deny' in r && r.deny !== undefined) return r
+      r = await next(e)
+    } finally {
+      s.inFlightTasks = s.inFlightTasks.filter(t => t.id !== e.tool_use_id)
+    }
+    try {
+      if ('deny' in r && r.deny !== undefined) {
+        if (s.paneBgVisited) $.ui.invalidate('ui.render')
+        return r
+      }
       const endedAt = await $.clock.now()
-      const input = record(e)
-      const cmd = typeof input?.command === 'string' ? firstLine(input.command) : ''
-      const desc = typeof input?.description === 'string' ? input.description.trim() : ''
-      const label = desc || cmd || 'Monitor'
       const res = record(r.result)
       const id = !('isError' in r && r.isError) && typeof res?.taskId === 'string' ? res.taskId : ''
       if (id) {
         if (!s.bgTasks.some(t => t.id === id)) {
-          s.bgTasks.push({ id, kind: 'Monitor', label, detail: cmd && cmd !== label ? cmd : undefined, startedAt })
+          s.bgTasks.push({ id, kind: 'Monitor', label, detail, startedAt })
           $.ui.invalidate('ui.render')
         }
       } else {
@@ -2924,7 +2999,7 @@ export const register: Register = (on, options) => {
           id: e.tool_use_id,
           kind: 'Monitor',
           label,
-          detail: cmd && cmd !== label ? cmd : undefined,
+          detail,
           status: 'isError' in r && r.isError ? 'failed' : 'completed',
           durationMs: Math.max(0, endedAt - startedAt),
         })

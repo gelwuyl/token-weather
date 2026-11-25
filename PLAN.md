@@ -90,7 +90,9 @@ macOS from the same marketplace (`gelwuyl/token-tax-weather`):
     wrapper (`position: 'absolute'`, `top: -1`, `bottom: -1`, `left: -1`,
     `right: -1`) split by exact `usedW : 1000 - usedW` `flexGrow` so the wash
     edge aligns pixel-for-pixel with the bottom track fill across Desktop's
-    outer card padding.
+    outer card padding. A flow `band-sizer` precedes the bleed and track, and
+    `band-content` sits last as `position: 'absolute'` (`top: 0, left: 0,
+    right: 0`) so every button remains clickable above the bleed overlay.
   - Bottom waterline track via `Svg` (`height: 20`, `isInteractive: true`,
     `viewBox="0 0 1000 20"`, `preserveAspectRatio="none"`, positioned at
     `bottom: -1, left: -1, right: -1` so its top slice sits flush on the outer
@@ -121,7 +123,8 @@ macOS from the same marketplace (`gelwuyl/token-tax-weather`):
   disabled in native preview).
 - **`Background` (`id: 'ttw-background'`):** Read-only task list styled like
   Desktop's built-in `Background tasks` pane: `Running` cards (active subagents
-  from `$.agent.list()` and running shells/monitors from `s.bgTasks` with live
+  from `$.agent.list()`, running background shells/monitors from `s.bgTasks`,
+  and in-flight `Agent`/`Bash`/`Monitor` calls from `s.inFlightTasks` with live
   elapsed time) plus a collapsible `Finished` section reconstructed from
   `$.session.messages()` (`Agent`, `Bash`, `Monitor` tool uses and
   `<task-notification>` outcomes) and live `tool.call` durations, with

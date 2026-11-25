@@ -1186,6 +1186,10 @@ describe('the band above the prompt', () => {
       children: [
         {
           type: 'Box',
+          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 1, paddingBottom: 'sm' },
+        },
+        {
+          type: 'Box',
           props: { key: 'waterline-bleed', position: 'absolute', top: -1, bottom: -1, left: -1, right: -1, flexDirection: 'row', alignItems: 'stretch' },
           children: [
             {
@@ -1200,7 +1204,12 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'band-content', position: 'relative', flexDirection: 'column', paddingX: 1, paddingBottom: 'xs' },
+          props: { key: 'waterline-track-wrap', position: 'absolute', bottom: -1, left: -1, right: -1, flexDirection: 'column' },
+          children: [{ type: 'Svg', props: { height: 20, isInteractive: true } }],
+        },
+        {
+          type: 'Box',
+          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 1, paddingBottom: 'xs' },
           children: [
             {
               type: 'Box',
@@ -1243,11 +1252,6 @@ describe('the band above the prompt', () => {
             { type: 'Box', props: { key: 'weather-row', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 2 } },
           ],
         },
-        {
-          type: 'Box',
-          props: { key: 'waterline-track-wrap', position: 'absolute', bottom: -1, left: -1, right: -1, flexDirection: 'column' },
-          children: [{ type: 'Svg', props: { height: 20, isInteractive: true } }],
-        },
       ],
     })
     // The weather row pads nothing of its own: the column's inset is the only one.
@@ -1288,6 +1292,10 @@ describe('the band above the prompt', () => {
       children: [
         {
           type: 'Box',
+          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 1, paddingBottom: 'sm' },
+        },
+        {
+          type: 'Box',
           props: { key: 'waterline-bleed', position: 'absolute', top: -1, bottom: -1, left: -1, right: -1, flexDirection: 'row', alignItems: 'stretch' },
           children: [
             { type: 'Box', props: { key: 'waterline-tint', flexGrow: 552 } },
@@ -1296,17 +1304,17 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'band-content', position: 'relative', flexDirection: 'column', paddingX: 1, paddingBottom: 'xs' },
-          children: [{ type: 'Box', props: { key: 'weather-row', flexDirection: 'row' } }],
-        },
-        {
-          type: 'Box',
           props: { key: 'waterline-track-wrap', position: 'absolute', bottom: -1, left: -1, right: -1, flexDirection: 'column' },
           children: [{ type: 'Svg', props: { height: 20, isInteractive: true } }],
         },
+        {
+          type: 'Box',
+          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 1, paddingBottom: 'xs' },
+          children: [{ type: 'Box', props: { key: 'weather-row', flexDirection: 'row' } }],
+        },
       ],
     })
-    expect(isNode(band?.tree) ? band.tree.children : null).toHaveLength(3)
+    expect(isNode(band?.tree) ? band.tree.children : null).toHaveLength(4)
     expect(band?.text).toContain('☂  Showers  200k / 362k (55%)')
   })
 
@@ -2261,7 +2269,7 @@ describe('waterline and mid-turn step updates (T7)', () => {
     const rest = findByKey(idle?.tree, 'waterline-rest')
     expect(rest?.props).toMatchObject({ flexGrow: 162 })
     const content = findByKey(idle?.tree, 'band-content')
-    expect(content?.props).toMatchObject({ position: 'relative' })
+    expect(content?.props).toMatchObject({ position: 'absolute', top: 0, left: 0, right: 0 })
     expect(idle?.svgs).toHaveLength(1)
     const idleSvg = String(idle?.svgs[0]?.source ?? '')
     expect(idleSvg).toContain('fill="#d587ba"')
@@ -2324,7 +2332,7 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     const wide = await bandOf($, { columns: 120 })
     expect(w.diffs.map(fixturePath)).toContain('/home/dev/proj')
     expect(wide?.svgs).toHaveLength(2)
-    expect(wide?.svgs[0]?.alt).toBe('Branch')
+    expect(wide?.svgs.map(s => s.alt)).toContain('Branch')
     const diffNode = findByKey(wide?.tree, 'env-diff')
     expect(textElements(diffNode).map(shownText).join('')).toBe('+1083 −109')
     const bgBtn = wide?.buttons.find(b => b.key === 'env-bg')
@@ -2638,6 +2646,42 @@ describe('interactive panes (T9)', () => {
 
     const widget = await paneOf($, 'ttw-background', { placement: 'widget' })
     expect(widget.text).toContain('Background 1|1')
+    await widget.unmount()
+  })
+
+  test('Background tasks pane shows in-flight foreground Bash calls under Running and moves them to Finished on completion', async ($, on) => {
+    const clock = mock.clock(on, { now: START })
+    let releaseBash!: () => void
+    on('tool.call', { tool: 'Bash' }, async () => {
+      await new Promise<void>(resolve => { releaseBash = resolve })
+      return { result: { stdout: 'ok', stderr: '', interrupted: false } }
+    })
+    world(on, {
+      live: { tokens: 200000 },
+      rawMax: 512000,
+      root: '/work',
+      vcs: { vcs: 'git', root: '/work', mainRoot: null, revision: 'abc1234', branch: 'main', defaultBranch: null, remote: null },
+    })
+    await $.session.start(bandSession)
+
+    const pendingCall = $.tool.call({ tool: 'Bash', command: 'claude plugin test', description: 'Run plugin tests' })
+    await Promise.resolve()
+    await clock.advance(6000)
+
+    const band = await bandOf($)
+    await band?.press('env-bg')
+    const pane = await paneOf($, 'ttw-background')
+    expect(pane.text).toContain('Running 1')
+    expect(pane.text).toContain('Run plugin tests')
+    expect(pane.text).toContain('6s')
+
+    releaseBash()
+    await pendingCall
+    const after = await pane.read()
+    expect(after.text).not.toContain('Running 1')
+    expect(after.text).toContain('▾ Finished 1')
+    expect(after.text).toContain('Run plugin tests')
+    await pane.unmount()
   })
 
   test('Cache pane shows live summary on open, runs report/diagnostic, and rejects stale or canceled warming confirmations', async ($, on) => {
