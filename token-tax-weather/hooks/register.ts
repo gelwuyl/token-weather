@@ -283,6 +283,13 @@ export type State = {
   bgTickCount: number
   /** Monotonic conversation generation incremented on /clear to isolate async hooks and confirmations. */
   clearGen: number
+  /**
+   * Monotonic warming-operation generation. Every arm takes a new one at entry, and an
+   * off, a stop, a session end and a /clear each take one too, so an arm, a ping or a
+   * timer that was awaiting something when that happened sees it moved and gives up
+   * instead of landing a deadline, a timer or a model call after the off.
+   */
+  warmGen: number
   /** Interactive Cache pane state: selected warming window, reviewed token awaiting confirmation, and last output. */
   paneWarmWindowMs: number
   paneWarmReviewSeq: number
@@ -552,6 +559,7 @@ export type ResumeFields = {
 /** /clear starts a new conversation in the same process; nothing priced before it still exists. */
 export function resetForClear(s: State) {
   s.clearGen += 1
+  s.warmGen += 1
   s.deadline = 0
   s.every = PING_AFTER_MS
   s.warmAt = 0
@@ -771,16 +779,27 @@ function stopBgTicker(s: State) {
   s.bgTicker = null
 }
 
+// The live elapsed clock of the Background tasks pane. It runs for as long as the
+// pane is up and something is running, however long that is, and stops the moment
+// the pane is closed or hidden behind another, nothing is running, or /clear lands.
 function scheduleBgTick($: EngineInterface, s: State, expectedGen = s.clearGen) {
   stopBgTicker(s)
   const hasRunning = s.agentsRunning > 0 || s.bgTasks.length > 0 || s.inFlightTasks.length > 0
-  if (!s.paneBgOpen || !hasRunning || s.clearGen !== expectedGen || s.bgTickCount >= 300) return
+  if (!s.paneBgOpen || !hasRunning || s.clearGen !== expectedGen) return
   s.bgTicker = $.clock.after(1000, async () => {
     s.bgTicker = null
     if (!s.paneBgOpen || s.clearGen !== expectedGen) return
     s.bgTickCount += 1
     s.now = await $.clock.now()
     if (!s.paneBgOpen || s.clearGen !== expectedGen) return
+    // The host's own record of the pane: a host that cannot answer is read as "still up".
+    let pane: { isShown: boolean } | undefined
+    try {
+      pane = (await $.ui.panes()).find(p => p.id === 'ttw-background')
+    } catch { pane = { isShown: true } }
+    if (!s.paneBgOpen || s.clearGen !== expectedGen) return
+    if (!pane) { s.paneBgOpen = false; return }
+    if (!pane.isShown) return
     try { $.ui.invalidate('ui.render') } catch {}
     scheduleBgTick($, s, expectedGen)
   })
@@ -1037,6 +1056,10 @@ function syncContextAfterCompact(
   gen: number,
   preferBreakdown = false,
   publishOnChange = true,
+  // An ordinary prompt only reads what the host already holds: it never pays for a
+  // `breakdown: 'full'` count, and it keeps the last full reading unless the summary
+  // itself shows the context shrinking.
+  localOnly = false,
 ): Promise<boolean> {
   const run = async (): Promise<boolean> => {
     if (s.clearGen !== gen) return false
@@ -1047,7 +1070,7 @@ function syncContextAfterCompact(
     let now = s.now
     try { now = await $.clock.now() } catch {}
     if (s.clearGen !== gen) return false
-    const allowFull = kind === 'manual' || preferBreakdown || s.ctx === 0 || s.ctxSource !== 'full' || (now - s.lastFullAt >= 2000)
+    const allowFull = !localOnly && (kind === 'manual' || preferBreakdown || s.ctx === 0 || s.ctxSource !== 'full' || (now - s.lastFullAt >= 2000))
     const usage = await refreshWindow($, s, preferBreakdown, allowFull, gen)
     if (s.clearGen !== gen) return false
     let msgs: SessionMessage[] | undefined
@@ -1569,6 +1592,9 @@ async function prune($: EngineInterface, s: State, now: number) {
 }
 
 async function stop($: EngineInterface, s: State, why: string | null) {
+  // Revoke first, synchronously: an arm or ping awaiting something right now must
+  // see this off the moment it resumes, whatever it was about to write.
+  s.warmGen += 1
   s.deadline = 0
   s.every = PING_AFTER_MS
   s.stopped = why
@@ -1578,39 +1604,61 @@ async function stop($: EngineInterface, s: State, why: string | null) {
   await publish($, s)
 }
 
-async function arm($: EngineInterface, s: State, expectedGen = s.clearGen) {
+/**
+ * Leaves the store agreeing with memory after an arm that was revoked while one of
+ * its writes was in flight: that write can land after the off's delete, so the
+ * persisted window is put back to what the session really holds. Keys are the
+ * ones the arm started under, so a /clear that moved the session id cannot leave
+ * the old session's window behind.
+ */
+async function reconcileWarmStore($: EngineInterface, s: State, sid: string, clearGen: number) {
+  if (s.sid === sid && s.clearGen === clearGen && s.deadline) {
+    await $.store.set(deadlineKey(s), s.deadline)
+    if (s.every === PING_AFTER_MS) await $.store.delete(everyKey(s))
+    else await $.store.set(everyKey(s), s.every)
+    return
+  }
+  await $.store.delete(`${KEY_DEADLINE}:${sid}`)
+  await $.store.delete(`${KEY_EVERY}:${sid}`)
+}
+
+async function arm($: EngineInterface, s: State, expectedGen = s.clearGen, wg = s.warmGen) {
   disarm(s)
-  if (!s.deadline || s.clearGen !== expectedGen) return
+  if (!s.deadline || s.clearGen !== expectedGen || s.warmGen !== wg) return
   const now = await $.clock.now()
-  if (!s.deadline || s.clearGen !== expectedGen) return
+  if (!s.deadline || s.clearGen !== expectedGen || s.warmGen !== wg) return
   if (now >= s.deadline) return stop($, s, null)
+  // Two arms can be awaiting the clock together; the later one must not orphan the
+  // timer the earlier one just set.
+  disarm(s)
   // A cold window still needs expiry cleanup, but must not send a model request.
   if (s.lastRequestAt && !isCold(s, now)) {
     const delay = Math.min(s.deadline - now, Math.max(1000, s.lastRequestAt + s.every - now))
-    s.pending = $.clock.after(delay, () => { void ping($, s, expectedGen) })
+    s.pending = $.clock.after(delay, () => { void ping($, s, expectedGen, wg) })
   } else {
-    s.pending = $.clock.after(s.deadline - now, () => { void arm($, s, expectedGen) })
+    s.pending = $.clock.after(s.deadline - now, () => { void arm($, s, expectedGen, wg) })
   }
   await publish($, s)
 }
 
-async function ping($: EngineInterface, s: State, expectedGen = s.clearGen) {
+async function ping($: EngineInterface, s: State, expectedGen = s.clearGen, wg = s.warmGen) {
   s.pending = null
-  if (!s.deadline || s.clearGen !== expectedGen) return
+  const sid = s.sid
+  if (!s.deadline || s.clearGen !== expectedGen || s.warmGen !== wg) return
   const now = await $.clock.now()
-  if (!s.deadline || s.clearGen !== expectedGen) return
-  if (now >= s.deadline) return arm($, s, expectedGen)
+  if (!s.deadline || s.clearGen !== expectedGen || s.warmGen !== wg) return
+  if (now >= s.deadline) return arm($, s, expectedGen, wg)
   // A turn in the meantime re-armed the timer; this callback is stale.
   if (now - s.lastRequestAt < s.every - 1000) return
-  if (isCold(s, now)) return arm($, s, expectedGen)
+  if (isCold(s, now)) return arm($, s, expectedGen, wg)
   let reply
   try {
     reply = await $.model.fork({ prompt: PING_PROMPT })
   } catch (err) {
-    if (s.clearGen !== expectedGen) return
+    if (s.clearGen !== expectedGen || s.warmGen !== wg) return
     return stop($, s, `ping failed: ${err instanceof Error ? err.message : String(err)}`)
   }
-  if (!s.deadline || s.clearGen !== expectedGen) return
+  if (!s.deadline || s.clearGen !== expectedGen || s.warmGen !== wg) return
   // This build's fork never answers null: the union is an answer, or a reason.
   if (!reply) return stop($, s, 'ping not sent')
   if (!reply.isAnswered) return stop($, s, `ping not sent (${reply.reason})`)
@@ -1644,10 +1692,14 @@ async function ping($: EngineInterface, s: State, expectedGen = s.clearGen) {
   }
   s.every = retune(s)
   await $.store.set(everyKey(s), s.every)
-  if (!s.deadline || s.clearGen !== expectedGen) return
+  if (!s.deadline || s.clearGen !== expectedGen || s.warmGen !== wg) {
+    // An off that arrived during the write has already deleted the key: put it right.
+    if (s.warmGen !== wg || s.clearGen !== expectedGen) await reconcileWarmStore($, s, sid, expectedGen)
+    return
+  }
   // The fork re-sent the prefix, so a cold ping leaves the cache written afresh.
   s.lastRequestAt = now
-  await arm($, s, expectedGen)
+  await arm($, s, expectedGen, wg)
 }
 
 /** The reply to an arming command; on a cold cache it says when the first ping can come. */
@@ -1657,8 +1709,15 @@ function armedText(s: State, now: number, windowMs: number): string {
 }
 
 async function startWindow($: EngineInterface, s: State, windowMs: number, every: number, expectedGen = s.clearGen): Promise<boolean> {
+  // This arm owns the newest warming generation until something else takes one: an
+  // off, a stop, a session end, a /clear, or a later arm. Every await below is
+  // followed by a check, so the older of two arms, or an arm an off overtook, can
+  // set no deadline, timer or ping after the newer word.
+  const wg = ++s.warmGen
+  const sid = s.sid
+  const live = () => s.clearGen === expectedGen && s.warmGen === wg
   const now = await $.clock.now()
-  if (s.clearGen !== expectedGen) return false
+  if (!live()) return false
   if (every !== PING_AFTER_MS) {
     // An interval the user names replaces whatever the pings had bracketed: the
     // command is the newer word on how often to ping.
@@ -1673,13 +1732,13 @@ async function startWindow($: EngineInterface, s: State, windowMs: number, every
   }
   if (s.every === PING_AFTER_MS) await $.store.delete(everyKey(s))
   else await $.store.set(everyKey(s), s.every)
-  if (s.clearGen !== expectedGen) return false
+  if (!live()) { await reconcileWarmStore($, s, sid, expectedGen); return false }
   s.deadline = now + windowMs
   s.stopped = null
   await $.store.set(deadlineKey(s), s.deadline)
-  if (s.clearGen !== expectedGen) return false
-  await arm($, s, expectedGen)
-  return true
+  if (!live()) { await reconcileWarmStore($, s, sid, expectedGen); return false }
+  await arm($, s, expectedGen, wg)
+  return live()
 }
 
 /**
@@ -1824,7 +1883,7 @@ export function freshState(): State {
     platform: '', diffAdded: 0, diffRemoved: 0, agentsRunning: 0, agentsList: [], bgTasks: [], inFlightTasks: [],
     liveFinishedTasks: [], transcriptTasks: [], agentModels: {}, agentChildTasks: {},
     paneBgShowFinished: true, paneBgExpandedId: null, paneBgVisited: false,
-    paneBgOpen: false, bgTicker: null, bgTickCount: 0, clearGen: 0,
+    paneBgOpen: false, bgTicker: null, bgTickCount: 0, clearGen: 0, warmGen: 0,
     paneWarmWindowMs: DEFAULT_WINDOW_MS, paneWarmReviewSeq: 0, paneWarmConfirm: null, paneCacheOutput: null,
   }
 }
@@ -1986,9 +2045,13 @@ async function readBranchAndDiff(
  * read at start; a root the host reports as empty is a session with none. Never rejects.
  */
 async function refreshEnv($: EngineInterface, s: State, startCwd = '', wantDiff = true) {
+  // Every read below can outlive a /clear; a stale answer must not land on the
+  // reset state, so the generation is checked after each await, before any commit.
+  const gen = s.clearGen
   try {
     let root: string
     try { root = await $.session.root() } catch { root = startCwd }
+    if (s.clearGen !== gen) return
     if (!root) {
       s.rootPath = s.folder = s.branch = s.branchCopy = ''
       s.diffAdded = s.diffRemoved = 0
@@ -1997,11 +2060,13 @@ async function refreshEnv($: EngineInterface, s: State, startCwd = '', wantDiff 
     s.rootPath = root
     s.folder = folderOf(root)
     const found = await readBranchAndDiff($, root, wantDiff)
+    if (s.clearGen !== gen) return
     s.branch = found.branch?.label ?? ''
     s.branchCopy = found.branch?.copy ?? ''
     s.diffAdded = found.added
     s.diffRemoved = found.removed
   } catch {
+    if (s.clearGen !== gen) return
     s.branch = s.branchCopy = ''
     s.diffAdded = s.diffRemoved = 0
   }
@@ -2051,8 +2116,11 @@ function recordAgentChildTask(s: State, agentId: string, task: FinishedTask) {
 }
 
 async function refreshAgents($: EngineInterface, s: State): Promise<boolean> {
+  const gen = s.clearGen
   try {
     const list = await $.agent.list()
+    // A /clear while the roster was in flight: that list belongs to the old conversation.
+    if (s.clearGen !== gen) return false
     const nextList: AgentSnapshot[] = list.map(a => {
       if (a.model) s.agentModels[a.id] = a.model
       return {
@@ -2128,9 +2196,10 @@ function finishBgTasks(s: State, notifications: TaskNotificationInfo[], now: num
 
 async function reconcileBgTasks($: EngineInterface, s: State): Promise<boolean> {
   if (!s.bgTasks.length) return false
+  const gen = s.clearGen
   try {
     const msgs = await $.session.messages({ last: 20 })
-    if (!Array.isArray(msgs)) return false
+    if (s.clearGen !== gen || !Array.isArray(msgs)) return false
     const notes: TaskNotificationInfo[] = []
     for (const msg of msgs) {
       if (msg.role !== 'user' || !msg.text) continue
@@ -2138,6 +2207,7 @@ async function reconcileBgTasks($: EngineInterface, s: State): Promise<boolean> 
     }
     if (!notes.length) return false
     const now = await $.clock.now()
+    if (s.clearGen !== gen) return false
     return finishBgTasks(s, notes, now)
   } catch {
     return false
@@ -2145,9 +2215,10 @@ async function reconcileBgTasks($: EngineInterface, s: State): Promise<boolean> 
 }
 
 async function refreshTaskHistory($: EngineInterface, s: State): Promise<void> {
+  const gen = s.clearGen
   try {
     const msgs = await $.session.messages({ last: 200 })
-    if (!Array.isArray(msgs)) return
+    if (s.clearGen !== gen || !Array.isArray(msgs)) return
     const notifMap = new Map<string, TaskNotificationInfo>()
     for (const msg of msgs) {
       if (msg.role !== 'user' || !msg.text) continue
@@ -2165,8 +2236,17 @@ async function refreshTaskHistory($: EngineInterface, s: State): Promise<void> {
         const input = record(use.input)
         const res = record(use.result)
         if (use.tool === 'Agent') {
-          const id = use.agentId || use.tool_use_id
-          if (activeAgentIds.has(id)) continue
+          // An async launch's own result only says it started: its ending is the
+          // terminal task notification, found under whichever id names the agent.
+          // The id a launch is known by: the record's, then the result's.
+          const isLaunch = res?.status === 'async_launched' || res?.status === 'remote_launched'
+          const ids = [use.agentId, res?.agentId, res?.taskId, use.tool_use_id]
+            .filter((v): v is string => typeof v === 'string' && v.length > 0)
+          const id = ids[0] ?? use.tool_use_id
+          if (ids.some(i => activeAgentIds.has(i))) continue
+          const agentNote = isLaunch ? ids.map(i => notifMap.get(i)).find(Boolean) : undefined
+          // A launch nothing has reported on has an unknown outcome: not Done, not listed.
+          if (isLaunch && !agentNote && !use.isError) continue
           const desc = typeof input?.description === 'string' ? input.description.trim() : ''
           const subType = typeof input?.subagent_type === 'string' ? input.subagent_type.trim() : ''
           const rawModel = s.agentModels[id] ?? (typeof input?.model === 'string' ? input.model.trim() : '')
@@ -2177,7 +2257,7 @@ async function refreshTaskHistory($: EngineInterface, s: State): Promise<void> {
             kind: 'Agent',
             label: desc || subType || 'Subagent',
             detail: [subType, modelLabel, use.agentId].filter(Boolean).join(' · ') || undefined,
-            status: use.isError ? 'failed' : 'completed',
+            status: agentNote?.status ?? (use.isError ? 'failed' : 'completed'),
             durationMs: typeof use.durationMs === 'number' ? use.durationMs : live?.durationMs,
           })
           continue
@@ -2495,7 +2575,9 @@ async function armFromPane($: EngineInterface, s: State, windowMs: number, clear
   const now = await $.clock.now()
   if (s.clearGen !== clearGen) return 'Canceled by /clear. Warming was not armed.'
   const armed = await startWindow($, s, windowMs, PING_AFTER_MS, clearGen)
-  return armed ? armedText(s, now, windowMs) : 'Canceled by /clear. Warming was not armed.'
+  return armed ? armedText(s, now, windowMs)
+    : s.clearGen !== clearGen ? 'Canceled by /clear. Warming was not armed.'
+    : 'Warming was turned off before it started.'
 }
 
 function renderContextPane(
@@ -3310,6 +3392,10 @@ export const register: Register = (on, options) => {
             s.paneBgOpen = false
             stopBgTicker(s)
           }
+          if (id === 'ttw-cache') {
+            s.paneWarmReviewSeq += 1
+            s.paneWarmConfirm = null
+          }
           await $.ui.close({ id })
           return
         }
@@ -3335,7 +3421,9 @@ export const register: Register = (on, options) => {
           s.bgTickCount = 0
           s.paneBgExpandedId = null
           await reconcileBgTasks($, s)
+          if (s.clearGen !== gen) return
           await refreshAgents($, s)
+          if (s.clearGen !== gen) return
           await refreshTaskHistory($, s)
           if (s.clearGen !== gen) return
           scheduleBgTick($, s, gen)
@@ -3349,6 +3437,15 @@ export const register: Register = (on, options) => {
   on('ui.close', { id: 'ttw-background' }, ($, e, next) => {
     s.paneBgOpen = false
     stopBgTicker(s)
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // Every way the Cache pane closes (the band toggle, its own Close, the host)
+  // raises this, and a review pending in it dies with the pane: a Confirm closure
+  // kept from before cannot arm after it.
+  on('ui.close', { id: 'ttw-cache' }, ($, e, next) => {
+    s.paneWarmReviewSeq += 1
+    s.paneWarmConfirm = null
     return next(e)
   }).catch(($, e, next) => next(e))
 
@@ -3468,6 +3565,11 @@ export const register: Register = (on, options) => {
   // When a /clear runs, session.end fires with reason 'clear'. Reset the session's
   // counters, disarm warming, and immediately publish so the line reflects the clean slate.
   on('session.end', async ($, e, next) => {
+    // Whatever the reason, this session's warming is over: revoke any arm that is
+    // still awaiting a write, so it cannot land a deadline, timer or ping afterwards.
+    s.warmGen += 1
+    s.deadline = 0
+    disarm(s)
     const r = await next(e)
     if (e.reason === 'clear') {
       const prevSid = s.sid
@@ -3488,6 +3590,7 @@ export const register: Register = (on, options) => {
     const words = String(e.args ?? '').trim().split(/\s+/).filter(Boolean)
     const now = await $.clock.now()
     if (s.clearGen !== gen) return { text: 'keepwarm canceled by /clear' }
+    const canceled = () => s.clearGen !== gen ? 'keepwarm canceled by /clear' : 'keepwarm was turned off before it started'
     if (words[0] === 'off') {
       await stop($, s, null)
       return { text: 'keepwarm is off' }
@@ -3496,11 +3599,11 @@ export const register: Register = (on, options) => {
       // Kept for parity with the Original Mod, but nothing arms itself here:
       // `always` only pre-arms this session, it is not remembered across them.
       const armed = await startWindow($, s, DEFAULT_WINDOW_MS, PING_AFTER_MS, gen)
-      return { text: armed ? `keepwarm on for ${fmtDuration(DEFAULT_WINDOW_MS)} this session. This mod never re-arms itself at session start, so run /ttw-keepwarm again in a new session.` : 'keepwarm canceled by /clear' }
+      return { text: armed ? `keepwarm on for ${fmtDuration(DEFAULT_WINDOW_MS)} this session. This mod never re-arms itself at session start, so run /ttw-keepwarm again in a new session.` : canceled() }
     }
     if (!words.length) {
       const armed = await startWindow($, s, DEFAULT_WINDOW_MS, PING_AFTER_MS, gen)
-      return { text: armed ? armedText(s, now, DEFAULT_WINDOW_MS) : 'keepwarm canceled by /clear' }
+      return { text: armed ? armedText(s, now, DEFAULT_WINDOW_MS) : canceled() }
     }
     if (words[0] !== 'status') {
       const window = parseDuration(words[0] ?? '')
@@ -3512,7 +3615,7 @@ export const register: Register = (on, options) => {
         every = period
       }
       const armed = await startWindow($, s, window, every, gen)
-      return { text: armed ? armedText(s, now, window) : 'keepwarm canceled by /clear' }
+      return { text: armed ? armedText(s, now, window) : canceled() }
     }
     return { text: s.deadline || s.stopped ? statusText(s, now) : 'keepwarm is off' }
   })
@@ -3618,7 +3721,7 @@ export const register: Register = (on, options) => {
       return r
     }
     if (typeof e.text !== 'string' || e.text.trimStart().startsWith('/')) return next(e)
-    await syncContextAfterCompact($, s, syncQueue, 'auto', gen, false, false)
+    await syncContextAfterCompact($, s, syncQueue, 'auto', gen, false, false, true)
     if (s.clearGen !== gen) return next(e)
     const now = await $.clock.now()
     if (s.clearGen !== gen) return next(e)
@@ -3708,7 +3811,6 @@ export const register: Register = (on, options) => {
     // cold write — a call to action — outlives its own turn by one, unlike the
     // notice from the prompt or the resume it supersedes.
     let notice: string | null = null
-    let refreshedFullInTurn = false
     if (u) {
       // Commit call count and generation speed only alongside measured turn usage so
       // a usage-less completion never pairs new calls with the previous turn's cache.
@@ -3729,19 +3831,26 @@ export const register: Register = (on, options) => {
       // is only the fallback for a host that reports no tokens.
       const write = u.cache_creation_input_tokens
       const turnPrompt = u.input_tokens + u.cache_read_input_tokens + write
+      // ONE authoritative occupancy reading, taken before anything is derived from
+      // it — the compaction inference, the cycle delta, the history point, the cold
+      // write exemption. The turn's summed usage is never occupancy: it is only
+      // cache telemetry. With no live tokens the engine's own full reading answers;
+      // only a one-call turn, whose sum is a single prompt, may stand in when even
+      // that is not there.
       const live = (await $.session.usage()).context.tokens
       if (s.clearGen !== gen) return r
-      if (typeof live === 'number' && live > 0) s.lastLiveTokens = live
-      if (live && live > 0) {
+      if (typeof live === 'number' && live > 0) {
+        s.lastLiveTokens = live
         s.ctx = live
         s.ctxSource = 'live'
-      } else if (turnPrompt > 0) {
-        s.ctx = turnPrompt
-        s.ctxSource = 'live'
       } else {
-        await refreshWindow($, s, false, true, gen)
+        const reading = await refreshWindow($, s, false, true, gen)
         if (s.clearGen !== gen) return r
-        refreshedFullInTurn = true
+        const got = reading != null && (reading.liveTokens != null || reading.bdTokens != null)
+        if (!got && s.calls <= 1 && turnPrompt > 0) {
+          s.ctx = turnPrompt
+          s.ctxSource = 'live'
+        }
       }
       // A compaction between turns is the one thing that shrinks the context
       // by half or more — a completed turn only ever grows it. Detected here
@@ -3820,8 +3929,18 @@ export const register: Register = (on, options) => {
     // the one thing set after the clear, so it stays until the next turn.
     s.notice = null
     if (notice) s.notice = notice
-    await refreshWindow($, s, false, !refreshedFullInTurn, gen)
+    // The window, threshold and free space are refreshed here, but the occupancy the
+    // turn's figures were derived from is pinned: a second reading must not move
+    // the runway out from under the delta and history point already drawn from it.
+    const pinnedCtx = s.ctx
+    const pinnedSource = s.ctxSource
+    await refreshWindow($, s, false, !u, gen)
     if (s.clearGen !== gen) return r
+    if (u && s.ctx !== pinnedCtx) {
+      s.ctx = pinnedCtx
+      s.ctxSource = pinnedSource
+      if (s.window > 0) s.percent = Math.round((pinnedCtx / s.window) * 100)
+    }
     s.lastCompletedCtx = s.ctx
     // The band's history: one reading per completed turn, oldest first.
     if (u) {

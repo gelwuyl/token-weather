@@ -120,7 +120,7 @@ function world(on: On, opts: {
    */
   root?: string | Error
   /** `$.vcs.detect` answer; default null, the authoritative "no repository here". */
-  vcs?: VcsDetectResult | Error
+  vcs?: VcsDetectResult | Error | (() => VcsDetectResult | null | Promise<VcsDetectResult | null>)
   /** `$.fs.read` answers by path; a path left out rejects as a missing file would. */
   files?: Record<string, string | Error>
   /**
@@ -135,16 +135,18 @@ function world(on: On, opts: {
   /** `$.vcs.diff` answer; default `{ base: 'head', files: [] }`. */
   diff?: VcsDiffResult | Error
   /** `$.agent.list()` answer; default `[]`. */
-  agents?: AgentInfo[]
+  agents?: AgentInfo[] | (() => AgentInfo[] | Promise<AgentInfo[]>)
   /** `$.session.messages()` answer; default `[]`. */
-  messages?: SessionMessage[]
+  messages?: SessionMessage[] | (() => SessionMessage[] | Promise<SessionMessage[]>)
+  /** Awaited before each `store.set` lands, so a test can hold one write while others run. */
+  beforeStoreSet?: (key: string) => Promise<void> | void
 } = {}) {
   const store = opts.store
   const sets: string[] = []
   const deletes: string[] = []
   if (store) {
     on('store.get', ($, e) => ({ value: store.get(e.key) }))
-    on('store.set', ($, e) => { sets.push(e.key); store.set(e.key, e.value); return { value: undefined } })
+    on('store.set', async ($, e) => { await opts.beforeStoreSet?.(e.key); sets.push(e.key); store.set(e.key, e.value); return { value: undefined } })
     on('store.delete', ($, e) => { deletes.push(e.key); store.delete(e.key); return { value: undefined } })
     on('store.keys', () => ({ value: [...store.keys()] }))
   } else {
@@ -258,10 +260,11 @@ function world(on: On, opts: {
     if (opts.root instanceof Error) throw opts.root
     return { value: opts.root ?? '/work' }
   })
-  on('vcs.detect', ($, e) => {
+  on('vcs.detect', async ($, e) => {
     detects.push(e.path)
     if (opts.vcs instanceof Error) throw opts.vcs
     // The hook answers the working copy itself, not a `{ value }`; null is "none here".
+    if (typeof opts.vcs === 'function') return await opts.vcs()
     return opts.vcs ?? null
   })
   on('vcs.diff', ($, e) => {
@@ -269,9 +272,9 @@ function world(on: On, opts: {
     if (opts.diff instanceof Error) throw opts.diff
     return opts.diff ?? { base: 'head', files: [] }
   })
-  on('agent.list', () => ({ value: opts.agents ?? [] }))
-  on('session.messages', ($, e) => {
-    const list = opts.messages ?? []
+  on('agent.list', async () => ({ value: (typeof opts.agents === 'function' ? await opts.agents() : opts.agents) ?? [] }))
+  on('session.messages', async ($, e) => {
+    const list = (typeof opts.messages === 'function' ? await opts.messages() : opts.messages) ?? []
     if (e?.after) {
       const idx = list.findIndex(m => m.uuid === e.after)
       return { value: idx >= 0 ? list.slice(idx + 1) : list }
@@ -3342,5 +3345,394 @@ describe('interactive panes (T9)', () => {
     summaryTokens = 295000
     await $.turn.complete(turn({ usage: usage({ input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 80 }) }))
     expect((await bandOf($))?.weatherLeft).toContain('295k / 512k (58%)')
+  })
+})
+
+// Stage B correctness: lifecycle races and occupancy agreement. Each answer below
+// is late on purpose, the way a slow host would be, so the test decides which of
+// two overlapping operations arrives first.
+describe('Stage B correctness races', () => {
+  const git = (branch: string): VcsDetectResult => ({
+    vcs: 'git', root: '/work', mainRoot: null, revision: 'abc1234', branch, defaultBranch: null, remote: null,
+  })
+  const envWorld = { live: { tokens: 200000 }, rawMax: 512000, root: '/work', vcs: git('main') }
+  const agentRow = (id: string, status: 'running' | 'completed'): AgentInfo => ({
+    id, type: 'judge', description: `Agent ${id}`, status, kind: 'local_agent', taskStatus: status,
+    label: `Agent ${id}`, startTime: START, cwd: '/work', tokenCount: 0, tokenSamples: [], hasRow: true,
+  })
+  const bgLabel = async ($: Engine) => (await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label
+  // Lets every chained await of an operation in flight run until it parks on a held answer.
+  const settle = async () => { for (let i = 0; i < 40; i++) await flush() }
+  // A promise a test settles by hand.
+  const latch = () => {
+    let open!: () => void
+    const gate = new Promise<void>(resolve => { open = resolve })
+    return { gate, open }
+  }
+  // Holds the deadline write of a warming window while `hold.on` is set.
+  const heldDeadlineWrite = () => {
+    const { gate, open } = latch()
+    const hold = { on: false }
+    return { hold, open, beforeStoreSet: async (key: string) => { if (hold.on && key === DEADLINE_KEY) await gate } }
+  }
+
+  // 1. Warming lifecycle ---------------------------------------------------------
+
+  test('/ttw-keepwarm off during an arm whose deadline write is still pending leaves nothing armed or persisted', async ($, on) => {
+    const clock = mock.clock(on, { now: START })
+    const store = new Map<string, unknown>()
+    const held = heldDeadlineWrite()
+    const w = world(on, { store, live: { tokens: 200000 }, beforeStoreSet: held.beforeStoreSet })
+    await $.session.start(session)
+    await $.turn.complete(turn())
+
+    held.hold.on = true
+    const arming = $.command.run(run('ttw-keepwarm', '6h'))
+    await flush()
+    const off = await $.command.run(run('ttw-keepwarm', 'off'))
+    expect(off).toEqual({ text: 'keepwarm is off' })
+    held.hold.on = false
+    held.open()
+    const armed = await arming
+    await flush()
+
+    // The older arm lost: it says so, leaves no deadline behind, and sets no timer.
+    expect(armed).toEqual({ text: 'keepwarm was turned off before it started' })
+    expect(store.has(DEADLINE_KEY)).toBe(false)
+    await clock.advance(7 * HOUR)
+    await flush()
+    expect(w.forks).toEqual([])
+    expect(w.status.at(-1)).toMatch(/^unarmed/)
+  })
+
+  test('session.end during an arm in flight revokes it, whatever the exit reason', async ($, on) => {
+    const clock = mock.clock(on, { now: START })
+    const store = new Map<string, unknown>()
+    const held = heldDeadlineWrite()
+    const w = world(on, { store, live: { tokens: 200000 }, beforeStoreSet: held.beforeStoreSet })
+    await $.session.start(session)
+    await $.turn.complete(turn())
+
+    held.hold.on = true
+    const arming = $.command.run(run('ttw-keepwarm', '6h'))
+    await flush()
+    await $.session.end({ reason: 'logout', sessionId: 'S1', resume: {} as any })
+    held.hold.on = false
+    held.open()
+    await arming
+    await flush()
+
+    expect(store.has(DEADLINE_KEY)).toBe(false)
+    await clock.advance(7 * HOUR)
+    await flush()
+    expect(w.forks).toEqual([])
+  })
+
+  test('/ttw-keepwarm off during a confirmed Cache pane arm cannot be overtaken by it', async ($, on) => {
+    const clock = mock.clock(on, { now: START })
+    const store = new Map<string, unknown>()
+    const held = heldDeadlineWrite()
+    const w = world(on, { store, ...envWorld, beforeStoreSet: held.beforeStoreSet })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const pane = await paneOf($, 'ttw-cache')
+    await pane.select('cache-win-select', '90m')
+    await pane.press('cache-warm-review')
+
+    held.hold.on = true
+    const confirming = pane.press('cache-warm-confirm')
+    await settle()
+    await $.command.run(run('ttw-keepwarm', 'off'))
+    held.hold.on = false
+    held.open()
+    await confirming
+    await settle()
+
+    expect(store.has(DEADLINE_KEY)).toBe(false)
+    await clock.advance(2 * HOUR)
+    await flush()
+    expect(w.forks).toEqual([])
+    expect(w.status.at(-1)).toBe('unarmed · session 200k, 99% hit')
+  })
+
+  test('closing the Cache pane from the band toggle revokes a pending warming review', async ($, on) => {
+    mock.clock(on, { now: START })
+    const w = world(on, { ...envWorld })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    await (await bandOf($))?.press('band-cache')
+    const pane = await paneOf($, 'ttw-cache')
+    await pane.press('cache-warm-review')
+    expect((await pane.read()).buttons.map(b => b.key)).toContain('cache-warm-confirm')
+
+    // Neither the pane's own Close nor a duration change: the band's second click closes it.
+    await (await bandOf($))?.press('band-cache')
+    expect(w.closedPanes).toEqual(['ttw-cache'])
+    await pane.unmount()
+    // Drawn afresh from what the mod holds, with no reopen to clear it.
+    const redrawn = await paneOf($, 'ttw-cache')
+    expect(redrawn.buttons.map(b => b.key)).not.toContain('cache-warm-confirm')
+    await redrawn.unmount()
+  })
+
+  // 2. /clear and delayed reads ----------------------------------------------------
+
+  test('an agent.list answered after /clear leaves the Background badge at zero', async ($, on) => {
+    mock.clock(on, { now: START })
+    const { gate, open } = latch()
+    let lists = 0
+    let spawned = false
+    on('agent.spawn', () => ({ model: MODEL, agentId: 'a1' }))
+    world(on, {
+      ...envWorld,
+      agents: async () => {
+        if (spawned && lists++ === 0) { await gate; return [agentRow('a1', 'running')] }
+        return []
+      },
+    })
+    await $.session.start(bandSession)
+
+    spawned = true
+    const spawning = $.agent.spawn({ prompt: 'audit' } as any)
+    await settle()
+    await $.session.end({ reason: 'clear', sessionId: 'S1', resume: {} as any })
+    open()
+    await spawning
+    await settle()
+
+    expect(await bgLabel($)).toBe(' 0 | 0 ')
+  })
+
+  test('a branch read answered after /clear cannot overwrite the reset environment', async ($, on) => {
+    mock.clock(on, { now: START })
+    const { gate, open } = latch()
+    let detects = 0
+    let hold = false
+    world(on, {
+      ...envWorld,
+      vcs: async () => {
+        if (hold && detects++ === 0) { await gate; return git('stale-branch') }
+        return git('fresh-branch')
+      },
+    })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+
+    hold = true
+    const completing = $.turn.complete(turn({ usage: usage() }))
+    await settle()
+    hold = false
+    await $.session.end({ reason: 'clear', sessionId: 'S1', resume: {} as any })
+    open()
+    await completing
+    await settle()
+
+    const branch = (await bandOf($))?.buttons.find(b => b.key === 'env-branch')?.label ?? ''
+    expect(branch).toContain('fresh-branch')
+    expect(branch).not.toContain('stale-branch')
+  })
+
+  test('transcript history read after /clear leaves the Background pane empty of the old conversation', async ($, on) => {
+    mock.clock(on, { now: START })
+    const { gate, open } = latch()
+    let held = false
+    let reads = 0
+    const old: SessionMessage[] = [{
+      role: 'assistant', text: '', toolUses: [
+        { tool_use_id: 'old-1', tool: 'Bash', input: { command: 'npm test', description: 'Old conversation test run' }, result: 'failed', isError: true },
+      ],
+    }]
+    world(on, {
+      ...envWorld,
+      messages: async () => {
+        if (held && reads++ === 0) { await gate; return old }
+        return []
+      },
+    })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn({ usage: usage() }))
+    const band = await bandOf($)
+
+    held = true
+    const opening = band?.press('env-bg')
+    await settle()
+    await $.session.end({ reason: 'clear', sessionId: 'S1', resume: {} as any })
+    open()
+    await opening
+    await settle()
+
+    const pane = await paneOf($, 'ttw-background')
+    expect(pane.text).not.toContain('Old conversation test run')
+  })
+
+  // 3. One occupancy reading per turn ---------------------------------------------
+
+  test('turn.complete derives runway and delta from one full reading, never from the summed turn usage', async ($, on) => {
+    mock.clock(on, { now: START })
+    let fullTokens = 213500
+    const w = world(on, {
+      live: {}, rawMax: 512000, breakdownTotalTokens: 288200, fullBreakdownTotalTokens: () => fullTokens,
+    })
+    await $.session.start(bandSession)
+    expect((await bandOf($))?.weatherLeft).toContain('213.5k / 512k (42%)')
+
+    // A multi-call turn: its summed usage reads the context once per call, so the
+    // aggregate input (600k) is not a size the context ever had.
+    fullTokens = 218000
+    const fullsBefore = w.usageArgs.filter(a => a?.breakdown === 'full').length
+    await $.turn.complete(turn({ usage: usage({ input_tokens: 600000, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 120 }) }))
+
+    expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(fullsBefore + 1)
+    expect((await bandOf($))?.weatherLeft).toContain('218k / 512k (43%)')
+    expect((await bandOf($))?.weatherLeft).not.toContain('600k')
+    const pane = await paneOf($, 'ttw-context')
+    await pane.press('ctx-toggle-turns')
+    const text = (await pane.read()).text
+    expect(text).toContain('T1 · +4.5k')
+    expect(text).not.toContain('386.5k')
+    // No compaction was inferred, and the cycle never restarted.
+    expect(text).toContain('Cycle #1 · since load')
+    expect(text).not.toContain('Compact')
+    await pane.unmount()
+  })
+
+  // 4. Ordinary prompts stay local -------------------------------------------------
+
+  test('an ordinary prompt never asks for a full breakdown, keeps the full reading, and infers no phantom compaction', async ($, on) => {
+    const clock = mock.clock(on, { now: START })
+    let summaryTokens = 288200
+    const w = world(on, {
+      live: {}, rawMax: 512000, breakdownTotalTokens: () => summaryTokens, fullBreakdownTotalTokens: 213500,
+    })
+    await $.session.start(bandSession)
+    expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(1)
+
+    // Well past the old two-second rule, with a summary on a different scale.
+    await clock.advance(10 * 1000)
+    summaryTokens = 160000
+    await $.prompt.submit(prompt('keep going'))
+    expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(1)
+    expect((await bandOf($))?.weatherLeft).toContain('213.5k / 512k (42%)')
+    const pane = await paneOf($, 'ttw-context')
+    expect((await pane.read()).text).toContain('Cycle #1 · since load')
+
+    // The summary itself halving is genuine shrink evidence, and still needs no full call.
+    await clock.advance(10 * 1000)
+    summaryTokens = 90000
+    await $.prompt.submit(prompt('and again'))
+    expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(1)
+    expect((await pane.read()).text).toContain('Cycle #2')
+    await pane.unmount()
+  })
+
+  // 5. Async Agent launches ---------------------------------------------------------
+
+  test('async Agent launches finish only on a terminal task notification, and never read as Done when they failed', async ($, on) => {
+    mock.clock(on, { now: START })
+    const launch = (tool_use_id: string, description: string, agentId: string, where: 'use' | 'result'): any => ({
+      tool_use_id, tool: 'Agent', input: { description, subagent_type: 'judge' },
+      result: { status: 'async_launched', agentId, description, prompt: 'p', outputFile: `/tmp/${agentId}.out` },
+      ...(where === 'use' ? { agentId } : {}),
+    })
+    const note = (id: string, status: string): SessionMessage => ({
+      role: 'user', toolUses: [],
+      text: `<task-notification><task-id>${id}</task-id><status>${status}</status></task-notification>`,
+    })
+    const messages: SessionMessage[] = [
+      {
+        role: 'assistant', text: '', toolUses: [
+          launch('tu-ok', 'Launch ok', 'ag-ok', 'use'),
+          launch('tu-fail', 'Launch failed', 'ag-fail', 'result'),
+          launch('tu-kill', 'Launch killed', 'ag-kill', 'use'),
+          launch('tu-stop', 'Launch stopped', 'ag-stop', 'result'),
+          launch('tu-none', 'Launch unreported', 'ag-none', 'use'),
+          {
+            tool_use_id: 'tu-sync', tool: 'Agent', input: { description: 'Sync done', subagent_type: 'judge' },
+            result: { status: 'completed', agentId: 'ag-sync', prompt: 'p', content: [] }, agentId: 'ag-sync',
+          } as any,
+        ],
+      },
+      note('ag-ok', 'completed'), note('ag-fail', 'failed'), note('ag-kill', 'killed'), note('ag-stop', 'stopped'),
+    ]
+    world(on, { ...envWorld, messages })
+    await $.session.start(bandSession)
+    const band = await bandOf($)
+    await band?.press('env-bg')
+
+    const pane = await paneOf($, 'ttw-background')
+    const lines = pane.text.split('\n')
+    expect(pane.text).toContain('▾ Finished 5')
+    expect(pane.text).not.toContain('Launch unreported')
+    // Completed outcomes are Done; failed, killed and stopped each say what they were.
+    expect(lines.filter(l => l === 'Done')).toHaveLength(2)
+    expect(lines.filter(l => l === 'Failed')).toHaveLength(1)
+    expect(lines).toContain('killed')
+    expect(lines).toContain('stopped')
+    for (const label of ['Launch ok', 'Launch failed', 'Launch killed', 'Launch stopped', 'Sync done']) {
+      expect(pane.text).toContain(label)
+    }
+  })
+
+  // 6. The live elapsed clock -------------------------------------------------------
+
+  describe('Background elapsed ticker', () => {
+    async function runningBash($: Engine, on: On) {
+      const clock = mock.clock(on, { now: START })
+      let releaseBash!: () => void
+      on('tool.call', { tool: 'Bash' }, async () => {
+        await new Promise<void>(resolve => { releaseBash = resolve })
+        return { result: { stdout: 'ok', stderr: '', interrupted: false } }
+      })
+      const w = world(on, { ...envWorld })
+      await $.session.start(bandSession)
+      const call = $.tool.call({ tool: 'Bash', command: 'sleep 9999', description: 'Long job' })
+      await flush()
+      await (await bandOf($))?.press('env-bg')
+      const tick = async (seconds: number) => {
+        for (let i = 0; i < seconds; i++) { await clock.advance(1000); await flush() }
+      }
+      return { clock, w, call, tick, release: () => releaseBash() }
+    }
+
+    test('keeps ticking past 300 ticks while the pane is up and work is running', async ($, on) => {
+      const { w, tick } = await runningBash($, on)
+      const pane = await paneOf($, 'ttw-background')
+      await tick(300)
+      const at300 = w.invalidations.length
+      await tick(5)
+      expect(w.invalidations.length - at300).toBeGreaterThanOrEqual(5)
+      expect((await pane.read()).text).toContain('5m 5s')
+    })
+
+    test('stops when the pane is hidden behind another', async ($, on) => {
+      const { w, tick } = await runningBash($, on)
+      await tick(3)
+      await (await bandOf($))?.press('weather-headroom')
+      await tick(2)
+      const settled = w.invalidations.length
+      await tick(10)
+      expect(w.invalidations.length).toBe(settled)
+    })
+
+    test('stops when the pane is closed', async ($, on) => {
+      const { w, tick } = await runningBash($, on)
+      await tick(3)
+      await (await bandOf($))?.press('env-bg')
+      expect(w.closedPanes).toEqual(['ttw-background'])
+      const settled = w.invalidations.length
+      await tick(10)
+      expect(w.invalidations.length).toBe(settled)
+    })
+
+    test('stops when nothing is running any more', async ($, on) => {
+      const { w, call, release, tick } = await runningBash($, on)
+      await tick(3)
+      release()
+      await call
+      await flush()
+      const settled = w.invalidations.length
+      await tick(10)
+      expect(w.invalidations.length).toBe(settled)
+    })
   })
 })

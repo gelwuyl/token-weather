@@ -84,10 +84,10 @@ The search halts once the bracket narrows to a two-minute margin, locking into t
 
 One unified `0.6.0` plugin serves both Windows and macOS using `$.session.info().platform` and an optional `environmentRow` plugin setting (`"auto" | "show" | "hide"`, default `"auto"`):
 
-- **Windows / non-macOS (`"auto"` or `"show"`):** Row 1 sits above Row 2 under one horizontal inset:
+- **Windows / non-macOS (`"auto"` or `"show"`):** Row 1 sits above Row 2 (`paddingX: 0`, `gap: 'xs'`):
 
 ```text
-📁  observatory  ·  <branch-svg> feat/env-band          +12 −3  Background 2|1  Cache
+📁  observatory  ·  <branch-svg> feat/env-band    2 | 1  Cache          +12 −3
 ☁  Cloudy  164.1k / 362k (45%)  ·  ▂▃▄  ·  ▲ +12k  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s
 ```
 
@@ -99,9 +99,9 @@ One unified `0.6.0` plugin serves both Windows and macOS using `$.session.info()
 
 On Row 1 (when shown):
 - **Folder & branch (left):** The folder is the last segment of the **session's project root**, including its own worktree, not the main checkout. Pressing it copies the full root path. The branch button (with an outline branch `Svg` on Desktop or `🌿` on terminal) copies the full branch name; detached Git HEAD is shown as `@1b1279d` and copies `1b1279d` without the decorative `@`. A folder outside a repository has no branch button or separator. If the host reports no root, Row 1 is omitted and `[Cache]` moves to Row 2.
-- **Diff counts (right):** `+added −removed` from `$.vcs.diff` (`isStatOnly: true`), with a bounded `git diff --numstat HEAD` fallback when `$.vcs.detect` is unavailable (never after an authoritative no-repo answer). Hidden when both counts are zero or when the pane narrows below the Row 1 diff budget.
-- **`Background x|y` (right):** `x` counts active subagents/teammates (`pending`, `running`, `waiting`) from `$.agent.list()`; `y` counts running background shells and monitors tracked best-effort since plugin load via `tool.call` (`Bash`, `Monitor`, `TaskStop`) and `task-notification` events (pre-load shells, Terminal panel tabs, and Workflow workers are excluded). Pressing it opens the read-only **Background tasks** pane showing `Running` tasks (active subagents with model name, running background shells/monitors, and main-loop in-flight calls with a live elapsed ticker) plus a collapsible `Finished` history reconstructed from `$.session.messages()` (with subagent child calls nested inside their parent agent card).
-- **`Cache` (right, or end of Row 2 on macOS):** Opens the **Cache** pane with live context/cache summary, three structured action rows (`View report`, `Run diagnostic`, and `Window` `Select` + `Review warming`), and explicit two-step confirmation before arming `/ttw-keepwarm` (never auto-arms on open).
+- **`[ x | y ]` (left-aligned after branch, `env-actions` `gap: 1`):** Bold `x` counts active subagents/teammates (`pending`, `running`, `waiting`) from `$.agent.list()`; bold `y` counts running background shells and monitors tracked best-effort since plugin load via `tool.call` (`Bash`, `Monitor`, `TaskStop`) and `task-notification` events (pre-load shells, Terminal panel tabs, and Workflow workers are excluded). Pressing it toggles the read-only **Background tasks** pane showing `Running` tasks (active subagents with model name, running background shells/monitors, and main-loop in-flight calls with a live elapsed ticker) plus a collapsible `Finished` history reconstructed from `$.session.messages()` (with subagent child calls nested inside their parent agent card).
+- **`Cache` (after `[ x | y ]`, or end of Row 2 on macOS):** Toggles the **Cache** pane with live context/cache summary, three structured action rows (`View report`, `Run diagnostic`, and `Window` `Select` + `Review warming`), and explicit two-step confirmation before arming `/ttw-keepwarm` (never auto-arms on open).
+- **Diff counts (right-aligned):** `+added −removed` from `$.vcs.diff` (`isStatOnly: true`), with a bounded `git diff --numstat HEAD` fallback when `$.vcs.detect` is unavailable (never after an authoritative no-repo answer). Hidden when both counts are zero or when the pane narrows below the Row 1 diff budget.
 
 Long labels shorten to keep Row 1 on one line; their accessible names and copy payloads remain complete. Environment readings refresh at start, after a completed main turn, and on `/clear`, including while warming is armed. A host directory move appears at the next refresh. A shell-only `cd` does not change the session project root.
 
@@ -119,7 +119,7 @@ The composer is where intent becomes a prompt. The band sits directly above it, 
 
 - **Context waterline (Desktop):** A muted `Follow forecast` background tint fills the outer card proportionally to `ctx / window` (`waterline-bleed` split by `usedW : 1000 - usedW` behind `band-content`), paired with a bottom `Svg` track (`height: 20` at `bottom: -1` so its top slice sits flush on the card border) showing the measured fill, a white compaction tick at `compactAt / window`, and an `Edge pulse + sweep` animation (feathered `<linearGradient>` clipped inside the fill) active only while the model is working (`isWorking`). On `terminal`, a plain `Box`/`Text` track renders instead.
 - **Live mid-turn fill:** Main-loop `turn.step` updates live `ctx` and `percent` as each model call completes, while sparkline, trend, turn cache, speed, and session totals update on `turn.complete`.
-- **Interactive panes:** Pressing `<to go>` toggles the read-only **Context and compaction** pane (never runs `/compact`); pressing `Background x|y` toggles **Background tasks**; pressing `Cache` toggles **Cache** (clicking an already-shown pane closes it).
+- **Interactive panes:** Pressing `<to go>` toggles the read-only **Context and compaction** pane (never runs `/compact`); pressing `[ x | y ]` toggles **Background tasks**; pressing `Cache` toggles **Cache** (clicking an already-shown pane closes it).
 
 **Slots with no data are omitted, never left blank; `·` separates slots and `/` separates fields within one.** Token counts use `k` or `M`, to one decimal place, trailing `.0` dropped.
 
@@ -287,7 +287,7 @@ export const RATES: Record<string, Rates> = {
 
 ## Privacy and limits
 
-- **Local token counts and the engine's free context breakdown.** That is what the readout is built from.
+- **Local token counts and the engine's context breakdown.** When the host omits `context.tokens` (for example on zero-input gateway responses), the band falls back to `breakdown: 'full'` on session start, turn completion, and compaction sync (never mid-turn on `turn.step` or ordinary prompts).
 - **Diagnostics print no settings values.**
 - **No automatic warming, and no provider probe.** An explicitly armed `/ttw-keepwarm` window does send model requests.
 - **Prompt-cache observations do not establish an OpenRouter response-cache hit.** This plugin neither controls nor reports that separate cache's TTL or HIT/MISS.

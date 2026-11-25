@@ -38,10 +38,10 @@ A staged folder or successful validation is not a successful load. A successful
 load notice is not proof of correct paint or clipboard delivery either.
 
 Inspect the native composer:
-- On Windows/non-macOS, Row 1 shows folder, branch `Svg`, diff counts (hidden
-  when narrow), bold `Background x|y`, and `Cache` on one line above Row 2; on
-  macOS (or `environmentRow: "hide"`), Row 1 is omitted and `Cache` sits at the
-  end of Row 2 after `tok/s`.
+- On Windows/non-macOS, Row 1 shows folder, branch `Svg`, bold `[ x | y ]` and
+  `Cache` left-aligned after branch, and right-aligned diff counts (hidden when
+  narrow) on one line above Row 2; on macOS (or `environmentRow: "hide"`), Row 1
+  is omitted and `Cache` sits at the end of Row 2 after `tok/s`.
 - The `Follow forecast` waterline tint `Box` clips cleanly inside the band's
   rounded corners, and the bottom `Svg` track stretches full width with the
   white compaction tick and `Edge pulse + sweep` motion while working.
