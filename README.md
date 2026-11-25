@@ -53,8 +53,9 @@ claude plugin install token-tax-weather@token-tax-weather
   ```
   The call is tool-less, routed through your session's existing authenticated path, and the trailing ping word is never cached.
 - **Survival is verified empirically, never assumed.** The reply returns the engine's verified token counts:
-  - `read > 0` and `write < 10% read`: The prefix was served warm; the window remains safely armed.
-  - `read 0` or a write comparable to the read: The cache has evaporated; the window disarms immediately, logging `the cache was gone` to the status line and `/ttw-cache-tax`.
+  - `read > 0` and `write < 10% read`: The prefix was served warm; the window remains safely armed and records the proven idle gap.
+  - `read 0` and `write 0`: The provider cached nothing at all, so the window disarms immediately.
+  - Cold write (`write >= 10% read`): The cache had expired; the window halves the interval and keeps searching down to the 1-minute floor, disarming only if the cache already expires at or below 1 minute.
 
 ### How the ping interval converges
 
@@ -144,7 +145,7 @@ The composer is where intent becomes a prompt. The band sits directly above it, 
 ☁  Cloudy  164.1k / 362k (46%)    1 call / cache 0 / 0%
 ```
 
-- **Every percentage in the band shares the window as its single denominator**, preventing misleading mental conversions across varying bases.
+- **Context fill and headroom percentages share the window as their single denominator**, preventing misleading mental conversions across varying bases, while turn cache hit `%` measures cache reads against that turn's prompt tokens.
 - **Only the sparkline and trend drop under narrow viewports.** Concrete metrics remain anchored for as long as terminal width allows.
 - **The turn cache slot unifies three interdependent facts** — model calls, cache volume, and hit rate. Dividing cache volume by calls reveals the effective context carried per step.
 - **`cache` reports zero rather than fading into silence.** A cold turn explicitly prints `cache 0 / 0%`, confirming the cache served nothing rather than leaving the operator to wonder if telemetry dropped.
@@ -201,7 +202,7 @@ cold write 200.5k · $4.01 · unarmed
 ### The desktop and terminal form, while the band is drawing
 
 ```text
-<state> · [ends <clock>] · [ping] · [session <tokens>, <hit>% hit]
+<state> · [ends <clock>] · [ping] · [session <tokens>, <hit>% hit] · [unarmed when stopped]
 ```
 
 | # | Slot | Forms | Shown when | What it means |
@@ -217,7 +218,7 @@ on · ends 7:00pm · ping at 1:50pm · session 41.6M, 96% hit
 on · ends 7:00pm · ping at 2:40pm (held 50m) · session 41.6M, 96% hit
 on · ends 7:00pm · ping at 2:15pm (went at 50m) · session 41.6M, 96% hit
 on · ends 7:00pm · ping after first turn
-stopped: ping not sent (nothing-to-fork) · session 41.6M, 96% hit
+stopped: ping not sent (nothing-to-fork) · session 41.6M, 96% hit · unarmed
 ```
 
 **The session slot pairs cumulative reads with cumulative hit rate.** Both figures accumulate across completed turns since `/clear` (`0, 0% hit` before the first cached turn) and work even when no model rates are configured. Rate discounts and dollar comparisons live in `/ttw-cache-tax` and the `Cache` pane.

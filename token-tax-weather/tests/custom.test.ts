@@ -6,7 +6,7 @@ import type {
   TurnCompleteInput, TurnUsage, UiCopyResult, VcsDetectResult, VcsDiffResult,
 } from 'claude-code'
 
-import { RATES, costSlotText, fmtClock, fmtShare, fmtSignedUsd, fmtSpeed, hitPct, ratesFor, savedPct, sessionSlotText } from '../hooks/register'
+import { RATES, costSlotText, fmtClock, fmtShare, fmtSignedUsd, fmtSpeed, hitPct, ratesFor, register, savedPct, sessionSlotText } from '../hooks/register'
 
 tier('user')
 
@@ -1182,64 +1182,62 @@ describe('the band above the prompt', () => {
     const band = await bandOf($, { columns: 120 })
     expect(band?.tree).toMatchObject({
       type: 'Box',
-      props: { key: 'band-root', flexDirection: 'column', paddingX: 1 },
+      props: { key: 'band-root', flexDirection: 'column', position: 'relative' },
       children: [
         {
           type: 'Box',
-          props: { key: 'waterline-frame', position: 'relative', flexDirection: 'column' },
+          props: { key: 'waterline-tint', position: 'absolute', top: -1, bottom: -1, left: -1, width: '55%', backgroundColor: 'rgba(124, 167, 233, 0.11)' },
+        },
+        {
+          type: 'Box',
+          props: { key: 'band-content', position: 'relative', flexDirection: 'column', paddingX: 1 },
           children: [
             {
               type: 'Box',
-              props: { key: 'waterline-tint', position: 'absolute', top: 0, bottom: 0, left: 0, width: '55%', backgroundColor: 'rgba(124, 167, 233, 0.11)' },
-            },
-            {
-              type: 'Box',
-              props: { key: 'band-content', position: 'relative', flexDirection: 'column' },
+              props: { key: 'env-row', flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'space-between', minWidth: 0 },
               children: [
                 {
                   type: 'Box',
-                  props: { key: 'env-row', flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'space-between', minWidth: 0 },
+                  props: { key: 'env-left', flexDirection: 'row', flexWrap: 'nowrap', flexShrink: 1, minWidth: 0 },
                   children: [
                     {
                       type: 'Box',
-                      props: { key: 'env-left', flexDirection: 'row', flexWrap: 'nowrap', flexShrink: 1, minWidth: 0 },
+                      props: { flexShrink: 1, minWidth: 0 },
+                      children: [{
+                        type: 'Button',
+                        props: { key: 'env-folder', label: '📁  proj', plain: true, dimColor: true },
+                        children: [{ type: 'Text', props: { dimColor: true, wrap: 'truncate-end' }, children: ['📁  proj'] }],
+                      }],
+                    },
+                    { type: 'Box', props: { flexShrink: 0 }, children: [{ type: 'Text', props: { dimColor: true }, children: ['  ·  '] }] },
+                    {
+                      type: 'Box',
+                      props: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 1 },
                       children: [
+                        { type: 'Svg', props: { alt: 'Branch', width: 14, height: 14 } },
                         {
-                          type: 'Box',
-                          props: { flexShrink: 1, minWidth: 0 },
-                          children: [{
-                            type: 'Button',
-                            props: { key: 'env-folder', label: '📁  proj', plain: true, dimColor: true },
-                            children: [{ type: 'Text', props: { dimColor: true, wrap: 'truncate-end' }, children: ['📁  proj'] }],
-                          }],
-                        },
-                        { type: 'Box', props: { flexShrink: 0 }, children: [{ type: 'Text', props: { dimColor: true }, children: ['  ·  '] }] },
-                        {
-                          type: 'Box',
-                          props: { flexShrink: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 1 },
-                          children: [
-                            { type: 'Svg', props: { alt: 'Branch', width: 14, height: 14 } },
-                            {
-                              type: 'Button',
-                              props: { key: 'env-branch', label: 'feat/x', plain: true, dimColor: true },
-                              children: [{ type: 'Text', props: { dimColor: true, wrap: 'truncate-end' }, children: ['feat/x'] }],
-                            },
-                          ],
+                          type: 'Button',
+                          props: { key: 'env-branch', label: 'feat/x', plain: true, dimColor: true },
+                          children: [{ type: 'Text', props: { dimColor: true, wrap: 'truncate-end' }, children: ['feat/x'] }],
                         },
                       ],
                     },
-                    {
-                      type: 'Box',
-                      props: { key: 'env-actions', flexDirection: 'row', flexShrink: 0 },
-                    },
                   ],
                 },
-                { type: 'Box', props: { key: 'weather-row', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 2 } },
+                {
+                  type: 'Box',
+                  props: { key: 'env-actions', flexDirection: 'row', flexShrink: 0 },
+                },
               ],
             },
+            { type: 'Box', props: { key: 'weather-row', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 2 } },
           ],
         },
-        { type: 'Svg', props: { height: 6, isInteractive: true } },
+        {
+          type: 'Box',
+          props: { key: 'waterline-track-wrap', position: 'relative', flexDirection: 'column' },
+          children: [{ type: 'Svg', props: { height: 6, isInteractive: true } }],
+        },
       ],
     })
     // The weather row pads nothing of its own: the column's inset is the only one.
@@ -1276,24 +1274,22 @@ describe('the band above the prompt', () => {
     expect(band?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'band-cache'])
     expect(band?.tree).toMatchObject({
       type: 'Box',
-      props: { key: 'band-root', flexDirection: 'column', paddingX: 1 },
+      props: { key: 'band-root', flexDirection: 'column', position: 'relative' },
       children: [
+        { type: 'Box', props: { key: 'waterline-tint', position: 'absolute', top: -1, bottom: -1, left: -1 } },
         {
           type: 'Box',
-          props: { key: 'waterline-frame', position: 'relative', flexDirection: 'column' },
-          children: [
-            { type: 'Box', props: { key: 'waterline-tint', position: 'absolute' } },
-            {
-              type: 'Box',
-              props: { key: 'band-content', position: 'relative', flexDirection: 'column' },
-              children: [{ type: 'Box', props: { key: 'weather-row', flexDirection: 'row' } }],
-            },
-          ],
+          props: { key: 'band-content', position: 'relative', flexDirection: 'column', paddingX: 1 },
+          children: [{ type: 'Box', props: { key: 'weather-row', flexDirection: 'row' } }],
         },
-        { type: 'Svg', props: { height: 6, isInteractive: true } },
+        {
+          type: 'Box',
+          props: { key: 'waterline-track-wrap', position: 'relative', flexDirection: 'column' },
+          children: [{ type: 'Svg', props: { height: 6, isInteractive: true } }],
+        },
       ],
     })
-    expect(isNode(band?.tree) ? band.tree.children : null).toHaveLength(2)
+    expect(isNode(band?.tree) ? band.tree.children : null).toHaveLength(3)
     expect(band?.text).toContain('☂  Showers  200k / 362k (55%)')
   })
 
@@ -1403,7 +1399,7 @@ describe('the band above the prompt', () => {
       { key: 'env-branch', label: 'feature/from-head' },
     ])
     expect(w.reads.map(fixturePath)).toContain('/work/.git/HEAD')
-    expect(w.runs).toEqual([])
+    expect(w.runs.filter(r => r.argv[1] !== 'diff')).toEqual([])
   })
 
   test('a worktree HEAD follows a relative gitdir pointer', async ($, on) => {
@@ -1420,7 +1416,26 @@ describe('the band above the prompt', () => {
     await $.turn.complete(turn())
     expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  session', 'worktree-branch'])
     expect(w.reads.map(fixturePath)).toContain('/repo/.git/worktrees/session/HEAD')
-    expect(w.runs).toEqual([])
+    expect(w.runs.filter(r => r.argv[1] !== 'diff')).toEqual([])
+  })
+
+  test('runs bounded git diff --numstat HEAD when vcs.detect fails and .git/HEAD supplies branch', async ($, on) => {
+    mock.clock(on, { now: START })
+    const w = world(on, {
+      live: { tokens: 200000 },
+      rawMax: 512000,
+      root: '/work',
+      vcs: new Error('not available'),
+      files: { '/work/.git/HEAD': 'ref: refs/heads/main\n' },
+      run: argv => argv[1] === 'diff'
+        ? { exitCode: 0, stdout: '12\t3\tsrc/a.ts\n8\t2\tsrc/b.ts\n' }
+        : { exitCode: 1, stdout: '' },
+    })
+    await $.session.start(bandSession)
+    const band = await bandOf($, { columns: 120 })
+    expect(envButtons(band).map(b => b.label)).toEqual(['📁  work', 'main'])
+    expect(w.runs.some(r => r.argv.join(' ') === 'git diff --numstat HEAD')).toBe(true)
+    expect(textElements(findByKey(band?.tree, 'env-diff')).map(shownText).join('')).toBe('+20 −5')
   })
 
   test('bounded Git commands require successful, untruncated output', async ($, on) => {
@@ -2190,6 +2205,31 @@ describe('waterline and mid-turn step updates (T7)', () => {
     expect(afterSub?.weatherLeft).toContain('250.1k / 512k (49%)')
   })
 
+  test('mid-turn turn.step preserves lastCompletedCtx compaction exemption on turn.complete', async ($, on) => {
+    mock.clock(on, { now: START })
+    const live = { tokens: 200000 }
+    const w = world(on, {
+      live,
+      rawMax: 512000,
+      stepUsage: () => ({
+        input_tokens: 100,
+        cache_read_input_tokens: 0,
+        cache_creation_input_tokens: 50000,
+        output_tokens: 40,
+      }),
+    })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn({ usage: usage({ cache_read_input_tokens: 200000 }) }))
+
+    // Compaction shrinks context from 200k to 50k before/during the next turn's step.
+    live.tokens = 50000
+    await callStep($, 0)
+    await $.turn.complete(turn({ usage: usage({ cache_read_input_tokens: 0, cache_creation_input_tokens: 50000 }) }))
+    expect(w.status.at(-1)).not.toContain('cold write')
+    const card = (await $.command.run(run('ttw-cache-tax', ''))).text ?? ''
+    expect(card).toContain('0 cold writes paid')
+  })
+
   test('desktop waterline renders forecast-matched tint, compaction tick, and pending pulse+sweep only while working', async ($, on) => {
     mock.clock(on, { now: START })
     world(on, { live: { tokens: 428900 }, rawMax: 512000 })
@@ -2211,7 +2251,7 @@ describe('waterline and mid-turn step updates (T7)', () => {
     const workingSvg = String(working?.svgs[0]?.source ?? '')
     expect(workingSvg).toContain('@keyframes sweep')
     expect(workingSvg).toContain('@keyframes pulse')
-    expect(workingSvg).toContain('clip-path="url(#ttw-fill)"')
+    expect(workingSvg).toContain('<g clip-path="url(#ttw-fill)"><rect class="s"')
   })
 
   test('terminal surface falls back to Box/Text waterline without Svg or hex background washes', async ($, on) => {
@@ -2299,7 +2339,12 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
       return { result: { stdout: 'ok', stderr: '', interrupted: false } }
     })
     on('tool.call', { tool: 'Monitor' }, () => ({ result: { taskId: 'mon-1', timeoutMs: 60000 } }))
-    on('tool.call', { tool: 'TaskStop' }, ($, e) => ({ result: { message: 'stopped', task_id: String((e as { task_id?: string }).task_id ?? ''), task_type: 'shell' } }))
+    // TaskStop denial or error must NOT remove a running task.
+    on('tool.call', { tool: 'TaskStop' }, ($, e) => {
+      const id = String((e as { task_id?: string }).task_id ?? '')
+      if (id === 'bash-1') return { deny: 'permission denied' }
+      return { result: { message: 'stopped', task_id: id, task_type: 'shell' } }
+    })
     const messages: SessionMessage[] = []
     const w = world(on, {
       live: { tokens: 200000 },
@@ -2313,8 +2358,19 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     await $.tool.call({ tool: 'Monitor', command: 'tail -f app.log', description: 'Tail log', timeout_ms: 60000 })
     expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|2')
 
-    // TaskStop removes mon-1 using snake_case task_id.
+    // Denied TaskStop leaves bash-1 running; allowed TaskStop removes mon-1.
+    await $.tool.call({ tool: 'TaskStop', task_id: 'bash-1' })
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|2')
     await $.tool.call({ tool: 'TaskStop', task_id: 'mon-1' })
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|1')
+
+    // Quoted <task-notification> XML inside user prose must NOT remove bash-1.
+    messages.push({
+      role: 'user',
+      text: 'Here is an example: <task-notification><task-id>bash-1</task-id><status>completed</status></task-notification>',
+      toolUses: [],
+    })
+    await $.turn.complete(turn())
     expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|1')
 
     // task-notification via prompt.submit removes bash-1 without hooking session.append.
@@ -2326,7 +2382,7 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|0')
     expect(w.invalidations.length).toBeGreaterThan(0)
 
-    // Re-add and verify turn.complete reconciles task-notification rows via $.session.messages.
+    // Re-add and verify turn.complete reconciles well-formed task-notification rows via $.session.messages.
     await $.tool.call({ tool: 'Bash', command: 'npm run watch', description: 'Watch tests' })
     expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|1')
     messages.push({
@@ -2365,6 +2421,7 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
       platform: 'macos',
       live: { tokens: 200000 },
       rawMax: 512000,
+      stepOutputTokens: 40,
       root: '/Users/dev/proj',
       vcs: { vcs: 'git', root: '/Users/dev/proj', mainRoot: null, revision: 'abc1234', branch: 'feat/mac', defaultBranch: null, remote: null },
       diff: { base: 'head', files: [{ path: 'a.ts', renamedFrom: null, added: 10, removed: 2, isBinary: false, isUntracked: false }] },
@@ -2376,11 +2433,14 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     expect(initial?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'band-cache'])
     expect(w.diffs).toEqual([])
 
+    await callStep($, 0)
     await $.turn.complete(turn())
     const afterTurn = await bandOf($, { columns: 120 })
     expect(findByKey(afterTurn?.tree, 'env-row')).toBeUndefined()
     expect(afterTurn?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'band-cache'])
     const rightNode = findByKey(afterTurn?.tree, 'weather-right')
+    expect(rightNode?.props).toMatchObject({ flexWrap: 'wrap', flexGrow: 1, justifyContent: 'flex-end' })
+    expect(afterTurn?.weatherRight).toContain('tok/s')
     expect(rightNode?.children?.at(-1)).toMatchObject({ type: 'Button', props: { key: 'band-cache', label: 'Cache' } })
   })
 
@@ -2477,13 +2537,19 @@ describe('interactive panes (T9)', () => {
     expect(widget.text).toContain('428.9k / 512k (84%)')
   })
 
-  test('clicking Background x|y opens read-only Background tasks pane with scope note', async ($, on) => {
+  test('clicking Background x|y opens read-only Background tasks pane with active agents prioritized and scope note', async ($, on) => {
     mock.clock(on, { now: START })
     on('tool.call', { tool: 'Bash' }, () => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bash-9' } }))
-    const agents: AgentInfo[] = [{
-      id: 'a1', type: 'Explore', description: 'Inspect hooks', status: 'running',
-      kind: 'local_agent', taskStatus: 'running', label: 'Inspect hooks', startTime: START, cwd: '/work', tokenCount: 0, tokenSamples: [], hasRow: true,
-    }]
+    const agents: AgentInfo[] = [
+      ...Array.from({ length: 12 }, (_, i) => ({
+        id: `done-${i}`, type: 'Explore', description: `Done ${i}`, status: 'completed' as const,
+        kind: 'local_agent' as const, taskStatus: 'completed' as const, label: `Done ${i}`, startTime: START, cwd: '/work', tokenCount: 0, tokenSamples: [], hasRow: true,
+      })),
+      {
+        id: 'a1', type: 'Explore', description: 'Inspect hooks', status: 'running',
+        kind: 'local_agent', taskStatus: 'running', label: 'Inspect hooks', startTime: START, cwd: '/work', tokenCount: 0, tokenSamples: [], hasRow: true,
+      },
+    ]
     const w = world(on, {
       live: { tokens: 200000 },
       rawMax: 512000,
@@ -2501,6 +2567,7 @@ describe('interactive panes (T9)', () => {
     const pane = await paneOf($, 'ttw-background')
     expect(pane.text).toContain('Subagents & teammates (1 active · via $.agent.list())')
     expect(pane.text).toContain('Explore — Inspect hooks · running')
+    expect(pane.text).toContain('Showing 12 of 13 subagents & teammates (active listed first).')
     expect(pane.text).toContain('Shells & monitors (1 running · tracked since load)')
     expect(pane.text).toContain('Bash — Dev server (bash-9)')
     expect(pane.text).toContain('pre-load shells, Terminal tabs, and Workflow workers are not listed')
@@ -2512,7 +2579,7 @@ describe('interactive panes (T9)', () => {
     expect(widget.text).toContain('Background 1|1')
   })
 
-  test('Cache pane runs report and diagnostic, and requires explicit confirmation before arming warming', async ($, on) => {
+  test('Cache pane shows live summary on open, runs report/diagnostic, and rejects stale or canceled warming confirmations', async ($, on) => {
     mock.clock(on, { now: START })
     const w = world(on, {
       live: { tokens: 200000 },
@@ -2529,8 +2596,10 @@ describe('interactive panes (T9)', () => {
     expect(w.forks).toEqual([])
     expect(w.status.at(-1)).toBe('unarmed · session 200k, 99% hit')
 
-    // View report and Run diagnostic inside the pane.
+    // Live context and last-turn cache summary appear immediately on open.
     const pane = await paneOf($, 'ttw-cache')
+    expect(pane.text).toContain('Context: 200k / 512k (39%) · 1 call / cache 200k / 99%')
+
     await pane.press('cache-report')
     expect((await pane.read()).text).toContain('200,000 tokens served from cache this turn')
 
@@ -2538,25 +2607,39 @@ describe('interactive panes (T9)', () => {
     expect((await pane.read()).text).toContain('Pricing diagnostic (read-only)')
     expect(w.forks).toEqual([])
 
-    // Review warming -> Cancel leaves warming unarmed.
+    // Review warming -> Cancel removes confirm button and leaves warming unarmed.
     await pane.press('cache-win-90m')
     await pane.press('cache-warm-review')
     expect((await pane.read()).buttons.map(b => b.key)).toContain('cache-warm-confirm')
-    expect(w.status.at(-1)).toBe('unarmed · session 200k, 99% hit')
-
     await pane.press('cache-warm-cancel')
+    expect((await pane.read()).buttons.map(b => b.key)).not.toContain('cache-warm-confirm')
     expect((await pane.read()).text).toContain('Canceled. Warming was not armed.')
     expect(w.status.at(-1)).toBe('unarmed · session 200k, 99% hit')
 
-    // Review warming -> Confirm arm arms the selected 90m window.
+    // Changing duration after review also revokes the pending confirmation.
     await pane.press('cache-warm-review')
-    await pane.press('cache-warm-confirm')
+    expect((await pane.read()).buttons.map(b => b.key)).toContain('cache-warm-confirm')
+    await pane.press('cache-win-6h')
+    expect((await pane.read()).buttons.map(b => b.key)).not.toContain('cache-warm-confirm')
+    expect(w.status.at(-1)).toBe('unarmed · session 200k, 99% hit')
+
+    // Closing after review revokes confirmation on reopen.
+    await pane.press('cache-warm-review')
+    await pane.press('cache-close')
+    await pane.unmount()
+    await band?.press('band-cache')
+    const afterClose = await paneOf($, 'ttw-cache')
+    expect(afterClose.buttons.map(b => b.key)).not.toContain('cache-warm-confirm')
+
+    // Review warming -> Confirm arm arms the selected 90m window, then Turn off disarms.
+    await afterClose.press('cache-win-90m')
+    await afterClose.press('cache-warm-review')
+    await afterClose.press('cache-warm-confirm')
     expect(w.status.at(-1)).toBe('on · ends 2:30pm · ping at 1:50pm · session 200k, 99% hit')
 
-    // Turn off warming from the pane.
-    await pane.press('cache-warm-off')
+    await afterClose.press('cache-warm-off')
     expect(w.status.at(-1)).toBe('unarmed · session 200k, 99% hit')
-    await pane.unmount()
+    await afterClose.unmount()
 
     const widget = await paneOf($, 'ttw-cache', { placement: 'widget' })
     expect(widget.text).toContain('Unarmed · session 200k, 99% hit')
@@ -2566,5 +2649,80 @@ describe('interactive panes (T9)', () => {
     await band?.press('band-cache')
     const reopened = await paneOf($, 'ttw-cache')
     expect(reopened.text).not.toContain('keepwarm is off')
+  })
+
+  test('confirmWarm rejects retained stale, canceled, duration-changed, and repeated closures', async () => {
+    const hooks: Array<{ event: string; matcher: unknown; fn: (...args: any[]) => any }> = []
+    const onMock = ((event: string, matcherOrFn: any, maybeFn?: any) => {
+      const fn = typeof matcherOrFn === 'function' ? matcherOrFn : maybeFn
+      const matcher = typeof matcherOrFn === 'function' ? undefined : matcherOrFn
+      hooks.push({ event, matcher, fn })
+      return { catch: () => {} }
+    }) as unknown as On
+    register(onMock, {})
+
+    const storeWrites: string[] = []
+    const fakeUi = {
+      Box: (props: any) => ({ type: 'Box', props, children: props.children ?? [] }),
+      Text: (props: any) => ({ type: 'Text', props, children: props.children ?? [] }),
+      Button: (props: any) => ({ type: 'Button', props, children: props.children ?? [] }),
+    }
+    const fake$ = {
+      clock: { now: async () => START, after: () => ({ cancel: () => {} }) },
+      store: {
+        get: async () => undefined,
+        set: async (k: string) => { storeWrites.push(k) },
+        delete: async () => {},
+      },
+      ui: {
+        resolve: () => fakeUi,
+        status: () => {},
+        invalidate: () => {},
+        close: async () => {},
+      },
+    }
+    const cacheHook = hooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'ttw-cache')
+    expect(cacheHook).toBeDefined()
+    const renderCache = () => cacheHook!.fn(fake$, { surface: 'desktop', component: 'Pane', requestId: 'ttw-cache', props: { placement: 'dock' } })
+    const findBtn = (node: any, key: string): any => {
+      if (!node || typeof node !== 'object') return undefined
+      if (node.type === 'Button' && node.props?.key === key) return node
+      for (const c of Array.isArray(node.children) ? node.children : []) {
+        const hit = findBtn(c, key)
+        if (hit) return hit
+      }
+      return undefined
+    }
+
+    // 1. Capture confirm closure, cancel, then invoke retained closure -> must NOT arm.
+    await findBtn(renderCache(), 'cache-warm-review').props.onPress()
+    const staleAfterCancel = findBtn(renderCache(), 'cache-warm-confirm').props.onPress
+    await findBtn(renderCache(), 'cache-warm-cancel').props.onPress()
+    await staleAfterCancel()
+    expect(storeWrites).toEqual([])
+    expect(JSON.stringify(renderCache())).toContain('Confirmation expired or canceled.')
+
+    // 2. Capture confirm closure, change duration, then invoke retained closure -> must NOT arm.
+    await findBtn(renderCache(), 'cache-warm-review').props.onPress()
+    const staleAfterDuration = findBtn(renderCache(), 'cache-warm-confirm').props.onPress
+    await findBtn(renderCache(), 'cache-win-90m').props.onPress()
+    await staleAfterDuration()
+    expect(storeWrites).toEqual([])
+
+    // 3. Capture confirm closure, close pane, then invoke retained closure -> must NOT arm.
+    await findBtn(renderCache(), 'cache-warm-review').props.onPress()
+    const staleAfterClose = findBtn(renderCache(), 'cache-warm-confirm').props.onPress
+    await findBtn(renderCache(), 'cache-close').props.onPress()
+    await staleAfterClose()
+    expect(storeWrites).toEqual([])
+
+    // 4. Valid confirm consumes the one-shot token; a second invocation does NOT re-arm.
+    await findBtn(renderCache(), 'cache-warm-review').props.onPress()
+    const validConfirm = findBtn(renderCache(), 'cache-warm-confirm').props.onPress
+    await validConfirm()
+    expect(storeWrites.length).toBeGreaterThan(0)
+    const writesAfterFirst = storeWrites.length
+    await validConfirm()
+    expect(storeWrites.length).toBe(writesAfterFirst)
   })
 })

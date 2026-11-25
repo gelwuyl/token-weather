@@ -106,6 +106,8 @@ export type State = {
   lastRequestAt: number
   lastModel: string | null
   ctx: number
+  /** Context size at the end of the last completed main turn, preserved across mid-turn `turn.step` updates for compaction detection. */
+  lastCompletedCtx: number
   /**
    * What the breakdown's own rows add up to, free space, compaction buffer and
    * deferred schemas aside. Kept only to be shown beside `ctx` on the card: the
@@ -222,9 +224,9 @@ export type State = {
   agentsList: AgentSnapshot[]
   /** Running background shells/monitors tracked best-effort since load via `tool.call` + `task-notification`. */
   bgTasks: BgTask[]
-  /** Interactive Cache pane state: selected warming window, confirmation step, and last output. */
+  /** Interactive Cache pane state: selected warming window, reviewed duration awaiting confirmation, and last output. */
   paneWarmWindowMs: number
-  paneWarmConfirm: boolean
+  paneWarmConfirmMs: number | null
   paneCacheOutput: string | null
   /**
    * The one-off line pinned on the status line ahead of the readout, or null for
@@ -490,6 +492,7 @@ export type ResumeFields = {
 /** /clear starts a new conversation in the same process; nothing priced before it still exists. */
 export function resetForClear(s: State) {
   s.ctx = 0
+  s.lastCompletedCtx = 0
   s.rowsTokens = 0
   s.lastRequestAt = 0
   s.coldWritePending = false
@@ -516,7 +519,7 @@ export function resetForClear(s: State) {
   s.agentsRunning = 0
   s.agentsList = []
   s.bgTasks = []
-  s.paneWarmConfirm = false
+  s.paneWarmConfirmMs = null
   s.paneCacheOutput = null
   disarm(s)
 }
@@ -524,7 +527,10 @@ export function resetForClear(s: State) {
 /** Applies a resumed session's fields to the state; returns the line to log, if any. */
 export function seedFromResume(s: State, e: ResumeFields, now: number): string | null {
   if (e.source !== 'resume' && e.source !== 'fork') return null
-  if (typeof e.context_tokens === 'number' && e.context_tokens > 0) s.ctx = e.context_tokens
+  if (typeof e.context_tokens === 'number' && e.context_tokens > 0) {
+    s.ctx = e.context_tokens
+    s.lastCompletedCtx = e.context_tokens
+  }
   if (typeof e.seconds_since_last_response === 'number') s.lastRequestAt = now - e.seconds_since_last_response * 1000
   if (typeof e.model === 'string') s.lastModel = e.model
   if (e.prompt_cache_likely_expired !== true || s.ctx < BIG_TOKENS) return null
@@ -694,7 +700,7 @@ function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: bo
     : ''
   const fill = usedW > 0 ? `<rect x="0" y="2" width="${usedW}" height="4" fill="${f.mark}"/>` : ''
   const pending = isWorking && usedW > 0
-    ? `<rect class="s" x="0" y="2" width="${sweepW}" height="4" fill="#ffffff" opacity="0.45" clip-path="url(#ttw-fill)"/><rect class="p" x="${Math.max(0, usedW - 7)}" y="2" width="${Math.min(7, usedW)}" height="4" fill="#ffffff"/>`
+    ? `<g clip-path="url(#ttw-fill)"><rect class="s" x="0" y="2" width="${sweepW}" height="4" fill="#ffffff" opacity="0.45"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="2" width="${Math.min(7, usedW)}" height="4" fill="#ffffff"/>`
     : ''
   const tick = limitX != null ? `<rect x="${limitX}" y="0" width="2" height="6" fill="#ffffff"/>` : ''
   const alt = s.compactAt != null && s.window > 0
@@ -1118,47 +1124,60 @@ function band(
         justifyContent: 'space-between',
         alignItems: 'center',
         columnGap: 2,
-        children: [weatherLeft, Box({ key: 'weather-right', flexDirection: 'row', alignItems: 'center', children: rightParts })],
+        children: [
+          weatherLeft,
+          Box({
+            key: 'weather-right',
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            flexGrow: 1,
+            justifyContent: 'flex-end',
+            alignItems: 'center',
+            children: rightParts,
+          }),
+        ],
       })
     : Box({ key: 'weather-row', flexDirection: 'row', children: [weatherLeft] })
   const ratio = s.window > 0 ? Math.min(1, Math.max(0, s.ctx / s.window)) : 0
   const pctWidth = `${Math.round(ratio * 100)}%`
   if (Svg) {
     const track = waterlineTrackSvg(s, f, Boolean(props.isWorking))
-    const frameChildren: RenderElement[] = []
+    const rootChildren: RenderElement[] = []
     if (ratio > 0) {
-      frameChildren.push(Box({
+      rootChildren.push(Box({
         key: 'waterline-tint',
         position: 'absolute',
-        top: 0,
-        bottom: 0,
-        left: 0,
-        width: pctWidth,
+        top: -1,
+        bottom: -1,
+        left: -1,
+        ...(ratio >= 0.995 ? { right: -1 } : { width: pctWidth }),
         backgroundColor: f.wash,
         children: [],
       }))
     }
-    // Position the foreground rows relatively after the absolute tint so CSS
-    // stacking paints text and buttons above the wash rather than behind it.
-    frameChildren.push(Box({
-      key: 'band-content',
-      position: 'relative',
-      flexDirection: 'column',
-      children: env ? [env, weather] : [weather],
-    }))
+    // Position foreground rows and track relatively after the absolute tint so
+    // CSS stacking paints text, buttons, and track above the wash while the
+    // negative offsets bleed into the host card's outer padding.
+    rootChildren.push(
+      Box({
+        key: 'band-content',
+        position: 'relative',
+        flexDirection: 'column',
+        paddingX: 1,
+        children: env ? [env, weather] : [weather],
+      }),
+      Box({
+        key: 'waterline-track-wrap',
+        position: 'relative',
+        flexDirection: 'column',
+        children: [Svg({ source: track.source, alt: track.alt, height: 6, isInteractive: true })],
+      }),
+    )
     return Box({
       key: 'band-root',
       flexDirection: 'column',
-      paddingX: 1,
-      children: [
-        Box({
-          key: 'waterline-frame',
-          position: 'relative',
-          flexDirection: 'column',
-          children: frameChildren,
-        }),
-        Svg({ source: track.source, alt: track.alt, height: 6, isInteractive: true }),
-      ],
+      position: 'relative',
+      children: rootChildren,
     })
   }
   const children: RenderElement[] = []
@@ -1480,7 +1499,7 @@ function card(s: State, now: number, surfaces: readonly RenderSurface[] | null):
 
 export function freshState(): State {
   return {
-    sid: '', deadline: 0, every: PING_AFTER_MS, warmAt: 0, coldAt: null, lastRequestAt: 0, lastModel: null, ctx: 0, rowsTokens: 0,
+    sid: '', deadline: 0, every: PING_AFTER_MS, warmAt: 0, coldAt: null, lastRequestAt: 0, lastModel: null, ctx: 0, lastCompletedCtx: 0, rowsTokens: 0,
     guard: 'warn', coldWritePending: false, misses: [], pending: null, last: null, stopped: null, lastRead: 0, lastPrompt: 0,
     readSession: 0, promptSession: 0, turns: 0, calls: 0, steps: 0,
     turnOut: 0, turnDurationMs: 0, speedToksPerSec: null, accumStepsOut: 0, accumStepsDurationMs: 0,
@@ -1489,7 +1508,7 @@ export function freshState(): State {
     history: [], now: 0, surface: '', notice: null,
     rootPath: '', folder: '', branch: '', branchCopy: '',
     platform: '', diffAdded: 0, diffRemoved: 0, agentsRunning: 0, agentsList: [], bgTasks: [],
-    paneWarmWindowMs: DEFAULT_WINDOW_MS, paneWarmConfirm: false, paneCacheOutput: null,
+    paneWarmWindowMs: DEFAULT_WINDOW_MS, paneWarmConfirmMs: null, paneCacheOutput: null,
   }
 }
 
@@ -1634,7 +1653,10 @@ async function readBranchAndDiff(
     return { branch, added, removed }
   }
   const headBranch = await branchFromHead($, root)
-  if (headBranch) return { branch: headBranch, added: 0, removed: 0 }
+  if (headBranch) {
+    const diff = wantDiff ? await diffFromGit($, root) : { added: 0, removed: 0 }
+    return { branch: headBranch, added: diff.added, removed: diff.removed }
+  }
   const gitBranch = await branchFromGit($, root)
   if (!gitBranch) return { added: 0, removed: 0 }
   const diff = wantDiff ? await diffFromGit($, root) : { added: 0, removed: 0 }
@@ -1689,11 +1711,19 @@ async function refreshAgents($: EngineInterface, s: State): Promise<boolean> {
   }
 }
 
-function extractTaskIdsFromText(text: string): string[] {
-  if (!text.includes('<task-notification>')) return []
+const TASK_NOTIFICATION_ENVELOPE = /^\s*(?:<task-notification>[\s\S]*?<\/task-notification>\s*)+$/
+const TASK_NOTIFICATION_BLOCK = /<task-notification>([\s\S]*?)<\/task-notification>/g
+const TERMINAL_TASK_STATUS = /<status>\s*(completed|failed|killed|stopped)\s*<\/status>/i
+
+function extractTaskIdsFromText(text: string, requireEnvelope = false): string[] {
+  if (requireEnvelope && !TASK_NOTIFICATION_ENVELOPE.test(text)) return []
   const ids: string[] = []
-  for (const m of text.matchAll(/<task-id>([^<]+)<\/task-id>/g)) {
-    if (m[1]) ids.push(m[1].trim())
+  for (const block of text.matchAll(TASK_NOTIFICATION_BLOCK)) {
+    const body = block[1] ?? ''
+    if (requireEnvelope && !TERMINAL_TASK_STATUS.test(body)) continue
+    for (const m of body.matchAll(/<task-id>([^<]+)<\/task-id>/g)) {
+      if (m[1]) ids.push(m[1].trim())
+    }
   }
   return ids
 }
@@ -1706,7 +1736,7 @@ async function reconcileBgTasks($: EngineInterface, s: State): Promise<boolean> 
     const done = new Set<string>()
     for (const msg of msgs) {
       if (msg.role !== 'user' || !msg.text) continue
-      for (const id of extractTaskIdsFromText(msg.text)) done.add(id)
+      for (const id of extractTaskIdsFromText(msg.text, true)) done.add(id)
     }
     if (!done.size) return false
     const before = s.bgTasks.length
@@ -1924,11 +1954,16 @@ function renderBackgroundPane(
   if (s.agentsList.length === 0) {
     children.push(Text({ dimColor: true, children: 'No subagents or teammates recorded.' }))
   } else {
-    for (const a of s.agentsList.slice(0, 12)) {
+    const ordered = [...s.agentsList].sort((a, b) =>
+      Number(ACTIVE_AGENT_STATUSES.has(b.status)) - Number(ACTIVE_AGENT_STATUSES.has(a.status)))
+    for (const a of ordered.slice(0, 12)) {
       children.push(Text({
         dimColor: !ACTIVE_AGENT_STATUSES.has(a.status),
         children: `${a.type} — ${a.description || a.id} · ${a.status}`,
       }))
+    }
+    if (ordered.length > 12) {
+      children.push(Text({ dimColor: true, children: `Showing 12 of ${ordered.length} subagents & teammates (active listed first).` }))
     }
   }
   children.push(Text({ bold: true, children: `Shells & monitors (${s.bgTasks.length} running · tracked since load)` }))
@@ -1937,6 +1972,9 @@ function renderBackgroundPane(
   } else {
     for (const t of s.bgTasks.slice(0, 12)) {
       children.push(Text({ children: `${t.kind} — ${t.label} (${t.id})` }))
+    }
+    if (s.bgTasks.length > 12) {
+      children.push(Text({ dimColor: true, children: `Showing 12 of ${s.bgTasks.length} tracked shells & monitors.` }))
     }
   }
   children.push(
@@ -1979,8 +2017,14 @@ function renderCachePane(
     })
   }
   const warmLabel = s.deadline ? `on (${warmingText(s, s.now)})` : s.stopped ? `stopped: ${s.stopped}` : 'unarmed'
+  const speed = fmtSpeed(s.speedToksPerSec)
+  const turnSummary = s.calls > 0 ? `${turnCacheText(s)}${speed ? ` · ${speed}` : ''}` : 'no completed turn yet'
+  const ctxSummary = s.window > 0
+    ? `Context: ${fmtTok(s.ctx)} / ${fmtTok(s.window)} (${s.percent}%) · ${turnSummary}`
+    : `Context: no window yet · ${turnSummary}`
   const children: RenderElement[] = [
     Text({ bold: true, children: 'Cache & warming' }),
+    Text({ children: ctxSummary }),
     Text({ dimColor: true, children: `Warming: ${warmLabel} · ${sess}` }),
     Text({ dimColor: true, children: 'Opening Cache never arms warming. Explicit confirmation is required before sending idle pings.' }),
     Box({
@@ -2008,7 +2052,7 @@ function renderCachePane(
       ],
     }),
   ]
-  if (s.paneWarmConfirm) {
+  if (s.paneWarmConfirmMs === s.paneWarmWindowMs) {
     children.push(
       Box({
         key: 'cache-confirm-row',
@@ -2071,7 +2115,10 @@ export const register: Register = (on, options) => {
     s.every = typeof savedEvery === 'number' && savedEvery >= MIN_PING_MS ? savedEvery : PING_AFTER_MS
     s.guard = savedGuard === 'warn' ? 'warn' : 'warn'
     const usage = await $.session.usage()
-    if (usage.context.tokens) s.ctx = usage.context.tokens
+    if (usage.context.tokens) {
+      s.ctx = usage.context.tokens
+      s.lastCompletedCtx = usage.context.tokens
+    }
     const taken = new Set((await $.command.list()).map(c => c.name))
     claimed.clear()
     const specs: CommandSpec[] = [
@@ -2134,7 +2181,7 @@ export const register: Register = (on, options) => {
       try {
         s.now = await $.clock.now()
         if (id === 'ttw-cache') {
-          s.paneWarmConfirm = false
+          s.paneWarmConfirmMs = null
           s.paneCacheOutput = null
         }
         if (id === 'ttw-background') {
@@ -2163,41 +2210,51 @@ export const register: Register = (on, options) => {
       report: async () => {
         const now = await $.clock.now()
         s.now = now
-        s.paneWarmConfirm = false
+        s.paneWarmConfirmMs = null
         s.paneCacheOutput = card(s, now, await liveSurfaces($))
         try { $.ui.invalidate('ui.render') } catch {}
       },
       diagnostic: async () => {
-        s.paneWarmConfirm = false
+        s.paneWarmConfirmMs = null
         s.paneCacheOutput = await refresh($, s)
         try { $.ui.invalidate('ui.render') } catch {}
       },
       selectWindow: ms => {
         s.paneWarmWindowMs = ms
+        s.paneWarmConfirmMs = null
         try { $.ui.invalidate('ui.render') } catch {}
       },
       reviewWarm: () => {
-        s.paneWarmConfirm = true
+        s.paneWarmConfirmMs = s.paneWarmWindowMs
         s.paneCacheOutput = `/ttw-keepwarm ${fmtDuration(s.paneWarmWindowMs)} can send billable idle pings. Confirm to arm.`
         try { $.ui.invalidate('ui.render') } catch {}
       },
       confirmWarm: async () => {
-        s.paneWarmConfirm = false
+        const reviewedMs = s.paneWarmConfirmMs
+        s.paneWarmConfirmMs = null
+        if (reviewedMs == null || reviewedMs !== s.paneWarmWindowMs) {
+          s.paneCacheOutput = 'Confirmation expired or canceled. Review warming again before arming.'
+          try { $.ui.invalidate('ui.render') } catch {}
+          return
+        }
         s.paneCacheOutput = await armFromPane($, s)
         try { $.ui.invalidate('ui.render') } catch {}
       },
       cancelWarm: () => {
-        s.paneWarmConfirm = false
+        s.paneWarmConfirmMs = null
         s.paneCacheOutput = 'Canceled. Warming was not armed.'
         try { $.ui.invalidate('ui.render') } catch {}
       },
       stopWarm: async () => {
-        s.paneWarmConfirm = false
+        s.paneWarmConfirmMs = null
         await stop($, s, null)
         s.paneCacheOutput = 'keepwarm is off'
         try { $.ui.invalidate('ui.render') } catch {}
       },
-      close: () => $.ui.close({ id: 'ttw-cache' }),
+      close: () => {
+        s.paneWarmConfirmMs = null
+        return $.ui.close({ id: 'ttw-cache' })
+      },
     })
   })
 
@@ -2350,7 +2407,7 @@ export const register: Register = (on, options) => {
     let notice: string | null = null
     if (u) {
       if (u.model) s.lastModel = u.model
-      const prev = s.ctx
+      const prev = s.lastCompletedCtx
       // A turn's usage is its responses summed, so a ten-step turn reports ten
       // reads of the context. The live window is the engine's figure; the sum
       // is only the fallback for a host that reports no tokens.
@@ -2398,6 +2455,7 @@ export const register: Register = (on, options) => {
     s.notice = null
     if (notice) s.notice = notice
     await refreshWindow($, s)
+    s.lastCompletedCtx = s.ctx
     // The band's history: one reading per completed turn, oldest first.
     s.history.push(s.ctx)
     if (s.history.length > HISTORY) s.history = s.history.slice(-HISTORY)
@@ -2437,6 +2495,8 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const r = await next(e)
     try {
+      if ('deny' in r && r.deny !== undefined) return r
+      if ('isError' in r && r.isError) return r
       const res = record(r.result)
       const id = typeof res?.backgroundTaskId === 'string' ? res.backgroundTaskId : ''
       if (id && !s.bgTasks.some(t => t.id === id)) {
@@ -2452,6 +2512,8 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'Monitor' }, async ($, e, next) => {
     const r = await next(e)
     try {
+      if ('deny' in r && r.deny !== undefined) return r
+      if ('isError' in r && r.isError) return r
       const res = record(r.result)
       const id = typeof res?.taskId === 'string' ? res.taskId : ''
       if (id && !s.bgTasks.some(t => t.id === id)) {
@@ -2467,9 +2529,12 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'TaskStop' }, async ($, e, next) => {
     const r = await next(e)
     try {
+      if ('deny' in r && r.deny !== undefined) return r
+      if ('isError' in r && r.isError) return r
       const res = record(r.result)
+      if (!res) return r
       const input = record(e)
-      const id = typeof res?.task_id === 'string' ? res.task_id
+      const id = typeof res.task_id === 'string' ? res.task_id
         : typeof input?.task_id === 'string' ? input.task_id : ''
       if (id) {
         const before = s.bgTasks.length
