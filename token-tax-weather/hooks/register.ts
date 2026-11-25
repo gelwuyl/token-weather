@@ -1185,7 +1185,7 @@ function envRow(
   const bgDisplay = ` ${bgX} | ${bgY} `
   const hasDiff = s.diffAdded > 0 || s.diffRemoved > 0
   const diffText = hasDiff ? `+${s.diffAdded} −${s.diffRemoved}` : ''
-  const baseRightWidth = (bgDisplay.length + ENV_CHROME) + ('Cache'.length + ENV_CHROME)
+  const baseRightWidth = (bgDisplay.length + ENV_CHROME) + 1 + ('Cache'.length + ENV_CHROME)
   const diffWidth = diffText ? diffText.length + 2 : 0
   const showDiff = Boolean(diffText) && room - (baseRightWidth + diffWidth + 2) >= 24
   const rightWidth = baseRightWidth + (showDiff ? diffWidth : 0)
@@ -1262,7 +1262,7 @@ function envRow(
     }),
     cacheButton(Button, openPane),
   ]
-  const actionsBox = Box({ key: 'env-actions', flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: 0, children: actionButtons })
+  const actionsBox = Box({ key: 'env-actions', flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: 1, children: actionButtons })
   const rowChildren: RenderElement[] = [leftBox, actionsBox]
   if (showDiff) {
     rowChildren.push(
@@ -1416,6 +1416,7 @@ function band(
         flexDirection: 'column',
         paddingX: 0,
         paddingBottom: 0,
+        gap: 'xs',
         children: [
           ...(env ? [Text({ children: ' ' })] : []),
           ...Array.from({ length: weatherRows }, () => Text({ children: ' ' })),
@@ -1470,6 +1471,7 @@ function band(
         right: 0,
         flexDirection: 'column',
         paddingX: 0,
+        gap: 'xs',
         children: env ? [env, weather] : [weather],
       }),
     )

@@ -544,9 +544,9 @@
       <div class="inspector-card" id="inspector">
         <div>
           <strong id="insName">band-sizer</strong><br>
-          <code id="insProps">paddingX: 1, paddingBottom: 0</code>
+          <code id="insProps">paddingX: 0, paddingTop: 0, paddingBottom: 0, gap: 'xs'</code>
         </div>
-        <div id="insDesc">Normal-flow spacer box that reserves the card's height. Setting <code>paddingTop: 0</code>, <code>paddingBottom: 0</code>, and omitting <code>gap</code> keeps the card as compact as possible above the bottom waterline track.</div>
+        <div id="insDesc">Normal-flow spacer box that reserves the card's height. Setting <code>paddingTop: 0</code>, <code>paddingBottom: 0</code>, and matching <code>gap: 'xs'</code> keeps the card compact while reserving exact clearance for <code>band-content</code> above the bottom waterline track.</div>
       </div>
     </div>
 
@@ -594,14 +594,14 @@
           <tr>
             <td><code>band-sizer</code></td>
             <td>Flow height reservation</td>
-            <td><code>paddingX: 0</code>, <code>paddingBottom: 0</code> (no <code>paddingTop</code>, no <code>gap</code>)</td>
-            <td>Reserves exact row height with zero extra horizontal or bottom padding.</td>
+            <td><code>paddingX: 0</code>, <code>paddingBottom: 0</code>, <code>gap: 'xs'</code> (no <code>paddingTop</code>)</td>
+            <td>Reserves exact row height and <code>'xs'</code> row gap with zero extra horizontal or bottom padding.</td>
           </tr>
           <tr>
             <td><code>band-content</code></td>
             <td>Interactive Row 1 + Row 2</td>
-            <td><code>position: 'absolute'</code>, <code>top: 0, left: 0, right: 0</code>, <code>paddingX: 0</code> (no <code>paddingY</code>, no <code>gap</code>)</td>
-            <td>Sits last in DOM order so buttons stay clickable above <code>waterline-bleed</code>, flush with the card's outer padding.</td>
+            <td><code>position: 'absolute'</code>, <code>top: 0, left: 0, right: 0</code>, <code>paddingX: 0</code>, <code>gap: 'xs'</code> (no <code>paddingY</code>)</td>
+            <td>Sits last in DOM order so buttons stay clickable above <code>waterline-bleed</code>, flush horizontally with <code>'xs'</code> vertical breathing room between Row 1 and Row 2.</td>
           </tr>
           <tr>
             <td><code>env-row</code></td>
@@ -612,8 +612,8 @@
           <tr>
             <td><code>env-actions</code></td>
             <td><code>[ X | Y ]</code> + <code>Cache</code></td>
-            <td><code>gap: 0</code>, <code>alignItems: 'center'</code></td>
-            <td>Zero extra gap between bold <code>[ X | Y ]</code> and <code>Cache</code> right after <code>env-branch</code>.</td>
+            <td><code>gap: 1</code>, <code>alignItems: 'center'</code></td>
+            <td>1-cell gap between bold <code>[ X | Y ]</code> and <code>Cache</code> right after <code>env-branch</code>.</td>
           </tr>
           <tr>
             <td><code>weather-row</code></td>
@@ -647,12 +647,12 @@
   const DEFAULTS = {
     sizerPaddingTop: 0,
     sizerPaddingBottom: 0,
-    sizerGap: 0,
+    sizerGap: 'xs',
     contentPaddingTop: 0,
     contentPaddingX: 0,
-    contentGap: 0,
+    contentGap: 'xs',
     envColumnGap: 2,
-    envActionsGap: 0,
+    envActionsGap: 1,
     weatherColumnGap: 2,
     bleedInset: -1,
     trackBottom: -1,
@@ -681,11 +681,11 @@
     },
     'band-sizer': {
       name: 'band-sizer',
-      desc: "Normal-flow spacer box that reserves the card's height. Setting paddingTop: 0, paddingBottom: 0, and omitting gap keeps the card as compact as possible above the bottom waterline track."
+      desc: "Normal-flow spacer box that reserves the card's height. Setting paddingTop: 0, paddingBottom: 0, and matching gap: 'xs' keeps the card compact while reserving exact clearance for band-content above the bottom waterline track."
     },
     'band-content': {
       name: 'band-content',
-      desc: 'Absolute overlay holding Row 1 (env-row) and Row 2 (weather-row). Placed last in DOM order so pointer clicks hit buttons instead of waterline-bleed. If its paddingTop or gap grows past band-sizer, Row 2 collides with the bottom track.'
+      desc: "Absolute overlay holding Row 1 (env-row) and Row 2 (weather-row) with gap: 'xs'. Placed last in DOM order so pointer clicks hit buttons instead of waterline-bleed. If its paddingTop or gap grows past band-sizer, Row 2 collides with the bottom track."
     },
     'env-row': {
       name: 'env-row (Row 1)',
@@ -693,11 +693,11 @@
     },
     'env-actions': {
       name: 'env-actions',
-      desc: 'Action cluster holding bold [ X | Y ] and Cache right after env-branch with gap: 0.'
+      desc: 'Action cluster holding bold [ X | Y ] and Cache right after env-branch with gap: 1.'
     },
     'weather-row': {
       name: 'weather-row (Row 2)',
-      desc: 'Bottom text row inside band-content. Sits directly under env-row with no extra gap, and wraps telemetry right-aligned when narrow.'
+      desc: "Bottom text row inside band-content. Sits 'xs' below env-row, and wraps telemetry right-aligned when narrow."
     },
     'waterline-bleed': {
       name: 'waterline-bleed',

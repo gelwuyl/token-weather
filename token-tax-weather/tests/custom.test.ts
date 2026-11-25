@@ -1218,7 +1218,7 @@ describe('the band above the prompt', () => {
       children: [
         {
           type: 'Box',
-          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 0, paddingBottom: 0 },
+          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 0, paddingBottom: 0, gap: 'xs' },
         },
         {
           type: 'Box',
@@ -1241,7 +1241,7 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 0 },
+          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 0, gap: 'xs' },
           children: [
             {
               type: 'Box',
@@ -1277,7 +1277,7 @@ describe('the band above the prompt', () => {
                 },
                 {
                   type: 'Box',
-                  props: { key: 'env-actions', flexDirection: 'row', flexShrink: 0, gap: 0 },
+                  props: { key: 'env-actions', flexDirection: 'row', flexShrink: 0, gap: 1 },
                 },
               ],
             },
@@ -1324,7 +1324,7 @@ describe('the band above the prompt', () => {
       children: [
         {
           type: 'Box',
-          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 0, paddingBottom: 0 },
+          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 0, paddingBottom: 0, gap: 'xs' },
         },
         {
           type: 'Box',
@@ -1341,7 +1341,7 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 0 },
+          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 0, gap: 'xs' },
           children: [{ type: 'Box', props: { key: 'weather-row', flexDirection: 'row' } }],
         },
       ],
@@ -1372,8 +1372,8 @@ describe('the band above the prompt', () => {
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    // Right actions take 20 cells + 2 gap = 22; 27 left cells leave 8 for names (4 each).
-    const edge = await bandOf($, { columns: 49 })
+    // Right actions take 21 cells (with gap: 1) + 2 gap = 23; 27 left cells leave 8 for names (4 each).
+    const edge = await bandOf($, { columns: 50 })
     expect(envShown(edge)).toEqual(['📁  a-v…', '  ·  ', 'fea…'])
   })
 
@@ -1382,7 +1382,7 @@ describe('the band above the prompt', () => {
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const under = await bandOf($, { columns: 48 })
+    const under = await bandOf($, { columns: 49 })
     expect(envShown(under)).toEqual(['📁  a-very-long-proje…'])
     expect(envButtons(under).map(b => b.key)).toEqual(['env-folder'])
   })
@@ -1393,7 +1393,7 @@ describe('the band above the prompt', () => {
     await $.session.start(bandSession)
     await $.turn.complete(turn())
     const narrow = await bandOf($, { columns: 37 })
-    expect(envShown(narrow)).toEqual(['📁  a-very…'])
+    expect(envShown(narrow)).toEqual(['📁  a-ver…'])
     expect(envRowOf(narrow)).toMatchObject({ type: 'Box', props: { flexDirection: 'row', flexWrap: 'nowrap' } })
     expect(envButtons(narrow).map(b => b.key)).toEqual(['env-folder'])
   })
