@@ -216,6 +216,7 @@ function world(on: On, opts: {
   })
   on('prompt.submit', ($, e) => { entered.push(e.text); return { text: e.text } })
   on('session.compact', ($, e) => ({ messages: e.messages }))
+  on('session.measure', ($, e) => ({ changed: e.changed }))
   on('session.end', ($, e) => ({ sessionId: e.sessionId }))
   on('ui.log', ($, e) => { logs.push(e.text); return { value: undefined } })
   on('ui.status', ($, e) => { status.push(e.text); return { value: undefined } })
@@ -263,7 +264,14 @@ function world(on: On, opts: {
     return opts.diff ?? { base: 'head', files: [] }
   })
   on('agent.list', () => ({ value: opts.agents ?? [] }))
-  on('session.messages', () => ({ value: opts.messages ?? [] }))
+  on('session.messages', ($, e) => {
+    const list = opts.messages ?? []
+    if (e?.after) {
+      const idx = list.findIndex(m => m.uuid === e.after)
+      return { value: idx >= 0 ? list.slice(idx + 1) : list }
+    }
+    return { value: list }
+  })
   on('ui.open', ($, e) => {
     openedPanes.push({ id: e.id, title: e.title })
     return { value: { isPlaced: true } }
@@ -3081,5 +3089,88 @@ describe('interactive panes (T9)', () => {
     await $.prompt.submit(prompt('continue'))
     const onPrompt = await bandOf($)
     expect(onPrompt?.text).toContain('222.9k / 512k (44%)')
+  })
+
+  test('session.measure, CommandOutput, prompt.submit /compact, delayed command.run, and openPane sync band and cycle without double-counting', async ($, on) => {
+    const clock = mock.clock(on, { now: START })
+    const live: { tokens?: number } = { tokens: 502700 }
+    let bdTokens = 502700
+    const messages: SessionMessage[] = [
+      { role: 'user', text: 'Inspect codebase', toolUses: [], uuid: 'u1' },
+      {
+        role: 'assistant',
+        text: 'Reading files.',
+        uuid: 'u2',
+        toolUses: [
+          { tool_use_id: 'r1', tool: 'Read', input: { file_path: 'register.ts' }, result: 'x'.repeat(40000) },
+        ],
+      },
+    ]
+    const w = world(on, { live, rawMax: 512000, breakdownTotalTokens: () => bdTokens, messages })
+    on('command.run', { command: 'compact' }, () => ({ text: 'Compacted session' }))
+    await $.session.start(bandSession)
+    expect((await bandOf($))?.text).toContain('502.7k / 512k (98%)')
+
+    // 1. session.measure catches compaction even when command.run never fired and transcript kept pre-compact rows.
+    live.tokens = undefined
+    bdTokens = 82200
+    await $.session.measure({ context: { window: 1000000 }, rateLimits: [], changed: ['context', 'cost'] })
+    const afterMeasure = await bandOf($)
+    expect(afterMeasure?.text).toContain('82.2k / 512k (16%)')
+    expect(afterMeasure?.text).toContain('409.8k (80.0%) to go')
+
+    // CommandOutput for compact upgrades the cycle label to manual without double-incrementing Cycle #2.
+    const cmdOut = await $.ui.mount({
+      plugin: 'token-tax-weather',
+      surface: 'desktop',
+      component: 'CommandOutput',
+      requestId: 'cmd-compact-1',
+      props: { command: 'compact', args: '', text: 'Compacted session', isErrored: false },
+    })
+    await clock.advance(10)
+    await flush()
+    await cmdOut.unmount()
+
+    await (await bandOf($))?.press('weather-headroom')
+    const paneAfterMeasure = await paneOf($, 'ttw-context')
+    expect(paneAfterMeasure.text).toContain('82.2k / 512k (16%)')
+    expect(paneAfterMeasure.text).toContain('Cycle #2 · manual /compact (-420.5k)')
+    expect(paneAfterMeasure.text).toContain('Counter reset after compaction')
+    await paneAfterMeasure.unmount()
+
+    // 2. Clicking headroom after an unannounced out-of-band compaction syncs BOTH the pane and the band.
+    live.tokens = 400000
+    bdTokens = 400000
+    await $.turn.complete(turn({ usage: usage({ cache_read_input_tokens: 400000, cache_creation_input_tokens: 0 }) }))
+    live.tokens = undefined
+    bdTokens = 150000
+    await (await bandOf($))?.press('weather-headroom')
+    const syncedBand = await bandOf($)
+    expect(syncedBand?.text).toContain('150k / 512k (29%)')
+    const syncedPane = await paneOf($, 'ttw-context')
+    expect(syncedPane.text).toContain('150k / 512k (29%)')
+    expect(syncedPane.text).toContain('Cycle #3')
+    await syncedPane.unmount()
+
+    // 3. Delayed command.run compact (usage updates 400ms after next(e) resolves) catches up via recheck timer.
+    await $.command.run(run('compact', ''))
+    bdTokens = 90000
+    await clock.advance(400)
+    await flush()
+    expect((await bandOf($))?.text).toContain('90k / 512k (18%)')
+
+    // 4. prompt.submit with /compact command refreshes after next(e) resolves.
+    bdTokens = 60000
+    await $.prompt.submit({ ...prompt('/compact'), command: { name: 'compact', args: '' } })
+    expect((await bandOf($))?.text).toContain('60k / 512k (12%)')
+
+    // 5. AbovePrompt isWorking true -> false without turn.complete triggers 50ms sync.
+    bdTokens = 45000
+    await bandOf($, { isWorking: true })
+    await bandOf($, { isWorking: false })
+    await clock.advance(50)
+    await flush()
+    expect((await bandOf($))?.text).toContain('45k / 512k (9%)')
+    expect(w.invalidations.length).toBeGreaterThan(0)
   })
 })

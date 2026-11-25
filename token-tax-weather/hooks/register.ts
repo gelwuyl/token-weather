@@ -8,6 +8,7 @@ import type {
   RenderElement,
   RenderSurface,
   SelectProps,
+  SessionMessage,
   SettingsReadArgs,
   SettingsSource,
   SvgProps,
@@ -168,11 +169,17 @@ export type State = {
   cycleCompactionKind: 'none' | 'manual' | 'inferred'
   cycleSavedTokens: number
   cycleStartMsgCount: number
+  cycleAfterUuid: string | undefined
   lastMsgCount: number
   cycleDrivers: CycleDriver[]
   recentTurns: RecentTurnRecord[]
   paneCtxShowTurns: boolean
   paneCtxVisited: boolean
+  compactCommandActive: boolean
+  seenCompactOutputs: string[]
+  wasWorking: boolean
+  turnCompleteSeq: number
+  workingStartTurnSeq: number
   /**
    * Model calls the last completed main turn made, from the engine's own step
    * index. A turn makes one model call per step, and the engine numbers a turn's
@@ -566,11 +573,17 @@ export function resetForClear(s: State) {
   s.cycleCompactionKind = 'none'
   s.cycleSavedTokens = 0
   s.cycleStartMsgCount = 0
+  s.cycleAfterUuid = undefined
   s.lastMsgCount = 0
   s.cycleDrivers = []
   s.recentTurns = []
   s.paneCtxShowTurns = false
   s.paneCtxVisited = false
+  s.compactCommandActive = false
+  s.seenCompactOutputs = []
+  s.wasWorking = false
+  s.turnCompleteSeq = 0
+  s.workingStartTurnSeq = 0
   s.calls = 0
   s.steps = 0
   s.turnOut = 0
@@ -900,7 +913,11 @@ function trendText(history: number[]): { text: string; delta: number } | null {
  * send one count request per tool and per memory file, which the standing
  * local-only constraint rules out.
  */
-async function refreshWindow($: EngineInterface, s: State, preferBreakdown = false) {
+async function refreshWindow(
+  $: EngineInterface,
+  s: State,
+  preferBreakdown = false,
+): Promise<{ liveTokens: number | null; bdTokens: number | null } | null> {
   try {
     const usage = await $.session.usage({ breakdown: 'summary' })
     const context = usage.context
@@ -942,7 +959,7 @@ async function refreshWindow($: EngineInterface, s: State, preferBreakdown = fal
         s.ctx = Math.round(s.window * (breakdown.percentage / 100))
         s.percent = Math.round(breakdown.percentage)
       }
-      return
+      return { liveTokens: live, bdTokens }
     }
     if (context.window > 0) {
       s.window = context.window
@@ -951,14 +968,91 @@ async function refreshWindow($: EngineInterface, s: State, preferBreakdown = fal
       }
       s.percent = Math.round(context.percent ?? (s.ctx / context.window) * 100)
       s.windowSource = null
+      s.free = 0
+      s.compactAt = null
+      return { liveTokens: typeof context.tokens === 'number' && context.tokens > 0 ? context.tokens : null, bdTokens: null }
     }
     // No breakdown means no free row and no threshold; a stale pair is worse than
     // an absent one, so both are cleared rather than kept.
     s.free = 0
     s.compactAt = null
+    return null
   } catch {
-    // No session bound, or a host that answers no breakdown: keep the last reading.
+    return null
   }
+}
+
+function syncContextAfterCompact(
+  $: EngineInterface,
+  s: State,
+  queue: { tail: Promise<void> },
+  kind: 'manual' | 'auto',
+  gen: number,
+  preferBreakdown = false,
+  publishOnChange = true,
+): Promise<boolean> {
+  const run = async (): Promise<boolean> => {
+    if (s.clearGen !== gen) return false
+    const prevCtx = s.ctx
+    const prevWindow = s.window
+    const prevCompactAt = s.compactAt
+    const prevPercent = s.percent
+    const usage = await refreshWindow($, s, preferBreakdown)
+    if (s.clearGen !== gen) return false
+    let msgs: SessionMessage[] | undefined
+    try {
+      const res = await $.session.messages({ last: 200 })
+      if (s.clearGen !== gen) return false
+      if (Array.isArray(res)) msgs = res
+    } catch {}
+    const msgCount = msgs ? msgs.length : s.lastMsgCount
+    const shrankMsgs = s.lastMsgCount > 2 && msgCount < s.lastMsgCount
+    const liveCleared = usage != null && usage.liveTokens == null && usage.bdTokens != null && prevCtx > 0 && s.ctx > 0 && s.ctx < prevCtx
+    const halved = prevCtx > 20000 && s.ctx > 0 && s.ctx < 0.5 * prevCtx
+    const isManual = kind === 'manual' || s.compactCommandActive
+    const manualDrop = isManual && prevCtx > 0 && s.ctx > 0 && s.ctx < prevCtx
+    const didCompact = manualDrop || halved || liveCleared || (shrankMsgs && prevCtx > 0 && s.ctx > 0 && s.ctx < prevCtx)
+    if (didCompact) {
+      const saved = prevCtx - s.ctx
+      const resolvedKind: 'manual' | 'inferred' = isManual ? 'manual' : 'inferred'
+      s.compactedPending = true
+      s.cycleNumber += 1
+      s.cycleStartCtx = s.ctx
+      s.cycleTurns = 0
+      s.cycleCompactionKind = resolvedKind
+      s.cycleSavedTokens = saved
+      s.cycleDrivers = []
+      s.recentTurns = [
+        { label: 'Compact', deltaCtx: -saved, hitPct: '—', topDriver: resolvedKind === 'manual' ? 'Manual /compact' : 'Compaction', isCompaction: true },
+        ...s.recentTurns,
+      ].slice(0, 6)
+      if (msgs) {
+        s.cycleStartMsgCount = msgs.length
+        s.lastMsgCount = msgs.length
+        s.cycleAfterUuid = msgs.at(-1)?.uuid
+      }
+      if (s.paneBgVisited) await refreshTaskHistory($, s)
+      if (s.clearGen !== gen) return false
+      if (publishOnChange) await publish($, s)
+      return true
+    }
+    if (isManual && s.compactedPending && s.cycleTurns === 0 && s.cycleCompactionKind === 'inferred') {
+      s.cycleCompactionKind = 'manual'
+      if (s.recentTurns[0]?.isCompaction) {
+        s.recentTurns = [{ ...s.recentTurns[0], topDriver: 'Manual /compact' }, ...s.recentTurns.slice(1)]
+      }
+      if (publishOnChange) await publish($, s)
+      return false
+    }
+    if (msgs && s.lastMsgCount === 0) s.lastMsgCount = msgs.length
+    if (publishOnChange && (s.ctx !== prevCtx || s.window !== prevWindow || s.compactAt !== prevCompactAt || s.percent !== prevPercent)) {
+      await publish($, s)
+    }
+    return false
+  }
+  const nextRun = queue.tail.then(run, run)
+  queue.tail = nextRun.then(() => {}, () => {})
+  return nextRun
 }
 
 // Terminal cells a character takes: two for emoji and East Asian wide forms, one
@@ -1658,7 +1752,8 @@ export function freshState(): State {
     guard: 'warn', coldWritePending: false, misses: [], pending: null, last: null, stopped: null, lastRead: 0, lastPrompt: 0,
     readSession: 0, promptSession: 0, inputSession: 0, outputSession: 0, writeSession: 0, turns: 0, calls: 0, steps: 0,
     cycleNumber: 1, cycleStartCtx: 0, cycleTurns: 0, cycleCompactionKind: 'none', cycleSavedTokens: 0,
-    cycleStartMsgCount: 0, lastMsgCount: 0, cycleDrivers: [], recentTurns: [], paneCtxShowTurns: false, paneCtxVisited: false,
+    cycleStartMsgCount: 0, cycleAfterUuid: undefined, lastMsgCount: 0, cycleDrivers: [], recentTurns: [], paneCtxShowTurns: false, paneCtxVisited: false,
+    compactCommandActive: false, seenCompactOutputs: [], wasWorking: false, turnCompleteSeq: 0, workingStartTurnSeq: 0,
     turnOut: 0, turnDurationMs: 0, speedToksPerSec: null, accumStepsOut: 0, accumStepsDurationMs: 0,
     owns: false,
     window: 0, percent: 0, windowSource: null, free: 0, compactAt: null,
@@ -2048,6 +2143,7 @@ async function refreshTaskHistory($: EngineInterface, s: State): Promise<void> {
       }
     }
     s.transcriptTasks = parsed.reverse().slice(0, 50)
+    if (s.lastMsgCount === 0) s.lastMsgCount = msgs.length
   } catch {}
 }
 
@@ -2069,38 +2165,73 @@ function driverBucket(tool: string): string {
   return 'Other tool outputs'
 }
 
+function computeDrivers(slice: readonly SessionMessage[]): CycleDriver[] {
+  const totals = new Map<string, number>()
+  const add = (name: string, chars: number) => {
+    if (chars <= 0) return
+    totals.set(name, (totals.get(name) ?? 0) + chars)
+  }
+  for (const msg of slice) {
+    if (typeof msg.text === 'string' && msg.text) add('Messages (chat)', msg.text.length)
+    if (msg.role === 'assistant' && Array.isArray(msg.toolUses)) {
+      for (const use of msg.toolUses) {
+        const chars = textSizeOf(use.text) + textSizeOf(use.result) + textSizeOf(use.input)
+        add(driverBucket(use.tool), chars)
+      }
+    }
+  }
+  return [...totals.entries()]
+    .map(([name, chars]) => ({ name, tokens: Math.round(chars / 4) }))
+    .filter(d => d.tokens > 0)
+    .sort((a, b) => b.tokens - a.tokens)
+    .slice(0, 4)
+}
+
 async function refreshCycleDrivers(
   $: EngineInterface,
   s: State,
   expectedGen = s.clearGen,
-): Promise<{ msgCount: number; shrank: boolean; topDriver: string }> {
+): Promise<{
+  msgCount: number
+  shrank: boolean
+  topDriver: string
+  lastTurnDrivers: CycleDriver[]
+  lastTurnCount: number
+  beforeLastTurnUuid: string | undefined
+}> {
   try {
-    const msgs = await $.session.messages({ last: 200 })
-    if (s.clearGen !== expectedGen || !Array.isArray(msgs)) {
-      return { msgCount: s.lastMsgCount, shrank: false, topDriver: 'Messages' }
-    }
-    const shrank = s.lastMsgCount > 2 && msgs.length < s.lastMsgCount
-    if (shrank) s.cycleStartMsgCount = Math.min(1, msgs.length)
-    else if (msgs.length < s.cycleStartMsgCount) s.cycleStartMsgCount = 0
-    const slice = msgs.slice(s.cycleStartMsgCount)
-    const totals = new Map<string, number>()
-    const add = (name: string, chars: number) => {
-      if (chars <= 0) return
-      totals.set(name, (totals.get(name) ?? 0) + chars)
-    }
-    for (const msg of slice) {
-      if (typeof msg.text === 'string' && msg.text) add('Messages (chat)', msg.text.length)
-      if (msg.role === 'assistant' && Array.isArray(msg.toolUses)) {
-        for (const use of msg.toolUses) {
-          const chars = textSizeOf(use.text) + textSizeOf(use.result) + textSizeOf(use.input)
-          add(driverBucket(use.tool), chars)
-        }
+    let slice: SessionMessage[] | undefined
+    let msgCount = s.lastMsgCount
+    let shrank = false
+    if (s.cycleAfterUuid) {
+      const afterRes = await $.session.messages({ after: s.cycleAfterUuid })
+      if (s.clearGen !== expectedGen) {
+        return { msgCount: s.lastMsgCount, shrank: false, topDriver: 'Messages', lastTurnDrivers: [], lastTurnCount: 0, beforeLastTurnUuid: undefined }
+      }
+      if (Array.isArray(afterRes)) {
+        slice = afterRes
+      } else {
+        s.cycleAfterUuid = undefined
       }
     }
-    // Estimate the top driver of the most recent turn in the slice.
+    if (!slice) {
+      const msgs = await $.session.messages({ last: 200 })
+      if (s.clearGen !== expectedGen || !Array.isArray(msgs)) {
+        return { msgCount: s.lastMsgCount, shrank: false, topDriver: 'Messages', lastTurnDrivers: [], lastTurnCount: 0, beforeLastTurnUuid: undefined }
+      }
+      shrank = s.lastMsgCount > 2 && msgs.length < s.lastMsgCount
+      if (shrank) s.cycleStartMsgCount = Math.min(1, msgs.length)
+      else if (msgs.length < s.cycleStartMsgCount) s.cycleStartMsgCount = 0
+      slice = msgs.slice(s.cycleStartMsgCount)
+      msgCount = msgs.length
+      s.lastMsgCount = msgs.length
+    }
+    // Estimate the top driver and slice of the most recent turn in the cycle.
     const turnTools = new Map<string, number>()
+    let lastTurnStart = slice.length
     for (let i = slice.length - 1; i >= 0; i--) {
       const msg = slice[i]!
+      lastTurnStart = i
       if (msg.role === 'assistant' && Array.isArray(msg.toolUses)) {
         for (const use of msg.toolUses) {
           const chars = textSizeOf(use.text) + textSizeOf(use.result)
@@ -2117,15 +2248,19 @@ async function refreshCycleDrivers(
         topDriver = `${tool} (${fmtTok(Math.max(1, Math.round(chars / 4)))})`
       }
     }
-    s.cycleDrivers = [...totals.entries()]
-      .map(([name, chars]) => ({ name, tokens: Math.round(chars / 4) }))
-      .filter(d => d.tokens > 0)
-      .sort((a, b) => b.tokens - a.tokens)
-      .slice(0, 4)
-    s.lastMsgCount = msgs.length
-    return { msgCount: msgs.length, shrank, topDriver }
+    const lastTurnSlice = slice.slice(lastTurnStart)
+    const beforeLastTurnUuid = lastTurnStart > 0 ? slice[lastTurnStart - 1]?.uuid : s.cycleAfterUuid
+    s.cycleDrivers = computeDrivers(slice)
+    return {
+      msgCount,
+      shrank,
+      topDriver,
+      lastTurnDrivers: computeDrivers(lastTurnSlice),
+      lastTurnCount: lastTurnSlice.length,
+      beforeLastTurnUuid,
+    }
   } catch {
-    return { msgCount: s.lastMsgCount, shrank: false, topDriver: 'Messages' }
+    return { msgCount: s.lastMsgCount, shrank: false, topDriver: 'Messages', lastTurnDrivers: [], lastTurnCount: 0, beforeLastTurnUuid: undefined }
   }
 }
 
@@ -2917,6 +3052,7 @@ export const register: Register = (on, options) => {
   const claimed = new Set<string>()
   const rawPref = options?.environmentRow
   const envPref: EnvPref = rawPref === 'show' || rawPref === 'hide' ? rawPref : 'auto'
+  const syncQueue = { tail: Promise.resolve() }
 
   on('session.start', async ($, e, next) => {
     const r = await next(e)
@@ -2985,6 +3121,21 @@ export const register: Register = (on, options) => {
   // this band and the Original Mod's status line would both speak for one session.
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
     if (!s.owns || e.props.hasSurvey || !s.window) return next(e)
+    const working = Boolean(e.props.isWorking)
+    if (working && !s.wasWorking) {
+      s.wasWorking = true
+      s.workingStartTurnSeq = s.turnCompleteSeq
+    } else if (!working && s.wasWorking) {
+      s.wasWorking = false
+      if (s.turnCompleteSeq === s.workingStartTurnSeq) {
+        const gen = s.clearGen
+        const seq = s.turnCompleteSeq
+        $.clock.after(50, () => {
+          if (s.clearGen !== gen || s.turnCompleteSeq !== seq) return
+          void syncContextAfterCompact($, s, syncQueue, 'auto', gen, true)
+        })
+      }
+    }
     const ui = $.ui.resolve(e)
     const Svg = e.surface === 'desktop' && 'Svg' in ui ? ui.Svg : undefined
     const copy = async (text: string, press: UiPressArgument, label: string) => {
@@ -3014,10 +3165,12 @@ export const register: Register = (on, options) => {
           s.paneWarmReviewSeq += 1
           s.paneWarmConfirm = null
           s.paneCacheOutput = null
+          await syncContextAfterCompact($, s, syncQueue, 'auto', gen, false)
+          if (s.clearGen !== gen) return
         }
         if (id === 'ttw-context') {
           s.paneCtxVisited = true
-          await refreshWindow($, s)
+          await syncContextAfterCompact($, s, syncQueue, 'auto', gen, false)
           await refreshCycleDrivers($, s, gen)
           if (s.clearGen !== gen) return
         }
@@ -3218,34 +3371,53 @@ export const register: Register = (on, options) => {
     return { text: await refresh($, s) }
   })
 
-  on('command.run', { command: 'compact' }, async ($, e, next) => {
+  on('ui.render', { component: 'CommandOutput', plugin: '*', props: { command: 'compact' } }, ($, e, next) => {
+    const gen = s.clearGen
+    if (!e.props.isErrored && !s.seenCompactOutputs.includes(e.requestId)) {
+      s.seenCompactOutputs = [...s.seenCompactOutputs.slice(-19), e.requestId]
+      $.clock.after(0, () => {
+        if (s.clearGen !== gen) return
+        void syncContextAfterCompact($, s, syncQueue, 'manual', gen, true)
+      })
+    }
+    return next(e)
+  })
+
+  on('session.measure', async ($, e, next) => {
     const gen = s.clearGen
     const r = await next(e)
     if (s.clearGen !== gen) return r
     try {
-      const prev = s.ctx
-      await refreshWindow($, s, true)
-      if (s.clearGen !== gen) return r
-      if (prev > 0 && s.ctx > 0 && s.ctx < prev) {
-        const saved = prev - s.ctx
-        s.compactedPending = true
-        s.cycleNumber += 1
-        s.cycleStartCtx = s.ctx
-        s.cycleTurns = 0
-        s.cycleCompactionKind = 'manual'
-        s.cycleSavedTokens = saved
-        s.cycleDrivers = []
-        s.recentTurns = [{ label: 'Compact', deltaCtx: -saved, hitPct: '—', topDriver: 'Manual /compact', isCompaction: true }, ...s.recentTurns].slice(0, 6)
-        try {
-          const msgs = await $.session.messages({ last: 200 })
-          if (s.clearGen === gen && Array.isArray(msgs)) {
-            s.cycleStartMsgCount = msgs.length
-            s.lastMsgCount = msgs.length
-          }
-        } catch {}
+      if (!e.changed.includes('context') && !e.changed.includes('cost')) return r
+      const measuredTokens = typeof e.context.tokens === 'number' && e.context.tokens > 0 ? e.context.tokens : null
+      if (measuredTokens != null && measuredTokens === s.ctx) return r
+      await syncContextAfterCompact($, s, syncQueue, s.compactCommandActive ? 'manual' : 'auto', gen, measuredTokens == null)
+    } catch {}
+    return r
+  })
+
+  on('command.run', { command: 'compact' }, async ($, e, next) => {
+    const gen = s.clearGen
+    s.compactCommandActive = true
+    let r: Awaited<ReturnType<typeof next>>
+    try {
+      r = await next(e)
+    } finally {
+      if (s.clearGen === gen) s.compactCommandActive = false
+    }
+    if (s.clearGen !== gen) return r
+    try {
+      const compacted = await syncContextAfterCompact($, s, syncQueue, 'manual', gen, true)
+      if (!compacted && s.clearGen === gen) {
+        const baselineCtx = s.ctx
+        const turnsAtRun = s.turns
+        const recheck = () => {
+          if (s.clearGen !== gen || s.turns !== turnsAtRun || s.ctx < baselineCtx) return
+          void syncContextAfterCompact($, s, syncQueue, 'manual', gen, true)
+        }
+        $.clock.after(400, recheck)
+        $.clock.after(1500, recheck)
       }
-      if (s.paneBgVisited) await refreshTaskHistory($, s)
-      await publish($, s)
     } catch {}
     return r
   }).catch(($, e, next) => next(e))
@@ -3259,8 +3431,33 @@ export const register: Register = (on, options) => {
       if (notes.length) finishBgTasks(s, notes, await $.clock.now())
       await refreshAgents($, s)
     }
+    const isCompactCmd = e.command?.name === 'compact' || (typeof e.text === 'string' && /^\s*\/compact(?:\s|$)/i.test(e.text))
+    if (isCompactCmd) {
+      s.compactCommandActive = true
+      let r: Awaited<ReturnType<typeof next>>
+      try {
+        r = await next(e)
+      } finally {
+        if (s.clearGen === gen) s.compactCommandActive = false
+      }
+      if (s.clearGen !== gen) return r
+      try {
+        const compacted = await syncContextAfterCompact($, s, syncQueue, 'manual', gen, true)
+        if (!compacted && s.clearGen === gen) {
+          const baselineCtx = s.ctx
+          const turnsAtRun = s.turns
+          const recheck = () => {
+            if (s.clearGen !== gen || s.turns !== turnsAtRun || s.ctx < baselineCtx) return
+            void syncContextAfterCompact($, s, syncQueue, 'manual', gen, true)
+          }
+          $.clock.after(400, recheck)
+          $.clock.after(1500, recheck)
+        }
+      } catch {}
+      return r
+    }
     if (typeof e.text !== 'string' || e.text.trimStart().startsWith('/')) return next(e)
-    await refreshWindow($, s)
+    await syncContextAfterCompact($, s, syncQueue, 'auto', gen, false, false)
     if (s.clearGen !== gen) return next(e)
     const now = await $.clock.now()
     if (s.clearGen !== gen) return next(e)
@@ -3324,6 +3521,7 @@ export const register: Register = (on, options) => {
       if (e.usage?.model) s.agentModels[e.agentId] = e.usage.model
       return r
     }
+    s.turnCompleteSeq += 1
     const now = await $.clock.now()
     if (s.clearGen !== gen) return r
     // A sleeping host may deliver this turn before the expired window's timer.
@@ -3393,6 +3591,11 @@ export const register: Register = (on, options) => {
         s.cycleTurns = 1
         s.cycleCompactionKind = 'inferred'
         s.cycleSavedTokens = saved
+        if (!msgInfo.shrank) {
+          s.cycleDrivers = msgInfo.lastTurnDrivers
+          s.cycleAfterUuid = msgInfo.beforeLastTurnUuid
+          s.cycleStartMsgCount = Math.max(0, msgInfo.msgCount - msgInfo.lastTurnCount)
+        }
         s.recentTurns = [
           { label: `T${s.turns}`, deltaCtx: 0, hitPct: hitPct(u.cache_read_input_tokens, turnPrompt) || '0%', topDriver: msgInfo.topDriver },
           { label: 'Compact', deltaCtx: -saved, hitPct: '—', topDriver: 'Inferred drop', isCompaction: true },
