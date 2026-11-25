@@ -24,9 +24,9 @@ source = once(source, 'reply = await $.model.fork({ prompt: PING_PROMPT })',
 const warmingHandler = "  on('command.run', { command: 'preview-ttw-keepwarm' }, async ($, e, next) => {\n    if (!claimed.has(e.command)) return next(e)"
 source = once(source, warmingHandler,
   `${warmingHandler}\n    if (e.command === 'preview-ttw-keepwarm') return { text: 'Paid warming is disabled in this development preview.' }`)
-const paneWarmFn = 'async function armFromPane($: EngineInterface, s: State): Promise<string> {\n  const now = await $.clock.now()\n  await startWindow($, s, s.paneWarmWindowMs, PING_AFTER_MS)\n  return armedText(s, now, s.paneWarmWindowMs)\n}'
+const paneWarmFn = 'async function armFromPane($: EngineInterface, s: State, windowMs: number, clearGen: number): Promise<string> {\n  const now = await $.clock.now()\n  if (s.clearGen !== clearGen) return \'Canceled by /clear. Warming was not armed.\'\n  const armed = await startWindow($, s, windowMs, PING_AFTER_MS, clearGen)\n  return armed ? armedText(s, now, windowMs) : \'Canceled by /clear. Warming was not armed.\'\n}'
 source = once(source, paneWarmFn,
-  "async function armFromPane(_$: EngineInterface, _s: State): Promise<string> {\n  return 'Paid warming is disabled in this development preview.'\n}")
+  "async function armFromPane(_$: EngineInterface, _s: State, _windowMs: number, _clearGen: number): Promise<string> {\n  return 'Paid warming is disabled in this development preview.'\n}")
 source = once(source, '$.ui.status(text)', 'void text')
 source = once(source, '    $.clock.after(3000, () => { void publish($, s) })\n    return r',
   `    $.clock.after(3000, () => { void publish($, s) })\n    $.ui.toast('${manifest.version} development preview enabled. Installed 0.4.27 is unchanged.')\n    return r`)

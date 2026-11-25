@@ -86,9 +86,10 @@ type PingRecord = { at: number; idle: number; read: number; write: number; usd: 
 type Miss = { at: number; tokens: number; usd: number | null }
 type GuardMode = 'warn'
 type EnvPref = 'auto' | 'show' | 'hide'
-type AgentSnapshot = { id: string; type: string; description: string; status: string; label?: string; startTime?: number }
+type AgentSnapshot = { id: string; type: string; description: string; status: string; label?: string; startTime?: number; model?: string }
 type BgTask = { id: string; kind: 'Bash' | 'Monitor'; label: string; detail?: string; startedAt: number }
 type InFlightTask = { id: string; kind: 'Agent' | 'Bash' | 'Monitor'; label: string; detail?: string; startedAt: number }
+type WarmConfirmToken = { id: number; windowMs: number; clearGen: number }
 type FinishedTask = {
   id: string
   kind: 'Agent' | 'Bash' | 'Monitor'
@@ -240,13 +241,22 @@ export type State = {
   liveFinishedTasks: FinishedTask[]
   /** Completed tasks reconstructed from `$.session.messages()` so Background pane survives reloads. */
   transcriptTasks: FinishedTask[]
+  /** Subagent model IDs and child tool calls keyed by agentId so subagent work nests cleanly. */
+  agentModels: Record<string, string>
+  agentChildTasks: Record<string, FinishedTask[]>
   /** Interactive Background pane UI state. */
   paneBgShowFinished: boolean
   paneBgExpandedId: string | null
   paneBgVisited: boolean
-  /** Interactive Cache pane state: selected warming window, reviewed duration awaiting confirmation, and last output. */
+  paneBgOpen: boolean
+  bgTicker: { cancel: () => void } | null
+  bgTickCount: number
+  /** Monotonic conversation generation incremented on /clear to isolate async hooks and confirmations. */
+  clearGen: number
+  /** Interactive Cache pane state: selected warming window, reviewed token awaiting confirmation, and last output. */
   paneWarmWindowMs: number
-  paneWarmConfirmMs: number | null
+  paneWarmReviewSeq: number
+  paneWarmConfirm: WarmConfirmToken | null
   paneCacheOutput: string | null
   /**
    * The one-off line pinned on the status line ahead of the readout, or null for
@@ -511,6 +521,13 @@ export type ResumeFields = {
 
 /** /clear starts a new conversation in the same process; nothing priced before it still exists. */
 export function resetForClear(s: State) {
+  s.clearGen += 1
+  s.deadline = 0
+  s.every = PING_AFTER_MS
+  s.warmAt = 0
+  s.coldAt = null
+  s.last = null
+  s.stopped = null
   s.ctx = 0
   s.lastCompletedCtx = 0
   s.rowsTokens = 0
@@ -542,10 +559,16 @@ export function resetForClear(s: State) {
   s.inFlightTasks = []
   s.liveFinishedTasks = []
   s.transcriptTasks = []
+  s.agentModels = {}
+  s.agentChildTasks = {}
   s.paneBgShowFinished = true
   s.paneBgExpandedId = null
   s.paneBgVisited = false
-  s.paneWarmConfirmMs = null
+  s.paneBgOpen = false
+  s.bgTickCount = 0
+  stopBgTicker(s)
+  s.paneWarmReviewSeq += 1
+  s.paneWarmConfirm = null
   s.paneCacheOutput = null
   disarm(s)
 }
@@ -686,6 +709,26 @@ function hintText(s: State, now: number): string {
 function disarm(s: State) {
   if (s.pending) s.pending.cancel()
   s.pending = null
+}
+
+function stopBgTicker(s: State) {
+  if (s.bgTicker) s.bgTicker.cancel()
+  s.bgTicker = null
+}
+
+function scheduleBgTick($: EngineInterface, s: State, expectedGen = s.clearGen) {
+  stopBgTicker(s)
+  const hasRunning = s.agentsRunning > 0 || s.bgTasks.length > 0 || s.inFlightTasks.length > 0
+  if (!s.paneBgOpen || !hasRunning || s.clearGen !== expectedGen || s.bgTickCount >= 300) return
+  s.bgTicker = $.clock.after(1000, async () => {
+    s.bgTicker = null
+    if (!s.paneBgOpen || s.clearGen !== expectedGen) return
+    s.bgTickCount += 1
+    s.now = await $.clock.now()
+    if (!s.paneBgOpen || s.clearGen !== expectedGen) return
+    try { $.ui.invalidate('ui.render') } catch {}
+    scheduleBgTick($, s, expectedGen)
+  })
 }
 
 // --- The AbovePrompt band ----------------------------------------------------
@@ -1344,35 +1387,39 @@ async function stop($: EngineInterface, s: State, why: string | null) {
   await publish($, s)
 }
 
-async function arm($: EngineInterface, s: State) {
+async function arm($: EngineInterface, s: State, expectedGen = s.clearGen) {
   disarm(s)
-  if (!s.deadline) return
+  if (!s.deadline || s.clearGen !== expectedGen) return
   const now = await $.clock.now()
+  if (!s.deadline || s.clearGen !== expectedGen) return
   if (now >= s.deadline) return stop($, s, null)
   // A cold window still needs expiry cleanup, but must not send a model request.
   if (s.lastRequestAt && !isCold(s, now)) {
     const delay = Math.min(s.deadline - now, Math.max(1000, s.lastRequestAt + s.every - now))
-    s.pending = $.clock.after(delay, () => { void ping($, s) })
+    s.pending = $.clock.after(delay, () => { void ping($, s, expectedGen) })
   } else {
-    s.pending = $.clock.after(s.deadline - now, () => { void arm($, s) })
+    s.pending = $.clock.after(s.deadline - now, () => { void arm($, s, expectedGen) })
   }
   await publish($, s)
 }
 
-async function ping($: EngineInterface, s: State) {
+async function ping($: EngineInterface, s: State, expectedGen = s.clearGen) {
   s.pending = null
-  if (!s.deadline) return
+  if (!s.deadline || s.clearGen !== expectedGen) return
   const now = await $.clock.now()
-  if (now >= s.deadline) return arm($, s)
+  if (!s.deadline || s.clearGen !== expectedGen) return
+  if (now >= s.deadline) return arm($, s, expectedGen)
   // A turn in the meantime re-armed the timer; this callback is stale.
   if (now - s.lastRequestAt < s.every - 1000) return
-  if (isCold(s, now)) return arm($, s)
+  if (isCold(s, now)) return arm($, s, expectedGen)
   let reply
   try {
     reply = await $.model.fork({ prompt: PING_PROMPT })
   } catch (err) {
+    if (s.clearGen !== expectedGen) return
     return stop($, s, `ping failed: ${err instanceof Error ? err.message : String(err)}`)
   }
+  if (!s.deadline || s.clearGen !== expectedGen) return
   // This build's fork never answers null: the union is an answer, or a reason.
   if (!reply) return stop($, s, 'ping not sent')
   if (!reply.isAnswered) return stop($, s, `ping not sent (${reply.reason})`)
@@ -1406,9 +1453,10 @@ async function ping($: EngineInterface, s: State) {
   }
   s.every = retune(s)
   await $.store.set(everyKey(s), s.every)
+  if (!s.deadline || s.clearGen !== expectedGen) return
   // The fork re-sent the prefix, so a cold ping leaves the cache written afresh.
   s.lastRequestAt = now
-  await arm($, s)
+  await arm($, s, expectedGen)
 }
 
 /** The reply to an arming command; on a cold cache it says when the first ping can come. */
@@ -1417,8 +1465,9 @@ function armedText(s: State, now: number, windowMs: number): string {
   return `keepwarm on for ${fmtDuration(windowMs)}, a ping ${fmtDuration(s.every)} after each idle stretch keeps the cache read, not re-written`
 }
 
-async function startWindow($: EngineInterface, s: State, windowMs: number, every: number) {
+async function startWindow($: EngineInterface, s: State, windowMs: number, every: number, expectedGen = s.clearGen): Promise<boolean> {
   const now = await $.clock.now()
+  if (s.clearGen !== expectedGen) return false
   if (every !== PING_AFTER_MS) {
     // An interval the user names replaces whatever the pings had bracketed: the
     // command is the newer word on how often to ping.
@@ -1433,10 +1482,13 @@ async function startWindow($: EngineInterface, s: State, windowMs: number, every
   }
   if (s.every === PING_AFTER_MS) await $.store.delete(everyKey(s))
   else await $.store.set(everyKey(s), s.every)
+  if (s.clearGen !== expectedGen) return false
   s.deadline = now + windowMs
   s.stopped = null
   await $.store.set(deadlineKey(s), s.deadline)
-  await arm($, s)
+  if (s.clearGen !== expectedGen) return false
+  await arm($, s, expectedGen)
+  return true
 }
 
 /**
@@ -1576,8 +1628,10 @@ export function freshState(): State {
     history: [], now: 0, surface: '', notice: null,
     rootPath: '', folder: '', branch: '', branchCopy: '',
     platform: '', diffAdded: 0, diffRemoved: 0, agentsRunning: 0, agentsList: [], bgTasks: [], inFlightTasks: [],
-    liveFinishedTasks: [], transcriptTasks: [], paneBgShowFinished: true, paneBgExpandedId: null, paneBgVisited: false,
-    paneWarmWindowMs: DEFAULT_WINDOW_MS, paneWarmConfirmMs: null, paneCacheOutput: null,
+    liveFinishedTasks: [], transcriptTasks: [], agentModels: {}, agentChildTasks: {},
+    paneBgShowFinished: true, paneBgExpandedId: null, paneBgVisited: false,
+    paneBgOpen: false, bgTicker: null, bgTickCount: 0, clearGen: 0,
+    paneWarmWindowMs: DEFAULT_WINDOW_MS, paneWarmReviewSeq: 0, paneWarmConfirm: null, paneCacheOutput: null,
   }
 }
 
@@ -1778,21 +1832,45 @@ function firstLine(text: string): string {
   return text.split(/\r?\n/).map(l => l.trim()).find(Boolean) ?? ''
 }
 
+function fmtModelName(model: string | undefined): string {
+  if (!model) return ''
+  const trimmed = model.trim()
+  if (!trimmed) return ''
+  const m = /^claude-([a-z]+)-(\d+(?:-\d+)*?)(?:-\d{8})?$/i.exec(trimmed)
+  if (!m) return trimmed
+  const family = m[1]!.charAt(0).toUpperCase() + m[1]!.slice(1).toLowerCase()
+  const ver = m[2]!.replace(/-/g, '.')
+  return `${family} ${ver}`
+}
+
 function recordLiveFinished(s: State, task: FinishedTask) {
   s.liveFinishedTasks = [...s.liveFinishedTasks.filter(t => t.id !== task.id), task].slice(-60)
+}
+
+function recordAgentChildTask(s: State, agentId: string, task: FinishedTask) {
+  const prev = s.agentChildTasks[agentId] ?? []
+  s.agentChildTasks[agentId] = [...prev.filter(t => t.id !== task.id), task].slice(-20)
+  const keys = Object.keys(s.agentChildTasks)
+  if (keys.length > 30) {
+    for (const k of keys.slice(0, keys.length - 30)) delete s.agentChildTasks[k]
+  }
 }
 
 async function refreshAgents($: EngineInterface, s: State): Promise<boolean> {
   try {
     const list = await $.agent.list()
-    const nextList: AgentSnapshot[] = list.map(a => ({
-      id: a.id,
-      type: a.type,
-      description: a.description,
-      status: a.status,
-      label: a.label,
-      startTime: a.startTime,
-    }))
+    const nextList: AgentSnapshot[] = list.map(a => {
+      if (a.model) s.agentModels[a.id] = a.model
+      return {
+        id: a.id,
+        type: a.type,
+        description: a.description,
+        status: a.status,
+        label: a.label,
+        startTime: a.startTime,
+        model: a.model ?? s.agentModels[a.id],
+      }
+    })
     const nextRunning = nextList.filter(a => ACTIVE_AGENT_STATUSES.has(a.status)).length
     const changed = nextRunning !== s.agentsRunning || nextList.length !== s.agentsList.length
     s.agentsList = nextList
@@ -1897,12 +1975,14 @@ async function refreshTaskHistory($: EngineInterface, s: State): Promise<void> {
           if (activeAgentIds.has(id)) continue
           const desc = typeof input?.description === 'string' ? input.description.trim() : ''
           const subType = typeof input?.subagent_type === 'string' ? input.subagent_type.trim() : ''
+          const rawModel = s.agentModels[id] ?? (typeof input?.model === 'string' ? input.model.trim() : '')
+          const modelLabel = fmtModelName(rawModel)
           const live = liveById.get(id) ?? liveById.get(use.tool_use_id)
           parsed.push({
             id,
             kind: 'Agent',
             label: desc || subType || 'Subagent',
-            detail: [subType, use.agentId].filter(Boolean).join(' · ') || undefined,
+            detail: [subType, modelLabel, use.agentId].filter(Boolean).join(' · ') || undefined,
             status: use.isError ? 'failed' : 'completed',
             durationMs: typeof use.durationMs === 'number' ? use.durationMs : live?.durationMs,
           })
@@ -1912,11 +1992,13 @@ async function refreshTaskHistory($: EngineInterface, s: State): Promise<void> {
           ? (typeof res?.backgroundTaskId === 'string' ? res.backgroundTaskId : '')
           : (typeof res?.taskId === 'string' ? res.taskId : '')
         if (bgId && runningBgIds.has(bgId)) continue
+        const notif = bgId ? notifMap.get(bgId) : undefined
+        // Pre-load background launches without a terminal notification have an unknown outcome; never label them Done.
+        if (bgId && !notif && !use.isError) continue
         const id = bgId || use.tool_use_id
         const cmd = typeof input?.command === 'string' ? firstLine(input.command) : ''
         const desc = typeof input?.description === 'string' ? input.description.trim() : ''
         const label = desc || cmd || (use.tool === 'Bash' ? 'Shell' : 'Monitor')
-        const notif = bgId ? notifMap.get(bgId) : undefined
         const live = liveById.get(id) ?? liveById.get(use.tool_use_id)
         parsed.push({
           id,
@@ -2065,10 +2147,11 @@ async function refresh($: EngineInterface, s: State): Promise<string> {
   return display(d, d.model)
 }
 
-async function armFromPane($: EngineInterface, s: State): Promise<string> {
+async function armFromPane($: EngineInterface, s: State, windowMs: number, clearGen: number): Promise<string> {
   const now = await $.clock.now()
-  await startWindow($, s, s.paneWarmWindowMs, PING_AFTER_MS)
-  return armedText(s, now, s.paneWarmWindowMs)
+  if (s.clearGen !== clearGen) return 'Canceled by /clear. Warming was not armed.'
+  const armed = await startWindow($, s, windowMs, PING_AFTER_MS, clearGen)
+  return armed ? armedText(s, now, windowMs) : 'Canceled by /clear. Warming was not armed.'
 }
 
 function renderContextPane(
@@ -2142,7 +2225,9 @@ function renderBackgroundPane(
     id: string
     kind: string
     label: string
+    subtitle?: string
     detail?: string
+    children?: FinishedTask[]
     status: 'running' | 'completed' | 'failed' | 'killed' | 'stopped'
     right: string
   }
@@ -2150,11 +2235,16 @@ function renderBackgroundPane(
   for (const a of s.agentsList) {
     if (!ACTIVE_AGENT_STATUSES.has(a.status)) continue
     const elapsed = a.startTime ? fmtElapsed(Math.max(0, s.now - a.startTime)) : ''
+    const modelLabel = fmtModelName(a.model || s.agentModels[a.id])
+    const subtitle = [a.type, modelLabel, a.status].filter(Boolean).join(' · ')
+    const progress = a.label && a.label !== a.description ? a.label : ''
     running.push({
       id: a.id,
       kind: a.type || 'Agent',
       label: a.description || a.label || a.id,
-      detail: a.label && a.label !== a.description ? `${a.type} · ${a.label}` : `${a.type} · ${a.status} (${a.id})`,
+      subtitle,
+      detail: [progress, `id ${a.id}`].filter(Boolean).join(' · '),
+      children: s.agentChildTasks[a.id],
       status: 'running',
       right: elapsed || a.status,
     })
@@ -2165,7 +2255,7 @@ function renderBackgroundPane(
       id: t.id,
       kind: t.kind,
       label: t.label,
-      detail: t.detail ? `${t.kind} · ${t.detail} (${t.id})` : `${t.kind} · ${t.id}`,
+      detail: t.detail ? `${t.kind} · ${t.detail} · id ${t.id}` : `${t.kind} · id ${t.id}`,
       status: 'running',
       right: elapsed || 'running',
     })
@@ -2198,6 +2288,7 @@ function renderBackgroundPane(
       kind: item.kind,
       label: item.label,
       detail: item.detail,
+      children: item.kind === 'Agent' ? s.agentChildTasks[item.id] : undefined,
       status: item.status,
       right,
     })
@@ -2206,11 +2297,12 @@ function renderBackgroundPane(
   for (const t of s.transcriptTasks) pushFinished(t)
   for (const a of s.agentsList) {
     if (ACTIVE_AGENT_STATUSES.has(a.status)) continue
+    const modelLabel = fmtModelName(a.model || s.agentModels[a.id])
     pushFinished({
       id: a.id,
       kind: 'Agent',
       label: a.description || a.label || a.id,
-      detail: `${a.type} · ${a.status} (${a.id})`,
+      detail: [a.type, modelLabel, a.status, `id ${a.id}`].filter(Boolean).join(' · '),
       status: a.status === 'failed' ? 'failed' : a.status === 'killed' ? 'killed' : 'completed',
     })
   }
@@ -2251,6 +2343,9 @@ function renderBackgroundPane(
         ],
       }),
     ]
+    if (item.subtitle) {
+      cardChildren.push(Text({ size: 'footnote', dimColor: true, children: item.subtitle }))
+    }
     if (expanded) {
       cardChildren.push(
         Text({
@@ -2259,6 +2354,18 @@ function renderBackgroundPane(
           children: item.detail || `${item.kind} · ${item.status}`,
         }),
       )
+      if (item.children && item.children.length > 0) {
+        for (const child of item.children.slice(-5).reverse()) {
+          const childRight = child.status === 'failed' ? 'Failed' : child.durationMs != null ? fmtElapsed(child.durationMs) : 'Done'
+          cardChildren.push(
+            Text({
+              size: 'footnote',
+              dimColor: true,
+              children: `  ↳ ${child.label} · ${childRight}`,
+            }),
+          )
+        }
+      }
     }
     return Box({
       key: `bg-card-${item.id}`,
@@ -2308,7 +2415,7 @@ function renderBackgroundPane(
     Text({
       dimColor: true,
       size: 'footnote',
-      children: 'Session agents, shells & monitors · Terminal tabs and Workflow workers excluded.',
+      children: 'Main-loop tasks since compaction/load · Pre-load shells, Terminal tabs, and Workflow workers excluded.',
     }),
     Box({
       flexDirection: 'row',
@@ -2332,7 +2439,7 @@ function renderCachePane(
     diagnostic: () => Promise<void>
     selectWindow: (ms: number) => void
     reviewWarm: () => void
-    confirmWarm: () => Promise<void>
+    confirmWarm: (token: WarmConfirmToken | null) => Promise<void>
     cancelWarm: () => void
     stopWarm: () => Promise<void>
     close: () => Promise<void>
@@ -2433,7 +2540,9 @@ function renderCachePane(
       children: rows,
     }),
   ]
-  if (s.paneWarmConfirmMs === s.paneWarmWindowMs) {
+  const confirmToken = s.paneWarmConfirm
+  const showConfirm = confirmToken != null && confirmToken.windowMs === s.paneWarmWindowMs && confirmToken.clearGen === s.clearGen
+  if (showConfirm) {
     children.push(
       Box({
         key: 'cache-confirm-row',
@@ -2442,13 +2551,14 @@ function renderCachePane(
         alignItems: 'center',
         gap: 1,
         children: [
-          Text({ color: 'yellow', children: `/ttw-keepwarm ${fmtDuration(s.paneWarmWindowMs)} can send billable idle pings.` }),
-          Button({ key: 'cache-warm-confirm', variant: 'primary', label: 'Confirm arm', onPress: actions.confirmWarm }),
+          Text({ color: 'yellow', children: `/ttw-keepwarm ${fmtDuration(confirmToken.windowMs)} can send billable idle pings.` }),
+          Button({ key: 'cache-warm-confirm', variant: 'primary', label: 'Confirm arm', onPress: () => actions.confirmWarm(confirmToken) }),
           Button({ key: 'cache-warm-cancel', label: 'Cancel', onPress: actions.cancelWarm }),
         ],
       }),
     )
-  } else if (s.paneCacheOutput) {
+  }
+  if (s.paneCacheOutput) {
     children.push(
       Box({
         key: 'cache-output',
@@ -2559,18 +2669,26 @@ export const register: Register = (on, options) => {
       const title = id === 'ttw-cache' ? 'Cache'
         : id === 'ttw-background' ? 'Background tasks'
         : 'Context and compaction'
+      const gen = s.clearGen
       try {
-        s.now = await $.clock.now()
+        const now = await $.clock.now()
+        if (s.clearGen !== gen) return
+        s.now = now
         if (id === 'ttw-cache') {
-          s.paneWarmConfirmMs = null
+          s.paneWarmReviewSeq += 1
+          s.paneWarmConfirm = null
           s.paneCacheOutput = null
         }
         if (id === 'ttw-background') {
           s.paneBgVisited = true
+          s.paneBgOpen = true
+          s.bgTickCount = 0
           s.paneBgExpandedId = null
           await reconcileBgTasks($, s)
           await refreshAgents($, s)
           await refreshTaskHistory($, s)
+          if (s.clearGen !== gen) return
+          scheduleBgTick($, s, gen)
         }
         await $.ui.open({ id, title, focus: true })
       } catch {}
@@ -2596,7 +2714,11 @@ export const register: Register = (on, options) => {
         s.paneBgExpandedId = s.paneBgExpandedId === id ? null : id
         try { $.ui.invalidate('ui.render') } catch {}
       },
-      close: () => $.ui.close({ id: 'ttw-background' }),
+      close: () => {
+        s.paneBgOpen = false
+        stopBgTicker(s)
+        return $.ui.close({ id: 'ttw-background' })
+      },
     })
   })
 
@@ -2606,51 +2728,73 @@ export const register: Register = (on, options) => {
     const Svg = 'Svg' in ui ? ui.Svg : undefined
     return renderCachePane(Box, Text, Button, Select, Svg, e.props.placement, s, {
       report: async () => {
+        const gen = s.clearGen
         const now = await $.clock.now()
+        if (s.clearGen !== gen) return
         s.now = now
-        s.paneWarmConfirmMs = null
+        s.paneWarmReviewSeq += 1
+        s.paneWarmConfirm = null
         s.paneCacheOutput = card(s, now, await liveSurfaces($))
         try { $.ui.invalidate('ui.render') } catch {}
       },
       diagnostic: async () => {
-        s.paneWarmConfirmMs = null
-        s.paneCacheOutput = await refresh($, s)
+        const gen = s.clearGen
+        s.paneWarmReviewSeq += 1
+        s.paneWarmConfirm = null
+        const out = await refresh($, s)
+        if (s.clearGen !== gen) return
+        s.paneCacheOutput = out
         try { $.ui.invalidate('ui.render') } catch {}
       },
       selectWindow: ms => {
         s.paneWarmWindowMs = ms
-        s.paneWarmConfirmMs = null
+        s.paneWarmReviewSeq += 1
+        s.paneWarmConfirm = null
         try { $.ui.invalidate('ui.render') } catch {}
       },
       reviewWarm: () => {
-        s.paneWarmConfirmMs = s.paneWarmWindowMs
+        s.paneWarmReviewSeq += 1
+        s.paneWarmConfirm = { id: s.paneWarmReviewSeq, windowMs: s.paneWarmWindowMs, clearGen: s.clearGen }
         s.paneCacheOutput = ''
         try { $.ui.invalidate('ui.render') } catch {}
       },
-      confirmWarm: async () => {
-        const reviewedMs = s.paneWarmConfirmMs
-        s.paneWarmConfirmMs = null
-        if (reviewedMs == null || reviewedMs !== s.paneWarmWindowMs) {
+      confirmWarm: async token => {
+        const active = s.paneWarmConfirm
+        if (
+          token == null ||
+          active == null ||
+          token.id !== active.id ||
+          token.windowMs !== active.windowMs ||
+          token.clearGen !== active.clearGen ||
+          token.clearGen !== s.clearGen ||
+          token.windowMs !== s.paneWarmWindowMs
+        ) {
           s.paneCacheOutput = 'Confirmation expired or canceled. Review warming again before arming.'
           try { $.ui.invalidate('ui.render') } catch {}
           return
         }
-        s.paneCacheOutput = await armFromPane($, s)
+        s.paneWarmConfirm = null
+        s.paneCacheOutput = await armFromPane($, s, token.windowMs, token.clearGen)
         try { $.ui.invalidate('ui.render') } catch {}
       },
       cancelWarm: () => {
-        s.paneWarmConfirmMs = null
+        s.paneWarmReviewSeq += 1
+        s.paneWarmConfirm = null
         s.paneCacheOutput = 'Canceled. Warming was not armed.'
         try { $.ui.invalidate('ui.render') } catch {}
       },
       stopWarm: async () => {
-        s.paneWarmConfirmMs = null
+        const gen = s.clearGen
+        s.paneWarmReviewSeq += 1
+        s.paneWarmConfirm = null
         await stop($, s, null)
+        if (s.clearGen !== gen) return
         s.paneCacheOutput = 'keepwarm is off'
         try { $.ui.invalidate('ui.render') } catch {}
       },
       close: () => {
-        s.paneWarmConfirmMs = null
+        s.paneWarmReviewSeq += 1
+        s.paneWarmConfirm = null
         return $.ui.close({ id: 'ttw-cache' })
       },
     })
@@ -2661,9 +2805,10 @@ export const register: Register = (on, options) => {
   on('session.end', async ($, e, next) => {
     const r = await next(e)
     if (e.reason === 'clear') {
-      await stop($, s, null)
-      s.stopped = null
+      const prevSid = s.sid
       resetForClear(s)
+      await $.store.delete(`${KEY_DEADLINE}:${prevSid}`)
+      await $.store.delete(`${KEY_EVERY}:${prevSid}`)
       s.sid = await $.session.id()
       await refreshEnv($, s, '', showEnvRow(s, envPref))
       await refreshAgents($, s)
@@ -2674,8 +2819,10 @@ export const register: Register = (on, options) => {
 
   on('command.run', { command: 'ttw-keepwarm' }, async ($, e, next) => {
     if (!claimed.has(e.command)) return next(e)
+    const gen = s.clearGen
     const words = String(e.args ?? '').trim().split(/\s+/).filter(Boolean)
     const now = await $.clock.now()
+    if (s.clearGen !== gen) return { text: 'keepwarm canceled by /clear' }
     if (words[0] === 'off') {
       await stop($, s, null)
       return { text: 'keepwarm is off' }
@@ -2683,12 +2830,12 @@ export const register: Register = (on, options) => {
     if (words[0] === 'always') {
       // Kept for parity with the Original Mod, but nothing arms itself here:
       // `always` only pre-arms this session, it is not remembered across them.
-      await startWindow($, s, DEFAULT_WINDOW_MS, PING_AFTER_MS)
-      return { text: `keepwarm on for ${fmtDuration(DEFAULT_WINDOW_MS)} this session. This mod never re-arms itself at session start, so run /ttw-keepwarm again in a new session.` }
+      const armed = await startWindow($, s, DEFAULT_WINDOW_MS, PING_AFTER_MS, gen)
+      return { text: armed ? `keepwarm on for ${fmtDuration(DEFAULT_WINDOW_MS)} this session. This mod never re-arms itself at session start, so run /ttw-keepwarm again in a new session.` : 'keepwarm canceled by /clear' }
     }
     if (!words.length) {
-      await startWindow($, s, DEFAULT_WINDOW_MS, PING_AFTER_MS)
-      return { text: armedText(s, now, DEFAULT_WINDOW_MS) }
+      const armed = await startWindow($, s, DEFAULT_WINDOW_MS, PING_AFTER_MS, gen)
+      return { text: armed ? armedText(s, now, DEFAULT_WINDOW_MS) : 'keepwarm canceled by /clear' }
     }
     if (words[0] !== 'status') {
       const window = parseDuration(words[0] ?? '')
@@ -2699,8 +2846,8 @@ export const register: Register = (on, options) => {
         if (period == null || period < MIN_PING_MS) return { text: 'every takes a period of at least 1m' }
         every = period
       }
-      await startWindow($, s, window, every)
-      return { text: armedText(s, now, window) }
+      const armed = await startWindow($, s, window, every, gen)
+      return { text: armed ? armedText(s, now, window) : 'keepwarm canceled by /clear' }
     }
     return { text: s.deadline || s.stopped ? statusText(s, now) : 'keepwarm is off' }
   })
@@ -2744,14 +2891,18 @@ export const register: Register = (on, options) => {
   })
 
   on('turn.step', async function* ($, e, next) {
+    const gen = s.clearGen
     if (!e.agentId) {
       const stepStart = await $.clock.now()
+      if (s.clearGen !== gen) return yield* next(e)
       s.lastRequestAt = stepStart
       // The engine numbers a turn's steps from 0, so the highest index seen is one
       // less than the calls the turn has made.
       s.steps = Math.max(s.steps, e.index + 1)
       const res = yield* next(e)
+      if (s.clearGen !== gen) return res
       const stepEnd = await $.clock.now()
+      if (s.clearGen !== gen) return res
       s.now = stepEnd
       const stepDuration = Math.max(1, stepEnd - stepStart)
       const outTokens = res?.usage?.output_tokens ?? 0
@@ -2759,48 +2910,53 @@ export const register: Register = (on, options) => {
       s.accumStepsDurationMs += stepDuration
       if (res?.usage) {
         const stepCtx = res.usage.input_tokens + res.usage.cache_read_input_tokens + res.usage.cache_creation_input_tokens
-        if (stepCtx > 0) {
-          s.ctx = stepCtx
-          if (s.window > 0) s.percent = Math.round((stepCtx / s.window) * 100)
-          if (res.usage.model) s.lastModel = res.usage.model
-          try { $.ui.invalidate('ui.render') } catch {}
-        }
+        s.ctx = stepCtx
+        s.percent = s.window > 0 ? Math.round((stepCtx / s.window) * 100) : 0
+        if (res.usage.model) s.lastModel = res.usage.model
+        try { $.ui.invalidate('ui.render') } catch {}
       }
       return res
     }
-    return yield* next(e)
+    const res = yield* next(e)
+    if (s.clearGen === gen && e.agentId && res?.usage?.model) {
+      s.agentModels[e.agentId] = res.usage.model
+    }
+    return res
   })
 
   on('turn.complete', async ($, e, next) => {
+    const gen = s.clearGen
     const r = await next(e)
-    if (e.agentId) return r
+    if (s.clearGen !== gen) return r
+    if (e.agentId) {
+      if (e.usage?.model) s.agentModels[e.agentId] = e.usage.model
+      return r
+    }
     const now = await $.clock.now()
+    if (s.clearGen !== gen) return r
     // A sleeping host may deliver this turn before the expired window's timer.
     if (s.deadline && now >= s.deadline) await stop($, s, null)
+    if (s.clearGen !== gen) return r
     // turn.step stamps the exact request time; when no step of this turn did, the turn's end is the floor.
     if (now - s.lastRequestAt > e.durationMs) s.lastRequestAt = now
-    // The turn's call count, read before the next turn's steps start arriving. A
-    // turn that reported no step still made at least one call, so the floor is one
-    // rather than zero — a zero here would read as a turn that cost nothing.
-    s.calls = Math.max(1, s.steps)
-    s.steps = 0
-    if (s.accumStepsDurationMs > 0 && s.accumStepsOut > 0) {
-      s.turnOut = s.accumStepsOut
-      s.turnDurationMs = s.accumStepsDurationMs
-      s.speedToksPerSec = Math.round((s.turnOut / (s.turnDurationMs / 1000)) * 10) / 10
-    } else {
-      s.turnOut = 0
-      s.turnDurationMs = 0
-      s.speedToksPerSec = null
-    }
-    s.accumStepsOut = 0
-    s.accumStepsDurationMs = 0
     const u = e.usage
     // The notice this turn raises, if any. It is set after the clear below, so a
     // cold write — a call to action — outlives its own turn by one, unlike the
     // notice from the prompt or the resume it supersedes.
     let notice: string | null = null
     if (u) {
+      // Commit call count and generation speed only alongside measured turn usage so
+      // a usage-less completion never pairs new calls with the previous turn's cache.
+      s.calls = Math.max(1, s.steps)
+      if (s.accumStepsDurationMs > 0 && s.accumStepsOut > 0) {
+        s.turnOut = s.accumStepsOut
+        s.turnDurationMs = s.accumStepsDurationMs
+        s.speedToksPerSec = Math.round((s.turnOut / (s.turnDurationMs / 1000)) * 10) / 10
+      } else {
+        s.turnOut = 0
+        s.turnDurationMs = 0
+        s.speedToksPerSec = null
+      }
       if (u.model) s.lastModel = u.model
       const prev = s.lastCompletedCtx
       // A turn's usage is its responses summed, so a ten-step turn reports ten
@@ -2808,6 +2964,7 @@ export const register: Register = (on, options) => {
       // is only the fallback for a host that reports no tokens.
       const write = u.cache_creation_input_tokens
       const live = (await $.session.usage()).context.tokens
+      if (s.clearGen !== gen) return r
       s.ctx = live && live > 0 ? live : u.input_tokens + u.cache_read_input_tokens + write
       // A compaction between turns is the one thing that shrinks the context
       // by half or more — a completed turn only ever grows it. Detected here
@@ -2841,6 +2998,9 @@ export const register: Register = (on, options) => {
         notice = `cold write ${fmtTok(write)}${usd == null ? '' : ` · ${fmtUsd(usd)}`} · unarmed`
       }
     }
+    s.steps = 0
+    s.accumStepsOut = 0
+    s.accumStepsDurationMs = 0
     s.coldWritePending = false
     s.stopped = null
     // A notice is a one-shot too: it stays up while the turn it belongs to runs,
@@ -2850,103 +3010,162 @@ export const register: Register = (on, options) => {
     s.notice = null
     if (notice) s.notice = notice
     await refreshWindow($, s)
+    if (s.clearGen !== gen) return r
     s.lastCompletedCtx = s.ctx
     // The band's history: one reading per completed turn, oldest first.
-    s.history.push(s.ctx)
-    if (s.history.length > HISTORY) s.history = s.history.slice(-HISTORY)
+    if (u) {
+      s.history.push(s.ctx)
+      if (s.history.length > HISTORY) s.history = s.history.slice(-HISTORY)
+    }
     // Before arm(): its paint, armed or not, is what redraws the band with the new values.
     await refreshEnv($, s, '', showEnvRow(s, envPref))
+    if (s.clearGen !== gen) return r
     await reconcileBgTasks($, s)
     await refreshAgents($, s)
     if (s.paneBgVisited) await refreshTaskHistory($, s)
-    await arm($, s)
-    if (!s.deadline) await publish($, s)
+    if (s.clearGen !== gen) return r
+    scheduleBgTick($, s, gen)
+    await arm($, s, gen)
+    if (!s.deadline && s.clearGen === gen) await publish($, s)
     return r
   })
 
   on('agent.spawn', async ($, e, next) => {
+    const gen = s.clearGen
     const r = await next(e)
+    if (s.clearGen !== gen) return r
     try {
-      if (await refreshAgents($, s)) $.ui.invalidate('ui.render')
+      if ('agentId' in r && typeof r.agentId === 'string' && 'model' in r && typeof r.model === 'string' && r.model) {
+        s.agentModels[r.agentId] = r.model
+      }
+      if (await refreshAgents($, s) && s.clearGen === gen) {
+        scheduleBgTick($, s, gen)
+        $.ui.invalidate('ui.render')
+      }
     } catch {}
     return r
   }).catch(($, e, next) => next(e))
 
   on('agent.report', async ($, e, next) => {
+    const gen = s.clearGen
     const r = await next(e)
+    if (s.clearGen !== gen) return r
     try {
-      if (await refreshAgents($, s)) $.ui.invalidate('ui.render')
+      if (await refreshAgents($, s) && s.clearGen === gen) {
+        scheduleBgTick($, s, gen)
+        $.ui.invalidate('ui.render')
+      }
     } catch {}
     return r
   }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
+    const gen = s.clearGen
     const startedAt = await $.clock.now()
+    if (s.clearGen !== gen) return next(e)
+    const parentAgentId = typeof e.agentId === 'string' && e.agentId ? e.agentId : ''
     const input = record(e)
     const desc = typeof input?.description === 'string' ? input.description.trim() : ''
     const subType = typeof input?.subagent_type === 'string' ? input.subagent_type.trim() : ''
     const label = desc || subType || 'Subagent'
-    s.inFlightTasks = [...s.inFlightTasks.filter(t => t.id !== e.tool_use_id), {
-      id: e.tool_use_id, kind: 'Agent', label, detail: subType || undefined, startedAt,
-    }]
-    if (s.paneBgVisited) try { $.ui.invalidate('ui.render') } catch {}
+    if (!parentAgentId) {
+      s.inFlightTasks = [...s.inFlightTasks.filter(t => t.id !== e.tool_use_id), {
+        id: e.tool_use_id, kind: 'Agent', label, detail: subType || undefined, startedAt,
+      }]
+      if (s.paneBgOpen) scheduleBgTick($, s, gen)
+      if (s.paneBgVisited) try { $.ui.invalidate('ui.render') } catch {}
+    }
     let r: Awaited<ReturnType<typeof next>>
     try {
       r = await next(e)
     } finally {
-      s.inFlightTasks = s.inFlightTasks.filter(t => t.id !== e.tool_use_id)
+      if (!parentAgentId && s.clearGen === gen) s.inFlightTasks = s.inFlightTasks.filter(t => t.id !== e.tool_use_id)
     }
+    if (s.clearGen !== gen) return r
     try {
       const endedAt = await $.clock.now()
+      if (s.clearGen !== gen) return r
       if (!('deny' in r && r.deny !== undefined)) {
         const res = record(r.result)
         const isBg = input?.run_in_background === true
+        const agentId = typeof res?.agentId === 'string' ? res.agentId : ''
+        const rawModel = (agentId ? s.agentModels[agentId] : '') || (typeof input?.model === 'string' ? input.model.trim() : '')
+        if (agentId && rawModel) s.agentModels[agentId] = rawModel
         if (!isBg) {
-          const agentId = typeof res?.agentId === 'string' ? res.agentId : ''
+          const modelLabel = fmtModelName(rawModel)
           const durationMs = typeof res?.totalDurationMs === 'number' ? res.totalDurationMs : Math.max(0, endedAt - startedAt)
-          recordLiveFinished(s, {
+          const finished: FinishedTask = {
             id: agentId || e.tool_use_id,
             kind: 'Agent',
             label,
-            detail: [subType, agentId].filter(Boolean).join(' · ') || undefined,
+            detail: [subType, modelLabel, agentId].filter(Boolean).join(' · ') || undefined,
             status: 'isError' in r && r.isError ? 'failed' : 'completed',
             durationMs,
-          })
+          }
+          if (parentAgentId) recordAgentChildTask(s, parentAgentId, finished)
+          else recordLiveFinished(s, finished)
         }
       }
-      if (await refreshAgents($, s) || s.paneBgVisited) $.ui.invalidate('ui.render')
+      if ((await refreshAgents($, s) || s.paneBgVisited) && s.clearGen === gen) {
+        scheduleBgTick($, s, gen)
+        $.ui.invalidate('ui.render')
+      }
     } catch {}
     return r
   }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const gen = s.clearGen
     const startedAt = await $.clock.now()
+    if (s.clearGen !== gen) return next(e)
+    const parentAgentId = typeof e.agentId === 'string' && e.agentId ? e.agentId : ''
     const input = record(e)
     const cmd = typeof input?.command === 'string' ? firstLine(input.command) : ''
     const desc = typeof input?.description === 'string' ? input.description.trim() : ''
     const label = desc || cmd || 'Shell'
     const detail = cmd && cmd !== label ? cmd : undefined
-    s.inFlightTasks = [...s.inFlightTasks.filter(t => t.id !== e.tool_use_id), {
-      id: e.tool_use_id, kind: 'Bash', label, detail, startedAt,
-    }]
-    if (s.paneBgVisited) try { $.ui.invalidate('ui.render') } catch {}
+    if (!parentAgentId) {
+      s.inFlightTasks = [...s.inFlightTasks.filter(t => t.id !== e.tool_use_id), {
+        id: e.tool_use_id, kind: 'Bash', label, detail, startedAt,
+      }]
+      if (s.paneBgOpen) scheduleBgTick($, s, gen)
+      if (s.paneBgVisited) try { $.ui.invalidate('ui.render') } catch {}
+    }
     let r: Awaited<ReturnType<typeof next>>
     try {
       r = await next(e)
     } finally {
-      s.inFlightTasks = s.inFlightTasks.filter(t => t.id !== e.tool_use_id)
+      if (!parentAgentId && s.clearGen === gen) s.inFlightTasks = s.inFlightTasks.filter(t => t.id !== e.tool_use_id)
     }
+    if (s.clearGen !== gen) return r
     try {
       if ('deny' in r && r.deny !== undefined) {
-        if (s.paneBgVisited) $.ui.invalidate('ui.render')
+        if (!parentAgentId && s.paneBgVisited) {
+          scheduleBgTick($, s, gen)
+          $.ui.invalidate('ui.render')
+        }
         return r
       }
       const endedAt = await $.clock.now()
+      if (s.clearGen !== gen) return r
       const res = record(r.result)
       const id = !('isError' in r && r.isError) && typeof res?.backgroundTaskId === 'string' ? res.backgroundTaskId : ''
+      if (parentAgentId) {
+        recordAgentChildTask(s, parentAgentId, {
+          id: id || e.tool_use_id,
+          kind: 'Bash',
+          label,
+          detail,
+          status: 'isError' in r && r.isError ? 'failed' : 'completed',
+          durationMs: Math.max(0, endedAt - startedAt),
+        })
+        if (s.paneBgOpen) $.ui.invalidate('ui.render')
+        return r
+      }
       if (id) {
         if (!s.bgTasks.some(t => t.id === id)) {
           s.bgTasks.push({ id, kind: 'Bash', label, detail, startedAt })
+          scheduleBgTick($, s, gen)
           $.ui.invalidate('ui.render')
         }
       } else {
@@ -2958,40 +3177,67 @@ export const register: Register = (on, options) => {
           status: 'isError' in r && r.isError ? 'failed' : 'completed',
           durationMs: Math.max(0, endedAt - startedAt),
         })
-        if (s.paneBgVisited) $.ui.invalidate('ui.render')
+        if (s.paneBgVisited) {
+          scheduleBgTick($, s, gen)
+          $.ui.invalidate('ui.render')
+        }
       }
     } catch {}
     return r
   }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: 'Monitor' }, async ($, e, next) => {
+    const gen = s.clearGen
     const startedAt = await $.clock.now()
+    if (s.clearGen !== gen) return next(e)
+    const parentAgentId = typeof e.agentId === 'string' && e.agentId ? e.agentId : ''
     const input = record(e)
     const cmd = typeof input?.command === 'string' ? firstLine(input.command) : ''
     const desc = typeof input?.description === 'string' ? input.description.trim() : ''
     const label = desc || cmd || 'Monitor'
     const detail = cmd && cmd !== label ? cmd : undefined
-    s.inFlightTasks = [...s.inFlightTasks.filter(t => t.id !== e.tool_use_id), {
-      id: e.tool_use_id, kind: 'Monitor', label, detail, startedAt,
-    }]
-    if (s.paneBgVisited) try { $.ui.invalidate('ui.render') } catch {}
+    if (!parentAgentId) {
+      s.inFlightTasks = [...s.inFlightTasks.filter(t => t.id !== e.tool_use_id), {
+        id: e.tool_use_id, kind: 'Monitor', label, detail, startedAt,
+      }]
+      if (s.paneBgOpen) scheduleBgTick($, s, gen)
+      if (s.paneBgVisited) try { $.ui.invalidate('ui.render') } catch {}
+    }
     let r: Awaited<ReturnType<typeof next>>
     try {
       r = await next(e)
     } finally {
-      s.inFlightTasks = s.inFlightTasks.filter(t => t.id !== e.tool_use_id)
+      if (!parentAgentId && s.clearGen === gen) s.inFlightTasks = s.inFlightTasks.filter(t => t.id !== e.tool_use_id)
     }
+    if (s.clearGen !== gen) return r
     try {
       if ('deny' in r && r.deny !== undefined) {
-        if (s.paneBgVisited) $.ui.invalidate('ui.render')
+        if (!parentAgentId && s.paneBgVisited) {
+          scheduleBgTick($, s, gen)
+          $.ui.invalidate('ui.render')
+        }
         return r
       }
       const endedAt = await $.clock.now()
+      if (s.clearGen !== gen) return r
       const res = record(r.result)
       const id = !('isError' in r && r.isError) && typeof res?.taskId === 'string' ? res.taskId : ''
+      if (parentAgentId) {
+        recordAgentChildTask(s, parentAgentId, {
+          id: id || e.tool_use_id,
+          kind: 'Monitor',
+          label,
+          detail,
+          status: 'isError' in r && r.isError ? 'failed' : 'completed',
+          durationMs: Math.max(0, endedAt - startedAt),
+        })
+        if (s.paneBgOpen) $.ui.invalidate('ui.render')
+        return r
+      }
       if (id) {
         if (!s.bgTasks.some(t => t.id === id)) {
           s.bgTasks.push({ id, kind: 'Monitor', label, detail, startedAt })
+          scheduleBgTick($, s, gen)
           $.ui.invalidate('ui.render')
         }
       } else {
@@ -3003,14 +3249,19 @@ export const register: Register = (on, options) => {
           status: 'isError' in r && r.isError ? 'failed' : 'completed',
           durationMs: Math.max(0, endedAt - startedAt),
         })
-        if (s.paneBgVisited) $.ui.invalidate('ui.render')
+        if (s.paneBgVisited) {
+          scheduleBgTick($, s, gen)
+          $.ui.invalidate('ui.render')
+        }
       }
     } catch {}
     return r
   }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: 'TaskStop' }, async ($, e, next) => {
+    const gen = s.clearGen
     const r = await next(e)
+    if (s.clearGen !== gen) return r
     try {
       if ('deny' in r && r.deny !== undefined) return r
       if ('isError' in r && r.isError) return r
@@ -3021,7 +3272,11 @@ export const register: Register = (on, options) => {
         : typeof input?.task_id === 'string' ? input.task_id : ''
       if (id) {
         const now = await $.clock.now()
-        if (finishBgTasks(s, [{ id, status: 'stopped' }], now)) $.ui.invalidate('ui.render')
+        if (s.clearGen !== gen) return r
+        if (finishBgTasks(s, [{ id, status: 'stopped' }], now)) {
+          scheduleBgTick($, s, gen)
+          $.ui.invalidate('ui.render')
+        }
       }
     } catch {}
     return r

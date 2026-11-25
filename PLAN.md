@@ -123,13 +123,14 @@ macOS from the same marketplace (`gelwuyl/token-tax-weather`):
   disabled in native preview).
 - **`Background` (`id: 'ttw-background'`):** Read-only task list styled like
   Desktop's built-in `Background tasks` pane: `Running` cards (active subagents
-  from `$.agent.list()`, running background shells/monitors from `s.bgTasks`,
-  and in-flight `Agent`/`Bash`/`Monitor` calls from `s.inFlightTasks` with live
-  elapsed time) plus a collapsible `Finished` section reconstructed from
-  `$.session.messages()` (`Agent`, `Bash`, `Monitor` tool uses and
-  `<task-notification>` outcomes) and live `tool.call` durations, with
-  expandable per-task details and a compact scope note (`Terminal tabs and
-  Workflow workers excluded`).
+  from `$.agent.list()` with formatted model name, running background
+  shells/monitors from `s.bgTasks`, and main-loop in-flight calls from
+  `s.inFlightTasks` with a 1s live elapsed ticker while open) plus a collapsible
+  `Finished` section reconstructed from `$.session.messages()` (`Agent`, `Bash`,
+  `Monitor` tool uses with terminal `<task-notification>` outcomes — omitting
+  un-notified pre-load background launches) and live `tool.call` durations, with
+  subagent child calls nested inside their parent agent card and a compact scope
+  note (`Pre-load shells, Terminal tabs, and Workflow workers excluded`).
 - **`Context & compaction` (`id: 'ttw-context'`):** Read-only breakdown of
   `ctx`, `rowsTokens`, `free`, `compactAt`, and `windowSource`.
 

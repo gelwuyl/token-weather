@@ -2578,8 +2578,8 @@ describe('interactive panes (T9)', () => {
         kind: 'local_agent' as const, taskStatus: 'completed' as const, label: `Done ${i}`, startTime: START, cwd: '/work', tokenCount: 0, tokenSamples: [], hasRow: true,
       })),
       {
-        id: 'a1', type: 'Explore', description: 'Inspect hooks', status: 'running',
-        kind: 'local_agent', taskStatus: 'running', label: 'Inspect hooks', startTime: START, cwd: '/work', tokenCount: 0, tokenSamples: [], hasRow: true,
+        id: 'a1', type: 'judge', description: 'Inspect hooks', status: 'running',
+        kind: 'local_agent', taskStatus: 'running', label: 'Inspect hooks', startTime: START, cwd: '/work', model: 'claude-opus-5', tokenCount: 0, tokenSamples: [], hasRow: true,
       },
     ]
     const messages: SessionMessage[] = [
@@ -2602,6 +2602,12 @@ describe('interactive panes (T9)', () => {
             result: 'failed',
             isError: true,
           },
+          {
+            tool_use_id: 'tu-preload-bg',
+            tool: 'Bash',
+            input: { command: 'npm run watch', description: 'Pre-load watcher' },
+            result: { backgroundTaskId: 'preload-1' },
+          },
         ],
       },
     ]
@@ -2623,14 +2629,16 @@ describe('interactive panes (T9)', () => {
     const pane = await paneOf($, 'ttw-background')
     expect(pane.text).toContain('Running 2')
     expect(pane.text).toContain('Inspect hooks')
+    expect(pane.text).toContain('judge · Opus 5 · running')
     expect(pane.text).toContain('Dev server')
     expect(pane.text).toContain('▾ Finished 21')
     expect(pane.text).toContain('Stage B judge audit against PLAN.md')
     expect(pane.text).toContain('5m 11s')
     expect(pane.text).toContain('Run plugin tests')
     expect(pane.text).toContain('Failed')
+    expect(pane.text).not.toContain('Pre-load watcher')
     expect(pane.text).toContain('Showing 20 of 21 finished tasks.')
-    expect(pane.text).toContain('Terminal tabs and Workflow workers excluded')
+    expect(pane.text).toContain('Pre-load shells, Terminal tabs, and Workflow workers excluded')
 
     // Clicking a task card expands its detail; clicking Finished toggles collapse.
     await pane.press('bg-item-a-hist')
@@ -2649,20 +2657,37 @@ describe('interactive panes (T9)', () => {
     await widget.unmount()
   })
 
-  test('Background tasks pane shows in-flight foreground Bash calls under Running and moves them to Finished on completion', async ($, on) => {
+  test('Background tasks pane shows in-flight foreground Bash calls under Running, ticks elapsed time live, nests subagent calls, and isolates /clear', async ($, on) => {
     const clock = mock.clock(on, { now: START })
     let releaseBash!: () => void
-    on('tool.call', { tool: 'Bash' }, async () => {
+    let releasePreClear!: () => void
+    on('tool.call', { tool: 'Bash' }, async ($, e) => {
+      const cmd = String((e as { command?: string }).command ?? '')
+      if (cmd.includes('subagent-cmd')) return { result: { stdout: 'ok', stderr: '', interrupted: false } }
+      if (cmd.includes('sleep 10')) {
+        await new Promise<void>(resolve => { releasePreClear = resolve })
+        return { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'stale-bg' } }
+      }
       await new Promise<void>(resolve => { releaseBash = resolve })
       return { result: { stdout: 'ok', stderr: '', interrupted: false } }
     })
+    const agents: AgentInfo[] = [
+      {
+        id: 'a1', type: 'judge', description: 'Audit code', status: 'running',
+        kind: 'local_agent', taskStatus: 'running', label: 'Audit code', startTime: START, cwd: '/work', model: 'claude-opus-5', tokenCount: 0, tokenSamples: [], hasRow: true,
+      },
+    ]
     world(on, {
       live: { tokens: 200000 },
       rawMax: 512000,
       root: '/work',
       vcs: { vcs: 'git', root: '/work', mainRoot: null, revision: 'abc1234', branch: 'main', defaultBranch: null, remote: null },
+      agents,
     })
     await $.session.start(bandSession)
+
+    // Subagent Bash call nests under the subagent instead of polluting top-level Finished.
+    await $.tool.call({ tool: 'Bash', command: 'subagent-cmd', description: 'Subagent check', agentId: 'a1' })
 
     const pendingCall = $.tool.call({ tool: 'Bash', command: 'claude plugin test', description: 'Run plugin tests' })
     await Promise.resolve()
@@ -2671,17 +2696,62 @@ describe('interactive panes (T9)', () => {
     const band = await bandOf($)
     await band?.press('env-bg')
     const pane = await paneOf($, 'ttw-background')
-    expect(pane.text).toContain('Running 1')
+    expect(pane.text).toContain('Running 2')
     expect(pane.text).toContain('Run plugin tests')
     expect(pane.text).toContain('6s')
+    expect(pane.text).not.toContain('Subagent check')
+
+    // Expanding the subagent reveals its nested child task.
+    await pane.press('bg-item-a1')
+    expect((await pane.read()).text).toContain('Subagent check')
+
+    // Live ticker advances elapsed time while the pane stays open.
+    await clock.advance(3000)
+    await flush()
+    expect((await pane.read()).text).toContain('9s')
 
     releaseBash()
     await pendingCall
     const after = await pane.read()
-    expect(after.text).not.toContain('Running 1')
+    expect(after.text).toContain('Running 1')
     expect(after.text).toContain('▾ Finished 1')
     expect(after.text).toContain('Run plugin tests')
+    await pane.press('bg-close')
     await pane.unmount()
+
+    // Delayed pre-clear Bash completion must NOT repopulate post-/clear state.
+    const preClearCall = $.tool.call({ tool: 'Bash', command: 'sleep 10', description: 'Pre-clear bg' })
+    await Promise.resolve()
+    agents.length = 0
+    await $.session.end({ reason: 'clear', sessionId: 'S2', resume: {} as any })
+    releasePreClear()
+    await preClearCall
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|0')
+  })
+
+  test('present zero-token turn.step updates fill to zero and usage-less turn.complete preserves last measured cache snapshot', async ($, on) => {
+    mock.clock(on, { now: START })
+    const live = { tokens: 20000 }
+    const w = world(on, {
+      live,
+      rawMax: 100000,
+      stepUsage: index => index === 0
+        ? { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, model: MODEL }
+        : { input_tokens: 100, output_tokens: 50, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, model: MODEL },
+    })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn({ usage: usage({ input_tokens: 100, cache_read_input_tokens: 9900, cache_creation_input_tokens: 0 }) }))
+    expect((await bandOf($))?.weatherRight).toBe('1 call / cache 9.9k / 99%')
+
+    // Present zero-token step updates live fill to 0 / 100k (0%).
+    await callStep($, 0)
+    expect((await bandOf($))?.weatherLeft).toContain('0 / 100k (0%)')
+
+    // Usage-less turn.complete after 2 steps must NOT mix 2 calls with previous turn's cache 9.9k.
+    await callStep($, 1)
+    await $.turn.complete(turn({ usage: undefined }))
+    expect((await bandOf($))?.weatherRight).toBe('1 call / cache 9.9k / 99%')
+    expect(w.status.at(-1)).toContain('session 9.9k, 99% hit')
   })
 
   test('Cache pane shows live summary on open, runs report/diagnostic, and rejects stale or canceled warming confirmations', async ($, on) => {
@@ -2836,13 +2906,71 @@ describe('interactive panes (T9)', () => {
     await staleAfterClose()
     expect(storeWrites).toEqual([])
 
-    // 4. Valid confirm consumes the one-shot token; a second invocation does NOT re-arm.
+    // 4. Retained confirm from canceled review must NOT consume or arm a later same-duration review.
     await findEl(renderCache(), 'Button', 'cache-warm-review').props.onPress()
-    const validConfirm = findEl(renderCache(), 'Button', 'cache-warm-confirm').props.onPress
-    await validConfirm()
+    const staleBeforeSecondReview = findEl(renderCache(), 'Button', 'cache-warm-confirm').props.onPress
+    await findEl(renderCache(), 'Button', 'cache-warm-cancel').props.onPress()
+    await findEl(renderCache(), 'Button', 'cache-warm-review').props.onPress()
+    await staleBeforeSecondReview()
+    expect(storeWrites).toEqual([])
+    // The replacement review's own confirm button still works cleanly.
+    const replacementConfirm = findEl(renderCache(), 'Button', 'cache-warm-confirm').props.onPress
+    await replacementConfirm()
     expect(storeWrites.length).toBeGreaterThan(0)
     const writesAfterFirst = storeWrites.length
-    await validConfirm()
+    await replacementConfirm()
     expect(storeWrites.length).toBe(writesAfterFirst)
+
+    // 5. /clear during async clock lookup aborts armFromPane without writing deadline for new session.
+    let releaseClock!: () => void
+    let blockFirstClock = true
+    let sid = 'S1'
+    const asyncHooks: Array<{ event: string; matcher: unknown; fn: (...args: any[]) => any }> = []
+    register(((event: string, matcherOrFn: any, maybeFn?: any) => {
+      const fn = typeof matcherOrFn === 'function' ? matcherOrFn : maybeFn
+      const matcher = typeof matcherOrFn === 'function' ? undefined : matcherOrFn
+      asyncHooks.push({ event, matcher, fn })
+      return { catch: () => {} }
+    }) as unknown as On, {})
+    const asyncWrites: Array<{ key: string; value: unknown }> = []
+    const async$ = {
+      clock: {
+        now: () => {
+          if (blockFirstClock) {
+            blockFirstClock = false
+            return new Promise<number>(resolve => { releaseClock = () => resolve(START) })
+          }
+          return Promise.resolve(START)
+        },
+        after: () => ({ cancel: () => {} }),
+      },
+      session: { id: async () => sid, root: async () => '', surfaces: async () => ['desktop'] },
+      agent: { list: async () => [] },
+      store: {
+        get: async () => undefined,
+        set: async (k: string, v: unknown) => { asyncWrites.push({ key: k, value: v }) },
+        delete: async () => {},
+      },
+      ui: { resolve: () => fakeUi, status: () => {}, invalidate: () => {}, close: async () => {} },
+    }
+    const asyncCacheHook = asyncHooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'ttw-cache')!
+    const asyncClearHook = asyncHooks.find(h => h.event === 'session.end')!
+    const renderAsyncCache = () => asyncCacheHook.fn(async$, { surface: 'desktop', component: 'Pane', requestId: 'ttw-cache', props: { placement: 'dock' } })
+    await findEl(renderAsyncCache(), 'Button', 'cache-warm-review').props.onPress()
+    const pendingConfirm = findEl(renderAsyncCache(), 'Button', 'cache-warm-confirm').props.onPress()
+    sid = 'S2'
+    await asyncClearHook.fn(async$, { reason: 'clear' }, async () => ({}))
+    releaseClock()
+    await pendingConfirm
+    expect(asyncWrites).toEqual([])
+
+    // 6. Changing duration during async clock lookup after valid 6h confirm still arms reviewed 6h, never unreviewed 90m.
+    blockFirstClock = true
+    await findEl(renderAsyncCache(), 'Button', 'cache-warm-review').props.onPress()
+    const pending6hConfirm = findEl(renderAsyncCache(), 'Button', 'cache-warm-confirm').props.onPress()
+    await findEl(renderAsyncCache(), 'Select', 'cache-win-select').props.onSelect('90m')
+    releaseClock()
+    await pending6hConfirm
+    expect(asyncWrites).toEqual([{ key: 'token-tax-weather:deadline:S2', value: START + 6 * HOUR }])
   })
 })
