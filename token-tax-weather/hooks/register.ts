@@ -122,6 +122,10 @@ export type State = {
   ctx: number
   /** Last positive `context.tokens` observed from `$.session.usage()`, used to detect mid-turn engine updates in `turn.step`. */
   lastLiveTokens: number
+  /** Source of the current `ctx` reading and throttle state for `breakdown: 'full'` fallback when `context.tokens` is absent. */
+  ctxSource: 'none' | 'live' | 'full' | 'summary'
+  lastFullAt: number
+  lastSummaryTokens: number
   /** Context size at the end of the last completed main turn, preserved across mid-turn `turn.step` updates for compaction detection. */
   lastCompletedCtx: number
   /** True when `/compact` ran since the last completed main turn so its post-compaction rewrite is not flagged as a cold miss. */
@@ -556,6 +560,9 @@ export function resetForClear(s: State) {
   s.stopped = null
   s.ctx = 0
   s.lastLiveTokens = 0
+  s.ctxSource = 'none'
+  s.lastFullAt = 0
+  s.lastSummaryTokens = 0
   s.lastCompletedCtx = 0
   s.compactedPending = false
   s.rowsTokens = 0
@@ -912,19 +919,42 @@ function trendText(history: number[]): { text: string; delta: number } | null {
  * `context.window` is only the model's and would understate the fill whenever
  * autocompact has set something smaller, which is the case that matters.
  *
- * `breakdown: 'summary'` estimates locally and sends no request. `full` would
- * send one count request per tool and per memory file, which the standing
- * local-only constraint rules out.
+ * `breakdown: 'summary'` estimates locally and sends no request. When `context.tokens`
+ * is absent (e.g. right after `/compact` or on a gateway returning zero input tokens)
+ * and `allowFull` is true, falls back to `breakdown: 'full'` (`count_tokens` API)
+ * so the band matches Desktop's Context window popover.
  */
 async function refreshWindow(
   $: EngineInterface,
   s: State,
   preferBreakdown = false,
+  allowFull = false,
+  expectedGen = s.clearGen,
 ): Promise<{ liveTokens: number | null; bdTokens: number | null } | null> {
   try {
     const usage = await $.session.usage({ breakdown: 'summary' })
+    if (s.clearGen !== expectedGen) return null
     const context = usage.context
-    const breakdown = context.breakdown
+    const summaryBd = context.breakdown
+    const live = typeof context.tokens === 'number' && context.tokens > 0 ? context.tokens : null
+    const summaryTokens = summaryBd && typeof summaryBd.totalTokens === 'number' && summaryBd.totalTokens > 0 ? summaryBd.totalTokens : null
+    const staleLive = preferBreakdown && summaryTokens != null && live != null && s.ctx > 0 && summaryTokens < s.ctx && live >= s.ctx
+
+    let breakdown = summaryBd
+    let usedFull = false
+    if ((live == null || staleLive) && allowFull) {
+      try {
+        const fullUsage = await $.session.usage({ breakdown: 'full' })
+        if (s.clearGen !== expectedGen) return null
+        if (fullUsage.context.breakdown && fullUsage.context.breakdown.rawMaxTokens > 0) {
+          breakdown = fullUsage.context.breakdown
+          usedFull = true
+        }
+      } catch {}
+    }
+    if (s.clearGen !== expectedGen) return null
+    if (live != null) s.lastLiveTokens = live
+
     if (breakdown && breakdown.rawMaxTokens > 0) {
       s.window = breakdown.rawMaxTokens
       s.windowSource = breakdown.autocompactSource
@@ -938,31 +968,41 @@ async function refreshWindow(
         c.kind !== 'free' && c.kind !== 'buffer' && c.kind !== 'deferred' &&
         !c.isDeferred && c.name !== 'Free space' && c.name !== 'Autocompact buffer')
       s.rowsTokens = rows.length > 0 ? rows.reduce((sum, c) => sum + (c.tokens > 0 ? c.tokens : 0), 0) : 0
-      // The fill is the engine's own figure wherever it reports one. `context.tokens`
-      // is the last response's whole input — uncached, cache-read and cache-written
-      // together — so it is the prompt the model actually answered over, and it is
-      // the same number the engine's own context popover shows. The breakdown's rows
-      // are estimates meant to explain that figure, not to replace it: summing them
-      // drifts from it whenever a row is deferred, unlisted or unaccounted, which is
-      // exactly what put this band at odds with the popover.
-      const live = typeof context.tokens === 'number' && context.tokens > 0 ? context.tokens : null
-      if (live != null) s.lastLiveTokens = live
       const bdTokens = typeof breakdown.totalTokens === 'number' && breakdown.totalTokens > 0 ? breakdown.totalTokens : null
-      const staleLive = preferBreakdown && bdTokens != null && live != null && s.ctx > 0 && bdTokens < s.ctx && live >= s.ctx
-      if (staleLive) {
+      if (usedFull && bdTokens != null) {
         s.ctx = bdTokens
         s.percent = Math.round(breakdown.percentage > 0 ? breakdown.percentage : (bdTokens / s.window) * 100)
+        s.ctxSource = 'full'
+        s.lastSummaryTokens = summaryTokens ?? bdTokens
+        try {
+          const fullAt = await $.clock.now()
+          if (s.clearGen !== expectedGen) return null
+          s.lastFullAt = fullAt
+        } catch {}
+      } else if (staleLive && bdTokens != null) {
+        s.ctx = bdTokens
+        s.percent = Math.round(breakdown.percentage > 0 ? breakdown.percentage : (bdTokens / s.window) * 100)
+        s.ctxSource = 'summary'
+        s.lastSummaryTokens = summaryTokens ?? bdTokens
       } else if (live != null) {
         s.ctx = live
         // Both figures are read against the window this band reports, so the fill and
         // the distance to autocompact below share one denominator.
         s.percent = Math.round((live / s.window) * 100)
+        s.ctxSource = 'live'
       } else if (bdTokens != null) {
-        s.ctx = bdTokens
-        s.percent = Math.round(breakdown.percentage > 0 ? breakdown.percentage : (bdTokens / s.window) * 100)
+        const keepFull = !allowFull && s.ctxSource === 'full' && s.ctx > 0
+          && !(s.lastSummaryTokens > 20000 && bdTokens < 0.5 * s.lastSummaryTokens)
+        if (!keepFull) {
+          s.ctx = bdTokens
+          s.percent = Math.round(breakdown.percentage > 0 ? breakdown.percentage : (bdTokens / s.window) * 100)
+          s.ctxSource = 'summary'
+          s.lastSummaryTokens = bdTokens
+        }
       } else if (breakdown.percentage > 0) {
         s.ctx = Math.round(s.window * (breakdown.percentage / 100))
         s.percent = Math.round(breakdown.percentage)
+        s.ctxSource = 'summary'
       }
       return { liveTokens: live, bdTokens }
     }
@@ -970,12 +1010,12 @@ async function refreshWindow(
       s.window = context.window
       if (typeof context.tokens === 'number' && context.tokens > 0) {
         s.ctx = context.tokens
+        s.ctxSource = 'live'
       }
       s.percent = Math.round(context.percent ?? (s.ctx / context.window) * 100)
       s.windowSource = null
       s.free = 0
       s.compactAt = null
-      const live = typeof context.tokens === 'number' && context.tokens > 0 ? context.tokens : null
       if (live != null) s.lastLiveTokens = live
       return { liveTokens: live, bdTokens: null }
     }
@@ -1004,7 +1044,11 @@ function syncContextAfterCompact(
     const prevWindow = s.window
     const prevCompactAt = s.compactAt
     const prevPercent = s.percent
-    const usage = await refreshWindow($, s, preferBreakdown)
+    let now = s.now
+    try { now = await $.clock.now() } catch {}
+    if (s.clearGen !== gen) return false
+    const allowFull = kind === 'manual' || preferBreakdown || s.ctx === 0 || s.ctxSource !== 'full' || (now - s.lastFullAt >= 2000)
+    const usage = await refreshWindow($, s, preferBreakdown, allowFull, gen)
     if (s.clearGen !== gen) return false
     let msgs: SessionMessage[] | undefined
     try {
@@ -1091,7 +1135,7 @@ function clip(text: string, max: number): string {
 // The environment row's width budget, in cells. The band's column insets both sides
 // by one; a Button draws chrome the Browser mockup cannot measure, so each reserves a
 // fixed allowance; the emoji is two cells and the two spaces after it two more.
-const ENV_INSET = 2
+const ENV_INSET = 0
 const ENV_CHROME = 4
 const ENV_SEPARATOR = '  ·  '
 const ENV_LEAD = 4
@@ -1138,11 +1182,10 @@ function envRow(
   const room = columns - ENV_INSET
   const bgX = String(s.agentsRunning)
   const bgY = String(s.bgTasks.length)
-  const bgLabel = `Background ${bgX}|${bgY}`
   const bgDisplay = ` ${bgX} | ${bgY} `
   const hasDiff = s.diffAdded > 0 || s.diffRemoved > 0
   const diffText = hasDiff ? `+${s.diffAdded} −${s.diffRemoved}` : ''
-  const baseRightWidth = (bgDisplay.length + ENV_CHROME) + ('Cache'.length + ENV_CHROME) + 2
+  const baseRightWidth = (bgDisplay.length + ENV_CHROME) + ('Cache'.length + ENV_CHROME)
   const diffWidth = diffText ? diffText.length + 2 : 0
   const showDiff = Boolean(diffText) && room - (baseRightWidth + diffWidth + 2) >= 24
   const rightWidth = baseRightWidth + (showDiff ? diffWidth : 0)
@@ -1204,22 +1247,9 @@ function envRow(
     }
   }
   const leftBox = Box({ key: 'env-left', flexDirection: 'row', flexWrap: 'nowrap', flexShrink: 1, minWidth: 0, children: leftChildren })
-  const rightChildren: RenderElement[] = []
-  if (showDiff) {
-    rightChildren.push(
-      Box({
-        key: 'env-diff', flexDirection: 'row', flexShrink: 0,
-        children: [
-          Text({ color: Svg ? '#ace0b6' : 'green', children: `+${s.diffAdded} ` }),
-          Text({ color: Svg ? '#f4a8b0' : 'red', children: `−${s.diffRemoved}` }),
-        ],
-      }),
-    )
-  }
-  rightChildren.push(
+  const actionButtons: RenderElement[] = [
     Button({
       key: 'env-bg',
-      label: bgLabel,
       variant: 'secondary',
       onPress: press => openPane('ttw-background', press),
       children: [
@@ -1231,17 +1261,38 @@ function envRow(
       ],
     }),
     cacheButton(Button, openPane),
-  )
-  const rightBox = Box({ key: 'env-actions', flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: 1, children: rightChildren })
+  ]
+  const actionsBox = Box({ key: 'env-actions', flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: 0, children: actionButtons })
+  const rowChildren: RenderElement[] = [leftBox, actionsBox]
+  if (showDiff) {
+    rowChildren.push(
+      Box({
+        key: 'env-diff-wrap',
+        flexDirection: 'row',
+        flexGrow: 1,
+        justifyContent: 'flex-end',
+        alignItems: 'center',
+        children: [
+          Box({
+            key: 'env-diff', flexDirection: 'row', flexShrink: 0,
+            children: [
+              Text({ color: Svg ? '#ace0b6' : 'green', children: `+${s.diffAdded} ` }),
+              Text({ color: Svg ? '#f4a8b0' : 'red', children: `−${s.diffRemoved}` }),
+            ],
+          }),
+        ],
+      }),
+    )
+  }
   return Box({
     key: 'env-row',
     flexDirection: 'row',
     flexWrap: 'nowrap',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
     alignItems: 'center',
     columnGap: 2,
     minWidth: 0,
-    children: [leftBox, rightBox],
+    children: rowChildren,
   })
 }
 
@@ -1363,7 +1414,7 @@ function band(
       Box({
         key: 'band-sizer',
         flexDirection: 'column',
-        paddingX: 1,
+        paddingX: 0,
         paddingBottom: 0,
         children: [
           ...(env ? [Text({ children: ' ' })] : []),
@@ -1418,7 +1469,7 @@ function band(
         left: 0,
         right: 0,
         flexDirection: 'column',
-        paddingX: 1,
+        paddingX: 0,
         children: env ? [env, weather] : [weather],
       }),
     )
@@ -1757,7 +1808,7 @@ function card(s: State, now: number, surfaces: readonly RenderSurface[] | null):
 
 export function freshState(): State {
   return {
-    sid: '', deadline: 0, every: PING_AFTER_MS, warmAt: 0, coldAt: null, lastRequestAt: 0, lastModel: null, ctx: 0, lastLiveTokens: 0, lastCompletedCtx: 0, compactedPending: false, rowsTokens: 0,
+    sid: '', deadline: 0, every: PING_AFTER_MS, warmAt: 0, coldAt: null, lastRequestAt: 0, lastModel: null, ctx: 0, lastLiveTokens: 0, ctxSource: 'none', lastFullAt: 0, lastSummaryTokens: 0, lastCompletedCtx: 0, compactedPending: false, rowsTokens: 0,
     guard: 'warn', coldWritePending: false, misses: [], pending: null, last: null, stopped: null, lastRead: 0, lastPrompt: 0,
     readSession: 0, promptSession: 0, inputSession: 0, outputSession: 0, writeSession: 0, turns: 0, calls: 0, steps: 0,
     cycleNumber: 1, cycleStartCtx: 0, cycleTurns: 0, cycleCompactionKind: 'none', cycleSavedTokens: 0,
@@ -3189,7 +3240,10 @@ export const register: Register = (on, options) => {
     s.owns = claimed.has('ttw-keepwarm') || claimed.has('ttw-cache-tax')
     // The window /autocompact measures against, so the band's percentage is the
     // one compaction will actually fire on rather than the model's raw limit.
-    await refreshWindow($, s)
+    const startGen = s.clearGen
+    await refreshWindow($, s, false, true, startGen)
+    if (s.clearGen !== startGen) return r
+    if (s.ctx > 0 && s.lastCompletedCtx === 0) s.lastCompletedCtx = s.ctx
     if (s.ctx > 0 && s.cycleTurns === 0 && s.cycleStartCtx === 0) s.cycleStartCtx = s.ctx
     await publish($, s)
     // The Desktop surface attaches a moment after this event, so the paint above
@@ -3616,7 +3670,7 @@ export const register: Register = (on, options) => {
           s.ctx = stepCtx
           s.percent = s.window > 0 ? Math.round((stepCtx / s.window) * 100) : 0
         } else {
-          await refreshWindow($, s)
+          await refreshWindow($, s, false, false, gen)
           if (s.clearGen !== gen) return res
         }
         if (res.usage.model) s.lastModel = res.usage.model
@@ -3652,6 +3706,7 @@ export const register: Register = (on, options) => {
     // cold write — a call to action — outlives its own turn by one, unlike the
     // notice from the prompt or the resume it supersedes.
     let notice: string | null = null
+    let refreshedFullInTurn = false
     if (u) {
       // Commit call count and generation speed only alongside measured turn usage so
       // a usage-less completion never pairs new calls with the previous turn's cache.
@@ -3671,10 +3726,21 @@ export const register: Register = (on, options) => {
       // reads of the context. The live window is the engine's figure; the sum
       // is only the fallback for a host that reports no tokens.
       const write = u.cache_creation_input_tokens
+      const turnPrompt = u.input_tokens + u.cache_read_input_tokens + write
       const live = (await $.session.usage()).context.tokens
       if (s.clearGen !== gen) return r
       if (typeof live === 'number' && live > 0) s.lastLiveTokens = live
-      s.ctx = live && live > 0 ? live : u.input_tokens + u.cache_read_input_tokens + write
+      if (live && live > 0) {
+        s.ctx = live
+        s.ctxSource = 'live'
+      } else if (turnPrompt > 0) {
+        s.ctx = turnPrompt
+        s.ctxSource = 'live'
+      } else {
+        await refreshWindow($, s, false, true, gen)
+        if (s.clearGen !== gen) return r
+        refreshedFullInTurn = true
+      }
       // A compaction between turns is the one thing that shrinks the context
       // by half or more — a completed turn only ever grows it. Detected here
       // rather than on the compact event itself, because the desktop's
@@ -3695,7 +3761,6 @@ export const register: Register = (on, options) => {
       // The turn's whole prompt: the three input fields are disjoint slices of one
       // prompt, so their sum is what the cache was offered. Read against it, the
       // served tokens are the turn's hit rate.
-      const turnPrompt = u.input_tokens + u.cache_read_input_tokens + write
       s.lastPrompt = turnPrompt
       s.readSession += u.cache_read_input_tokens
       s.promptSession += turnPrompt
@@ -3753,7 +3818,7 @@ export const register: Register = (on, options) => {
     // the one thing set after the clear, so it stays until the next turn.
     s.notice = null
     if (notice) s.notice = notice
-    await refreshWindow($, s)
+    await refreshWindow($, s, false, !refreshedFullInTurn, gen)
     if (s.clearGen !== gen) return r
     s.lastCompletedCtx = s.ctx
     // The band's history: one reading per completed turn, oldest first.

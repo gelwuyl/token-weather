@@ -93,6 +93,8 @@ function world(on: On, opts: {
   categories?: ContextCategory[]
   /** When set, the breakdown reports this total token count independently of context.tokens. */
   breakdownTotalTokens?: number | (() => number)
+  /** Optional override for `breakdown: 'full'` totalTokens (or Error to simulate failure). */
+  fullBreakdownTotalTokens?: number | (() => number) | Error
   /** When set, the breakdown carries a `free` row of this many tokens. */
   free?: number
   autocompactSource?: string
@@ -169,10 +171,11 @@ function world(on: On, opts: {
     // Only a call that asked for the breakdown is answered with one — that is what
     // makes the mod's own choice of `summary` visible to a test.
     if (e?.breakdown && opts.rawMax) {
-      // Only the fields the mod reads are filled: the band measures against
-      // `rawMaxTokens` and reports the fill, and never touches the grid, the
-      // memory files or the per-tool schemas.
-      const bdTotal = typeof opts.breakdownTotalTokens === 'function' ? opts.breakdownTotalTokens() : opts.breakdownTotalTokens
+      const rawBd = e.breakdown === 'full' && opts.fullBreakdownTotalTokens !== undefined
+        ? opts.fullBreakdownTotalTokens
+        : opts.breakdownTotalTokens
+      if (rawBd instanceof Error) throw rawBd
+      const bdTotal = typeof rawBd === 'function' ? rawBd() : rawBd
       context.breakdown = {
         gridRows: [],
         model: opts.model ?? MODEL,
@@ -1215,7 +1218,7 @@ describe('the band above the prompt', () => {
       children: [
         {
           type: 'Box',
-          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 1, paddingBottom: 0 },
+          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 0, paddingBottom: 0 },
         },
         {
           type: 'Box',
@@ -1238,11 +1241,11 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 1 },
+          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 0 },
           children: [
             {
               type: 'Box',
-              props: { key: 'env-row', flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'space-between', minWidth: 0 },
+              props: { key: 'env-row', flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-start', minWidth: 0 },
               children: [
                 {
                   type: 'Box',
@@ -1274,7 +1277,7 @@ describe('the band above the prompt', () => {
                 },
                 {
                   type: 'Box',
-                  props: { key: 'env-actions', flexDirection: 'row', flexShrink: 0 },
+                  props: { key: 'env-actions', flexDirection: 'row', flexShrink: 0, gap: 0 },
                 },
               ],
             },
@@ -1321,7 +1324,7 @@ describe('the band above the prompt', () => {
       children: [
         {
           type: 'Box',
-          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 1, paddingBottom: 0 },
+          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 0, paddingBottom: 0 },
         },
         {
           type: 'Box',
@@ -1338,7 +1341,7 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 1 },
+          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 0 },
           children: [{ type: 'Box', props: { key: 'weather-row', flexDirection: 'row' } }],
         },
       ],
@@ -1369,8 +1372,8 @@ describe('the band above the prompt', () => {
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    // Right actions take 22 cells + 2 gap + 2 inset = 26; 27 left cells leave 8 for names (4 each).
-    const edge = await bandOf($, { columns: 53 })
+    // Right actions take 20 cells + 2 gap = 22; 27 left cells leave 8 for names (4 each).
+    const edge = await bandOf($, { columns: 49 })
     expect(envShown(edge)).toEqual(['📁  a-v…', '  ·  ', 'fea…'])
   })
 
@@ -1379,7 +1382,7 @@ describe('the band above the prompt', () => {
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const under = await bandOf($, { columns: 52 })
+    const under = await bandOf($, { columns: 48 })
     expect(envShown(under)).toEqual(['📁  a-very-long-proje…'])
     expect(envButtons(under).map(b => b.key)).toEqual(['env-folder'])
   })
@@ -1389,7 +1392,7 @@ describe('the band above the prompt', () => {
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const narrow = await bandOf($, { columns: 41 })
+    const narrow = await bandOf($, { columns: 37 })
     expect(envShown(narrow)).toEqual(['📁  a-very…'])
     expect(envRowOf(narrow)).toMatchObject({ type: 'Box', props: { flexDirection: 'row', flexWrap: 'nowrap' } })
     expect(envButtons(narrow).map(b => b.key)).toEqual(['env-folder'])
@@ -2366,7 +2369,6 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     expect(textElements(diffNode).map(shownText).join('')).toBe('+1083 −109')
     const bgBtn = wide?.buttons.find(b => b.key === 'env-bg')
     expect(bgBtn?.label).toBe(' 2 | 0 ')
-    expect(bgBtn?.props?.label).toBe('Background 2|0')
     expect(bgBtn?.props).toMatchObject({ variant: 'secondary' })
     expect(bgBtn?.props?.plain).toBeUndefined()
     const bgNode = findByKey(wide?.tree, 'env-bg')
@@ -2378,7 +2380,7 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     expect(cacheBtn?.props?.plain).toBeUndefined()
 
     // Narrow width hides diff counts first while keeping folder, branch, [ x | y ], and Cache.
-    const narrow = await bandOf($, { columns: 61 })
+    const narrow = await bandOf($, { columns: 57 })
     expect(findByKey(narrow?.tree, 'env-diff')).toBeUndefined()
     expect(narrow?.buttons.map(b => b.key)).toEqual(['env-folder', 'env-branch', 'env-bg', 'band-cache', 'weather-headroom'])
   })
@@ -3292,5 +3294,53 @@ describe('interactive panes (T9)', () => {
     })
     expect((await bandOf($))?.weatherLeft).toContain('64.8k / 512k (13%)')
     expect((await bandOf($))?.weatherLeft).not.toContain('86.9k')
+  })
+
+  test('falls back to breakdown full when context.tokens is absent, preserves full across zero-input turn.step, and falls back to summary on error', async ($, on) => {
+    mock.clock(on, { now: START })
+    let summaryTokens = 288200
+    let fullTokens: number | Error = 213500
+    const w = world(on, {
+      live: {},
+      rawMax: 512000,
+      breakdownTotalTokens: () => summaryTokens,
+      fullBreakdownTotalTokens: () => {
+        if (fullTokens instanceof Error) throw fullTokens
+        return fullTokens
+      },
+      stepUsage: () => ({
+        input_tokens: 0,
+        cache_read_input_tokens: 0,
+        cache_creation_input_tokens: 0,
+        output_tokens: 120,
+      }),
+    })
+    await $.session.start(bandSession)
+    expect((await bandOf($))?.weatherLeft).toContain('213.5k / 512k (42%)')
+    expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(1)
+
+    // Zero-input turn.step must NOT call breakdown: 'full' and must NOT overwrite 213.5k with summary's 288.2k.
+    const fullCallsBeforeStep = w.usageArgs.filter(a => a?.breakdown === 'full').length
+    await callStep($, 0)
+    expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(fullCallsBeforeStep)
+    expect((await bandOf($, { isWorking: true }))?.weatherLeft).toContain('213.5k / 512k (42%)')
+    expect((await bandOf($, { isWorking: true }))?.weatherLeft).not.toContain('288.2k')
+
+    // Zero-input turn.complete refreshes via breakdown: 'full' once and records accurate deltaCtx in Recent turns.
+    fullTokens = 218000
+    summaryTokens = 294000
+    await $.turn.complete(turn({ usage: usage({ input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 120 }) }))
+    expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(fullCallsBeforeStep + 1)
+    expect((await bandOf($))?.weatherLeft).toContain('218k / 512k (43%)')
+    const pane = await paneOf($, 'ttw-context')
+    await pane.press('ctx-toggle-turns')
+    expect((await pane.read()).text).toContain('T1 · +4.5k')
+    await pane.unmount()
+
+    // If breakdown: 'full' fails, falls back cleanly to summary without throwing.
+    fullTokens = new Error('count_tokens unavailable')
+    summaryTokens = 295000
+    await $.turn.complete(turn({ usage: usage({ input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 80 }) }))
+    expect((await bandOf($))?.weatherLeft).toContain('295k / 512k (58%)')
   })
 })

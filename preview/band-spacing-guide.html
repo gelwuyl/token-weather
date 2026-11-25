@@ -255,7 +255,7 @@
   }
   .env-row {
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-start;
     align-items: center;
     min-height: 28px;
   }
@@ -270,6 +270,13 @@
   .env-actions {
     display: flex;
     align-items: center;
+    flex-shrink: 0;
+  }
+  .env-diff-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
     flex-shrink: 0;
   }
   .native-btn {
@@ -511,10 +518,12 @@
                   <span>⑂ feat/env-band</span>
                 </div>
                 <div class="env-actions" id="envActions">
-                  <span style="color: var(--diff-add); font-size: 12px;">+120</span>
-                  <span style="color: var(--diff-del); font-size: 12px;">−14</span>
                   <span class="native-btn">&nbsp;<strong>0</strong> | <strong>0</strong>&nbsp;</span>
                   <span class="native-btn">Cache</span>
+                </div>
+                <div class="env-diff-wrap">
+                  <span style="color: var(--diff-add); font-size: 12px;">+120</span>
+                  <span style="color: var(--diff-del); font-size: 12px;">−14</span>
                 </div>
               </div>
               <div class="weather-row hl-box" id="weatherRow">
@@ -585,26 +594,26 @@
           <tr>
             <td><code>band-sizer</code></td>
             <td>Flow height reservation</td>
-            <td><code>paddingX: 1</code>, <code>paddingBottom: 0</code> (no <code>paddingTop</code>, no <code>gap</code>)</td>
-            <td>Reserves exact row height with zero extra bottom clearance above the track.</td>
+            <td><code>paddingX: 0</code>, <code>paddingBottom: 0</code> (no <code>paddingTop</code>, no <code>gap</code>)</td>
+            <td>Reserves exact row height with zero extra horizontal or bottom padding.</td>
           </tr>
           <tr>
             <td><code>band-content</code></td>
             <td>Interactive Row 1 + Row 2</td>
-            <td><code>position: 'absolute'</code>, <code>top: 0, left: 0, right: 0</code>, <code>paddingX: 1</code> (no <code>paddingY</code>, no <code>gap</code>)</td>
-            <td>Sits last in DOM order so buttons stay clickable above <code>waterline-bleed</code>, with zero extra vertical gap between Row 1 and Row 2.</td>
+            <td><code>position: 'absolute'</code>, <code>top: 0, left: 0, right: 0</code>, <code>paddingX: 0</code> (no <code>paddingY</code>, no <code>gap</code>)</td>
+            <td>Sits last in DOM order so buttons stay clickable above <code>waterline-bleed</code>, flush with the card's outer padding.</td>
           </tr>
           <tr>
             <td><code>env-row</code></td>
-            <td>Row 1 (folder/branch vs actions)</td>
-            <td><code>columnGap: 2</code>, <code>alignItems: 'center'</code>, <code>justifyContent: 'space-between'</code></td>
-            <td>Keeps folder/branch left-aligned and diff/buttons right-aligned on one line.</td>
+            <td>Row 1 (folder/branch + actions)</td>
+            <td><code>columnGap: 2</code>, <code>alignItems: 'center'</code>, <code>justifyContent: 'flex-start'</code></td>
+            <td>Places folder/branch and <code>[ X | Y ]</code> + <code>Cache</code> together on the left, with optional diff counts pushed right.</td>
           </tr>
           <tr>
             <td><code>env-actions</code></td>
-            <td>Diff + <code>[ X | Y ]</code> + Cache</td>
-            <td><code>gap: 1</code>, <code>alignItems: 'center'</code></td>
-            <td>1-cell horizontal spacing between diff counts, bold <code>[ X | Y ]</code>, and <code>Cache</code>.</td>
+            <td><code>[ X | Y ]</code> + <code>Cache</code></td>
+            <td><code>gap: 0</code>, <code>alignItems: 'center'</code></td>
+            <td>Zero extra gap between bold <code>[ X | Y ]</code> and <code>Cache</code> right after <code>env-branch</code>.</td>
           </tr>
           <tr>
             <td><code>weather-row</code></td>
@@ -640,10 +649,10 @@
     sizerPaddingBottom: 0,
     sizerGap: 0,
     contentPaddingTop: 0,
-    contentPaddingX: 1,
+    contentPaddingX: 0,
     contentGap: 0,
     envColumnGap: 2,
-    envActionsGap: 1,
+    envActionsGap: 0,
     weatherColumnGap: 2,
     bleedInset: -1,
     trackBottom: -1,
@@ -680,11 +689,11 @@
     },
     'env-row': {
       name: 'env-row (Row 1)',
-      desc: 'Top row inside band-content. Native secondary buttons (Background x|y and Cache) give Row 1 its natural height; columnGap keeps space between branch and actions.'
+      desc: 'Top row inside band-content. Left-aligned (justifyContent: flex-start) so [ X | Y ] and Cache sit right after env-branch, while optional diff counts sit on the right.'
     },
     'env-actions': {
       name: 'env-actions',
-      desc: 'Right-side action cluster on Row 1 holding +added −removed diff counts, Background x|y, and Cache.'
+      desc: 'Action cluster holding bold [ X | Y ] and Cache right after env-branch with gap: 0.'
     },
     'weather-row': {
       name: 'weather-row (Row 2)',
@@ -739,7 +748,7 @@
       case 'band-content':
         return `position: 'absolute', top: 0, left: 0, right: 0, paddingX: ${state.contentPaddingX}, paddingTop: ${fmtSpace(state.contentPaddingTop)}, gap: ${fmtSpace(state.contentGap)}`;
       case 'env-row':
-        return `flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', columnGap: ${state.envColumnGap}`;
+        return `flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'center', columnGap: ${state.envColumnGap}`;
       case 'env-actions':
         return `flexDirection: 'row', alignItems: 'center', gap: ${state.envActionsGap}`;
       case 'weather-row':
@@ -816,7 +825,7 @@
 `// Live register.ts props preview (${isDefault ? 'exact 0.6.0 plugin default' : 'custom preview'})
 band-sizer:           { paddingX: ${state.contentPaddingX}${state.sizerPaddingTop ? `, paddingTop: ${fmtSpace(state.sizerPaddingTop)}` : ''}${state.sizerPaddingBottom ? `, paddingBottom: ${fmtSpace(state.sizerPaddingBottom)}` : ''}${state.sizerGap ? `, gap: ${fmtSpace(state.sizerGap)}` : ''} }
 band-content:         { position: 'absolute', top: 0, left: 0, right: 0, paddingX: ${state.contentPaddingX}${state.contentPaddingTop ? `, paddingTop: ${fmtSpace(state.contentPaddingTop)}` : ''}${state.contentGap ? `, gap: ${fmtSpace(state.contentGap)}` : ''} }
-env-row:              { columnGap: ${state.envColumnGap} }
+env-row:              { justifyContent: 'flex-start', columnGap: ${state.envColumnGap} }
 env-actions:          { gap: ${state.envActionsGap} }
 weather-row:          { columnGap: ${state.weatherColumnGap} }
 waterline-bleed:      { top: ${state.bleedInset}, bottom: ${state.bleedInset}, left: ${state.bleedInset}, right: ${state.bleedInset} }
