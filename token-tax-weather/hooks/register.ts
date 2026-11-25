@@ -1670,18 +1670,32 @@ async function refreshAgents($: EngineInterface, s: State): Promise<boolean> {
   }
 }
 
-function extractTaskIds(content: unknown): string[] {
-  if (!Array.isArray(content)) return []
+function extractTaskIdsFromText(text: string): string[] {
+  if (!text.includes('<task-notification>')) return []
   const ids: string[] = []
-  for (const block of content) {
-    if (!block || typeof block !== 'object') continue
-    const text = 'text' in block && typeof block.text === 'string' ? block.text : ''
-    if (!text) continue
-    for (const m of text.matchAll(/<task-id>([^<]+)<\/task-id>/g)) {
-      if (m[1]) ids.push(m[1].trim())
-    }
+  for (const m of text.matchAll(/<task-id>([^<]+)<\/task-id>/g)) {
+    if (m[1]) ids.push(m[1].trim())
   }
   return ids
+}
+
+async function reconcileBgTasks($: EngineInterface, s: State): Promise<boolean> {
+  if (!s.bgTasks.length) return false
+  try {
+    const msgs = await $.session.messages({ last: 20 })
+    if (!Array.isArray(msgs)) return false
+    const done = new Set<string>()
+    for (const msg of msgs) {
+      if (msg.role !== 'user' || !msg.text) continue
+      for (const id of extractTaskIdsFromText(msg.text)) done.add(id)
+    }
+    if (!done.size) return false
+    const before = s.bgTasks.length
+    s.bgTasks = s.bgTasks.filter(t => !done.has(t.id))
+    return s.bgTasks.length !== before
+  } catch {
+    return false
+  }
 }
 
 // --- Host pricing provenance -------------------------------------------------
@@ -2104,7 +2118,10 @@ export const register: Register = (on, options) => {
           s.paneWarmConfirm = false
           s.paneCacheOutput = null
         }
-        if (id === 'ttw-background') await refreshAgents($, s)
+        if (id === 'ttw-background') {
+          await reconcileBgTasks($, s)
+          await refreshAgents($, s)
+        }
         await $.ui.open({ id, title, focus: true })
       } catch {}
     }
@@ -2232,6 +2249,14 @@ export const register: Register = (on, options) => {
   // The message that pays. Only its first character is read.
   on('prompt.submit', async ($, e, next) => {
     if (e.origin.kind === 'plugin') return next(e)
+    if (e.origin.kind === 'task-notification' && typeof e.text === 'string') {
+      const ids = extractTaskIdsFromText(e.text)
+      if (ids.length) {
+        const done = new Set(ids)
+        s.bgTasks = s.bgTasks.filter(t => !done.has(t.id))
+      }
+      await refreshAgents($, s)
+    }
     if (typeof e.text !== 'string' || e.text.trimStart().startsWith('/')) return next(e)
     const now = await $.clock.now()
     if (isCold(s, now) && s.ctx >= BIG_TOKENS) {
@@ -2359,6 +2384,7 @@ export const register: Register = (on, options) => {
     if (s.history.length > HISTORY) s.history = s.history.slice(-HISTORY)
     // Before arm(): its paint, armed or not, is what redraws the band with the new values.
     await refreshEnv($, s, '', showEnvRow(s, envPref))
+    await reconcileBgTasks($, s)
     await refreshAgents($, s)
     await arm($, s)
     if (!s.deadline) await publish($, s)
@@ -2430,25 +2456,6 @@ export const register: Register = (on, options) => {
         const before = s.bgTasks.length
         s.bgTasks = s.bgTasks.filter(t => t.id !== id)
         if (s.bgTasks.length !== before) $.ui.invalidate('ui.render')
-      }
-    } catch {}
-    return r
-  }).catch(($, e, next) => next(e))
-
-  on('session.append', async ($, e, next) => {
-    const r = await next(e)
-    try {
-      if (e.origin.kind === 'task-notification') {
-        const ids = extractTaskIds(e.message.content)
-        let changed = false
-        if (ids.length) {
-          const done = new Set(ids)
-          const before = s.bgTasks.length
-          s.bgTasks = s.bgTasks.filter(t => !done.has(t.id))
-          if (s.bgTasks.length !== before) changed = true
-        }
-        if (await refreshAgents($, s)) changed = true
-        if (changed) $.ui.invalidate('ui.render')
       }
     } catch {}
     return r

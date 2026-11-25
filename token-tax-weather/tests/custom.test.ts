@@ -2,7 +2,7 @@ import { describe, expect, mock, test, tier } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 import type {
   AgentInfo, CommandRunInput, CommandSpec, ContextCategory, ModelForkResult, On, PromptSubmitInput, RenderSurface,
-  ContextWindowSource, ProcessRunInit, ProcessRunResult, SessionContextUsage, SessionInfo, SessionStartInput, Settings, SettingsSource,
+  ContextWindowSource, ProcessRunInit, ProcessRunResult, SessionContextUsage, SessionInfo, SessionMessage, SessionStartInput, Settings, SettingsSource,
   TurnCompleteInput, TurnUsage, UiCopyResult, VcsDetectResult, VcsDiffResult,
 } from 'claude-code'
 
@@ -132,6 +132,8 @@ function world(on: On, opts: {
   diff?: VcsDiffResult | Error
   /** `$.agent.list()` answer; default `[]`. */
   agents?: AgentInfo[]
+  /** `$.session.messages()` answer; default `[]`. */
+  messages?: SessionMessage[]
 } = {}) {
   const store = opts.store
   const sets: string[] = []
@@ -260,6 +262,7 @@ function world(on: On, opts: {
     return opts.diff ?? { base: 'head', files: [] }
   })
   on('agent.list', () => ({ value: opts.agents ?? [] }))
+  on('session.messages', () => ({ value: opts.messages ?? [] }))
   on('ui.open', ($, e) => {
     openedPanes.push({ id: e.id, title: e.title })
     return { value: { isPlaced: true } }
@@ -2272,11 +2275,13 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     })
     on('tool.call', { tool: 'Monitor' }, () => ({ result: { taskId: 'mon-1', timeoutMs: 60000 } }))
     on('tool.call', { tool: 'TaskStop' }, ($, e) => ({ result: { message: 'stopped', task_id: String((e as { task_id?: string }).task_id ?? ''), task_type: 'shell' } }))
+    const messages: SessionMessage[] = []
     const w = world(on, {
       live: { tokens: 200000 },
       rawMax: 512000,
       root: '/work',
       vcs: { vcs: 'git', root: '/work', mainRoot: null, revision: 'abc1234', branch: 'main', defaultBranch: null, remote: null },
+      messages,
     })
     await $.session.start(bandSession)
     await $.tool.call({ tool: 'Bash', command: 'npm run watch', description: 'Watch tests' })
@@ -2287,17 +2292,28 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     await $.tool.call({ tool: 'TaskStop', task_id: 'mon-1' })
     expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|1')
 
-    // task-notification via session.append removes bash-1.
-    await $.session.append({
-      uuid: 'u-task-1',
-      door: 'delivery',
+    // task-notification via prompt.submit removes bash-1 without hooking session.append.
+    await $.prompt.submit({
+      text: '<task-notification><task-id>bash-1</task-id><status>completed</status></task-notification>',
+      wait: false,
       origin: { kind: 'task-notification' },
-      message: { type: 'user', role: 'user', content: [{ type: 'text', text: '<task-notification><task-id>bash-1</task-id><status>completed</status></task-notification>' }] },
     })
     expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|0')
     expect(w.invalidations.length).toBeGreaterThan(0)
 
+    // Re-add and verify turn.complete reconciles task-notification rows via $.session.messages.
+    await $.tool.call({ tool: 'Bash', command: 'npm run watch', description: 'Watch tests' })
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|1')
+    messages.push({
+      role: 'user',
+      text: '<task-notification><task-id>bash-1</task-id><status>completed</status></task-notification>',
+      toolUses: [],
+    })
+    await $.turn.complete(turn())
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|0')
+
     // Re-add and verify /clear resets tracked background tasks.
+    messages.length = 0
     await $.tool.call({ tool: 'Bash', command: 'npm run watch', description: 'Watch tests' })
     expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe('Background 0|1')
     await $.session.end({ reason: 'clear', sessionId: 'S1', resume: {} as any })

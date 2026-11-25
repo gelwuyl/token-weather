@@ -63,15 +63,16 @@ macOS from the same marketplace (`gelwuyl/token-tax-weather`):
     `x` = active subagents/teammates from `$.agent.list()` (`pending`,
     `running`, `waiting`); `y` = running background shells/monitors tracked
     best-effort since load via `tool.call` (`Bash` `backgroundTaskId`,
-    `Monitor` `taskId`, `TaskStop` `task_id`) and `session.append`
-    (`origin.kind === 'task-notification'` / `message.task`). Never relies on
-    `classic.*` hooks (bypassed by `cc-plugin-sec-default` in `139be06`).
+    `Monitor` `taskId`, `TaskStop` `task_id`), `prompt.submit`
+    (`origin.kind === 'task-notification'`), and `$.session.messages({ last: 20 })`
+    reconciliation on `turn.complete` / pane open. Never relies on `classic.*`
+    or `session.append` hooks (both bypassed by `cc-plugin-sec-default`).
   - `[Cache]` button.
 - `Create PR` is omitted.
 - All environment, diff, and background counts are cached in `State` across
-  lifecycle hooks (`session.start`, `turn.complete`, `session.end`, `tool.call`,
-  `session.append`, `agent.spawn`, `agent.report`) — never queried inside
-  synchronous `ui.render`.
+  lifecycle hooks (`session.start`, `prompt.submit`, `turn.complete`,
+  `session.end`, `tool.call`, `agent.spawn`, `agent.report`) — never queried
+  inside synchronous `ui.render`.
 
 ### Row 2 (Weather & turn telemetry)
 
@@ -163,7 +164,8 @@ Add coverage for:
 - `$.vcs.diff` + bounded `git diff --numstat HEAD` fallback + authoritative `null`
   no-repo omission.
 - `Background x|y` tracking (`$.agent.list()`, `Bash` `backgroundTaskId`,
-  `Monitor` `taskId`, `TaskStop` `task_id`, `session.append` `task-notification`).
+  `Monitor` `taskId`, `TaskStop` `task_id`, `prompt.submit` `task-notification`,
+  and `$.session.messages` reconciliation).
 - `Pane` rendering and explicit two-step warming confirmation in `Cache` pane
   (plus disabled warming in generated native preview).
 - Both `desktop` (`Svg` + tint `Box`) and `terminal` (`🌿` + `Box`/`Text` fallback)
@@ -189,7 +191,7 @@ Add coverage for:
 | --- | --- | --- | --- |
 | **T6. Cumulative session footer & turn-only telemetry** | Footer shows `unarmed` and `session <tokens>, <hit>% hit` (even without model rates); Row 2 right-aligns `<n> calls / cache <tokens> / <hit>% · <speed> tok/s` and formats `<toGo> (<share>%) to go`. | Approval | Add `promptSession` to `State` and `resetForClear`; keep `savedPct` and cost comparisons in `/ttw-cache-tax`; update intentional footer/telemetry assertions in `custom.test.ts` and `diagnostic.test.ts` while preserving warming, guard, and diagnostic invariants. |
 | **T7. Live mid-turn fill & Desktop waterline** | Context fill and forecast advance per completed main-loop `turn.step`; Desktop band shows `Follow forecast` muted tint `Box` and bottom `Svg` track (`Edge pulse + sweep` while `isWorking`, white compaction tick at `compactAt / window`); terminal keeps `Box`/`Text` fallback. | T6 | Update `s.ctx`/`s.percent` + `$.ui.invalidate('ui.render')` in `turn.step` (`!e.agentId`, non-null `usage`); key column children so `bandOf` reads the weather row reliably; verify both `desktop` and `terminal` mounts in `claude plugin test`. |
-| **T8. Row 1 expansion & platform-aware macOS/Windows layout** | Windows shows Row 1 (`folder · branch-svg branch` + `+added −removed` + bold `Background x\|y` + `Cache`); macOS omits Row 1 and places `[Cache]` at the end of Row 2 after `tok/s`. | T7 | Read `$.session.info().platform` + `userConfig.environmentRow`; refresh diff via `$.vcs.diff` (`isStatOnly: true`) with bounded `git diff --numstat HEAD` fallback and null-repo omission; refresh `x` via `$.agent.list()` and `y` via `tool.call` (`Bash`/`Monitor`/`TaskStop` `task_id`) + `session.append` (`task-notification`); keep `🌿` on `terminal`. |
+| **T8. Row 1 expansion & platform-aware macOS/Windows layout** | Windows shows Row 1 (`folder · branch-svg branch` + `+added −removed` + bold `Background x\|y` + `Cache`); macOS omits Row 1 and places `[Cache]` at the end of Row 2 after `tok/s`. | T7 | Read `$.session.info().platform` + `userConfig.environmentRow`; refresh diff via `$.vcs.diff` (`isStatOnly: true`) with bounded `git diff --numstat HEAD` fallback and null-repo omission; refresh `x` via `$.agent.list()` and `y` via `tool.call` (`Bash`/`Monitor`/`TaskStop` `task_id`), `prompt.submit` (`task-notification`), and `$.session.messages` reconciliation; keep `🌿` on `terminal`. |
 | **T9. Interactive Panes (`Cache`, `Background`, `Context & compaction`)** | Clicking `[Cache]`, `[Background x\|y]`, or `<toGo>` opens its `$.ui.open` pane; `[Cache]` offers report, diagnostic, and explicit-confirmation warming controls (disabled in native preview). | T6, T8 | Two-step confirmation before `startWindow` (never auto-arms on open); `Background` pane explicitly notes pre-load shells, Terminal tabs, and Workflow workers are excluded; update `preview/stage-native.mjs` to read version dynamically and disable warming in both `/preview-ttw-keepwarm` and the `[Cache]` pane. |
 | **T10. Native Desktop demonstration & Stage B hardening** | Refreshed `token-tax-weather-preview` `0.6.0` runs in live Claude Desktop with verified Electron layout, interactions, updated docs, and fresh `judge` sign-off. | T7, T8, T9 | Stage refreshed native preview; observe live Desktop screenshots for full-width `Svg` stretch, rounded-corner clipping of the tint `Box`, narrow wrapping, pane opens, and copy toasts; pass `2.1.330` `claude plugin test`, `validate`, strict `tsc --noEmit`, and fresh `judge` audit. |
 
