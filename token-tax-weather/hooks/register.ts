@@ -948,7 +948,8 @@ async function refreshWindow(
       const live = typeof context.tokens === 'number' && context.tokens > 0 ? context.tokens : null
       if (live != null) s.lastLiveTokens = live
       const bdTokens = typeof breakdown.totalTokens === 'number' && breakdown.totalTokens > 0 ? breakdown.totalTokens : null
-      if (preferBreakdown && bdTokens != null) {
+      const staleLive = preferBreakdown && bdTokens != null && live != null && s.ctx > 0 && bdTokens < s.ctx && live >= s.ctx
+      if (staleLive) {
         s.ctx = bdTokens
         s.percent = Math.round(breakdown.percentage > 0 ? breakdown.percentage : (bdTokens / s.window) * 100)
       } else if (live != null) {
@@ -2613,8 +2614,7 @@ function renderContextPane(
                   return Text({ color: termColor, children: '█'.repeat(cells) })
                 }),
               })
-            const legendRows = [...s.cycleDrivers]
-              .sort((a, b) => b.tokens - a.tokens)
+            const legendRows = s.cycleDrivers
               .map((item, idx) => {
                 const share = ((item.tokens / totalTok) * 100).toFixed(1)
                 const palette = DRIVER_COLORS[item.name] ?? { hex: '#3987e5', term: 'blue' as const }
@@ -3580,6 +3580,7 @@ export const register: Register = (on, options) => {
   on('turn.step', async function* ($, e, next) {
     const gen = s.clearGen
     if (!e.agentId) {
+      const prevLive = s.lastLiveTokens
       const stepStart = await $.clock.now()
       if (s.clearGen !== gen) return yield* next(e)
       s.lastRequestAt = stepStart
@@ -3603,11 +3604,13 @@ export const register: Register = (on, options) => {
           if (s.clearGen !== gen) return res
           if (typeof live === 'number' && live > 0) liveNum = live
         } catch {}
-        if (liveNum != null && liveNum !== s.lastLiveTokens) {
+        const multiResponseStep = Boolean(res.serverToolUses && res.serverToolUses.length > 0)
+          || (liveNum != null && liveNum > 20000 && stepCtx >= 1.8 * liveNum)
+        if (liveNum != null && liveNum !== prevLive) {
           s.lastLiveTokens = liveNum
           s.ctx = liveNum
           s.percent = s.window > 0 ? Math.round((liveNum / s.window) * 100) : 0
-        } else if (stepCtx > 0) {
+        } else if (stepCtx > 0 && !multiResponseStep) {
           s.ctx = stepCtx
           s.percent = s.window > 0 ? Math.round((stepCtx / s.window) * 100) : 0
         } else {

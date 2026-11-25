@@ -3,7 +3,7 @@ import type { Engine } from 'claude-code/testing'
 import type {
   AgentInfo, CommandRunInput, CommandSpec, ContextCategory, ModelForkResult, On, PromptSubmitInput, RenderSurface,
   ContextWindowSource, ProcessRunInit, ProcessRunResult, SessionContextUsage, SessionInfo, SessionMessage, SessionStartInput, Settings, SettingsSource,
-  TurnCompleteInput, TurnUsage, UiCopyResult, VcsDetectResult, VcsDiffResult,
+  TurnCompleteInput, TurnStepServerToolUse, TurnUsage, UiCopyResult, VcsDetectResult, VcsDiffResult,
 } from 'claude-code'
 
 import { RATES, costSlotText, fmtClock, fmtShare, fmtSignedUsd, fmtSpeed, hitPct, ratesFor, register, savedPct, sessionSlotText } from '../hooks/register'
@@ -106,6 +106,8 @@ function world(on: On, opts: {
   stepOutputTokens?: number
   /** Full usage returned on each simulated turn.step call, if any. */
   stepUsage?: Partial<TurnUsage> | ((index: number) => Partial<TurnUsage> | null)
+  /** Server tool uses returned on each simulated turn.step call, if any. */
+  stepServerToolUses?: readonly TurnStepServerToolUse[] | ((index: number) => readonly TurnStepServerToolUse[] | undefined)
   surfaces?: readonly RenderSurface[]
   /**
    * The environment beneath the band, each answer call-recorded (see the returned
@@ -201,18 +203,19 @@ function world(on: On, opts: {
   // answers with an empty response of the shape the engine declares.
   on('turn.step', async function* ($, e) {
     const custom = typeof opts.stepUsage === 'function' ? opts.stepUsage(e.index) : opts.stepUsage
+    const serverToolUses = typeof opts.stepServerToolUses === 'function' ? opts.stepServerToolUses(e.index) : opts.stepServerToolUses
     if (custom === null) {
-      return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn' as const, usage: null }
+      return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], ...(serverToolUses ? { serverToolUses } : {}), stopReason: 'end_turn' as const, usage: null }
     }
     if (custom) {
       return {
-        turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn' as const,
+        turnId: e.turnId, index: e.index, answer: '', toolUses: [], ...(serverToolUses ? { serverToolUses } : {}), stopReason: 'end_turn' as const,
         usage: { model: MODEL, input_tokens: 2, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, ...custom },
       }
     }
     const out = opts.stepOutputTokens ?? 0
     const usage = out > 0 ? { model: MODEL, input_tokens: 2, output_tokens: out, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } : null
-    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], stopReason: 'end_turn' as const, usage }
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], ...(serverToolUses ? { serverToolUses } : {}), stopReason: 'end_turn' as const, usage }
   })
   on('prompt.submit', ($, e) => { entered.push(e.text); return { text: e.text } })
   on('session.compact', ($, e) => ({ messages: e.messages }))
@@ -2623,13 +2626,15 @@ describe('interactive panes (T9)', () => {
     expect(pane.text).toContain('24.3k')
     expect(pane.text).not.toContain('Context window composition')
     expect(pane.text).toContain('never runs /compact')
-    // Single stacked proportional bar renders one segmented Svg plus legend rows with percentage shares.
+    // Single stacked proportional bar renders one segmented Svg plus legend rows in left-to-right bar order.
     const treeJson = JSON.stringify(pane.tree)
     expect(treeJson).toContain('ttw-cycle-clip')
     expect(treeJson).toContain('#3987e5')
     expect(treeJson).toContain('#d95926')
-    expect(pane.text).toMatch(/Bash outputs\n\+4k \(\d+\.\d%\)/)
+    expect(treeJson.indexOf('#3987e5')).toBeLessThan(treeJson.indexOf('#d95926'))
+    expect(pane.text.indexOf('Read files')).toBeLessThan(pane.text.indexOf('Bash outputs'))
     expect(pane.text).toMatch(/Read files\n\+2k \(\d+\.\d%\)/)
+    expect(pane.text).toMatch(/Bash outputs\n\+4k \(\d+\.\d%\)/)
 
     // Expanding Recent turns reveals per-turn delta, cache hit, and top driver.
     await pane.press('ctx-toggle-turns')
@@ -3240,5 +3245,47 @@ describe('interactive panes (T9)', () => {
     await callStep($, 0)
     expect((await bandOf($, { isWorking: true }))?.weatherLeft).toContain('180k / 512k (35%)')
     expect((await bandOf($, { isWorking: true }))?.weatherLeft).not.toContain('230.6k')
+  })
+
+  test('turn.step ignores multi-response serverToolUses sums and preferBreakdown keeps fresh live tokens after compact', async ($, on) => {
+    mock.clock(on, { now: START })
+    const live: { tokens?: number } = { tokens: 173200 }
+    let bdTokens = 173200
+    let serverTools: readonly TurnStepServerToolUse[] | undefined = [{ id: 'st1', name: 'web_search', input: { query: 'test' }, startedAt: START, endedAt: START + 100 }]
+    world(on, {
+      live,
+      rawMax: 512000,
+      breakdownTotalTokens: () => bdTokens,
+      stepUsage: () => ({
+        input_tokens: 100,
+        cache_read_input_tokens: 346300,
+        cache_creation_input_tokens: 0,
+        output_tokens: 40,
+      }),
+      stepServerToolUses: () => serverTools,
+    })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn({ usage: usage({ cache_read_input_tokens: 173200, cache_creation_input_tokens: 0 }) }))
+
+    // Multi-response step (serverToolUses present, live unchanged) must not jump band to 2x summed usage.
+    await callStep($, 0)
+    expect((await bandOf($, { isWorking: true }))?.weatherLeft).toContain('173.2k / 512k (34%)')
+    expect((await bandOf($, { isWorking: true }))?.weatherLeft).not.toContain('346.4k')
+
+    // Even without serverToolUses, a >=1.8x jump while live.tokens is unchanged is treated as a multi-response sum.
+    serverTools = undefined
+    await callStep($, 1)
+    expect((await bandOf($, { isWorking: true }))?.weatherLeft).toContain('173.2k / 512k (34%)')
+
+    // When live.tokens already dropped after compaction, preferBreakdown must not overwrite exact live with summary estimate.
+    live.tokens = 64800
+    bdTokens = 86900
+    await $.session.measure({
+      context: { tokens: 64800, window: 512000, percent: 13 },
+      rateLimits: [],
+      changed: ['context'],
+    })
+    expect((await bandOf($))?.weatherLeft).toContain('64.8k / 512k (13%)')
+    expect((await bandOf($))?.weatherLeft).not.toContain('86.9k')
   })
 })

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Composer Band — Spacing &amp; Layer Anatomy Guide</title>
+<title>Composer Band — Interactive Spacing &amp; Layer Anatomy Guide</title>
 <style>
   .viz-root {
     color-scheme: light;
@@ -28,6 +28,10 @@
     --track-bg: rgba(128, 128, 128, 0.22);
     --diff-add: #18794e;
     --diff-del: #c93b3b;
+    --warn-bg: rgba(201, 59, 59, 0.12);
+    --warn-border: #c93b3b;
+    --ok-bg: rgba(24, 121, 78, 0.12);
+    --ok-border: #18794e;
   }
   :root[data-theme="dark"] .viz-root {
     color-scheme: dark;
@@ -52,6 +56,10 @@
     --track-bg: rgba(128, 128, 128, 0.25);
     --diff-add: #ace0b6;
     --diff-del: #f4a8b0;
+    --warn-bg: rgba(244, 168, 176, 0.14);
+    --warn-border: #f4a8b0;
+    --ok-bg: rgba(172, 224, 182, 0.12);
+    --ok-border: #199e70;
   }
   * { box-sizing: border-box; }
   body {
@@ -66,7 +74,7 @@
     background: var(--page);
     color: var(--text-primary);
   }
-  .shell { max-width: 1040px; margin: 0 auto; }
+  .shell { max-width: 1080px; margin: 0 auto; }
   h1, h2, h3, p { margin: 0; }
   .topbar {
     display: flex;
@@ -95,6 +103,7 @@
     font-size: 13px;
     cursor: pointer;
   }
+  button.pill:hover { border-color: var(--accent); }
   button.pill[aria-pressed="true"] {
     border-color: var(--accent);
     background: rgba(57, 135, 229, 0.16);
@@ -107,7 +116,27 @@
     padding: 18px;
     margin-bottom: 18px;
   }
-  .panel h2 { font-size: 15px; font-weight: 600; margin-bottom: 10px; }
+  .panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .panel h2 { font-size: 15px; font-weight: 600; }
+  .status-badge {
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--ok-border);
+    background: var(--ok-bg);
+    color: var(--text-primary);
+  }
+  .status-badge.warn {
+    border-color: var(--warn-border);
+    background: var(--warn-bg);
+  }
   .legend-bar {
     display: flex;
     flex-wrap: wrap;
@@ -137,12 +166,12 @@
     display: inline-block;
   }
 
-  /* Visual anatomy stage */
+  /* Visual anatomy stage — mirrors register.ts DOM order & positioning */
   .stage {
     background: var(--surface-2);
     border: 1px solid var(--border);
     border-radius: 10px;
-    padding: 28px 22px 24px;
+    padding: 30px 24px 28px;
     position: relative;
   }
   .host-card {
@@ -163,40 +192,71 @@
   }
   .band-root {
     position: relative;
+    display: flex;
+    flex-direction: column;
     border-radius: 8px;
-    min-height: 64px;
   }
+  .band-sizer {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    pointer-events: none;
+  }
+  .sizer-line-1 { height: 28px; }
+  .sizer-line-2 { height: 24px; }
   .waterline-bleed {
     position: absolute;
-    top: -6px;
-    bottom: -6px;
-    left: -8px;
-    right: -8px;
     border-radius: 11px;
     overflow: hidden;
     display: flex;
     pointer-events: none;
   }
   .waterline-tint {
-    width: 45%;
     background: var(--wash);
+    transition: width 120ms ease;
   }
-  .band-sizer {
-    position: relative;
-    padding: 0 8px 8px 8px;
-    min-height: 62px;
+  .waterline-track-wrap {
+    position: absolute;
+    height: 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
     pointer-events: none;
   }
-  .band-content {
+  .track-bar {
+    width: 100%;
+    height: 4px;
+    background: var(--track-bg);
+    border-radius: 0 0 10px 10px;
     position: relative;
+    overflow: hidden;
+  }
+  .track-fill {
+    height: 100%;
+    background: var(--accent);
+    transition: width 120ms ease;
+  }
+  .track-tick {
+    position: absolute;
+    left: 93.5%;
+    top: 0;
+    width: 2px;
+    height: 100%;
+    background: #ffffff;
+  }
+  .band-content {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
     z-index: 2;
-    padding: 0 8px;
+    display: flex;
+    flex-direction: column;
   }
   .env-row {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 16px;
     min-height: 28px;
   }
   .env-left {
@@ -205,11 +265,12 @@
     gap: 8px;
     color: var(--text-secondary);
     font-size: 13px;
+    min-width: 0;
   }
   .env-actions {
     display: flex;
     align-items: center;
-    gap: 8px;
+    flex-shrink: 0;
   }
   .native-btn {
     background: var(--btn-bg);
@@ -221,9 +282,9 @@
   }
   .weather-row {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    gap: 16px;
     min-height: 24px;
   }
   .weather-left {
@@ -240,37 +301,6 @@
     color: var(--text-muted);
     text-decoration: underline;
   }
-  .waterline-track-wrap {
-    position: absolute;
-    left: -8px;
-    right: -8px;
-    bottom: -6px;
-    height: 20px;
-    display: flex;
-    align-items: flex-end;
-    pointer-events: none;
-  }
-  .track-bar {
-    width: 100%;
-    height: 4px;
-    background: var(--track-bg);
-    border-radius: 0 0 10px 10px;
-    position: relative;
-    overflow: hidden;
-  }
-  .track-fill {
-    width: 45%;
-    height: 100%;
-    background: var(--accent);
-  }
-  .track-tick {
-    position: absolute;
-    left: 93.5%;
-    top: 0;
-    width: 2px;
-    height: 100%;
-    background: #ffffff;
-  }
 
   /* Highlight overlays */
   .hl-box {
@@ -279,25 +309,13 @@
     transition: outline-color 120ms ease, background-color 120ms ease;
   }
   [data-focus="band-root"] .band-root { outline-color: var(--accent); background: rgba(57, 135, 229, 0.08); }
-  [data-focus="band-sizer"] .band-sizer-overlay { opacity: 1; }
+  [data-focus="band-sizer"] .band-sizer { outline: 2px dashed var(--yellow); background: rgba(229, 169, 59, 0.14); }
   [data-focus="band-content"] .band-content { outline-color: var(--aqua); background: rgba(25, 158, 112, 0.08); }
   [data-focus="env-row"] .env-row { outline-color: var(--orange); background: rgba(217, 89, 38, 0.10); }
+  [data-focus="env-actions"] .env-actions { outline: 2px dashed var(--orange); background: rgba(217, 89, 38, 0.14); border-radius: 6px; }
   [data-focus="weather-row"] .weather-row { outline-color: var(--yellow); background: rgba(229, 169, 59, 0.10); }
   [data-focus="waterline-bleed"] .waterline-bleed { outline: 2px dashed var(--magenta); }
   [data-focus="waterline-track-wrap"] .waterline-track-wrap { outline: 2px dashed var(--accent); background: rgba(57, 135, 229, 0.12); }
-
-  .band-sizer-overlay {
-    position: absolute;
-    inset: 0;
-    border: 2px dashed var(--yellow);
-    border-bottom: 8px solid rgba(229, 169, 59, 0.35);
-    border-left: 8px solid rgba(229, 169, 59, 0.22);
-    border-right: 8px solid rgba(229, 169, 59, 0.22);
-    border-radius: 6px;
-    opacity: 0;
-    pointer-events: none;
-    z-index: 3;
-  }
 
   .inspector-card {
     margin-top: 14px;
@@ -306,17 +324,101 @@
     background: var(--surface-2);
     border: 1px solid var(--border);
     display: grid;
-    grid-template-columns: 220px 1fr;
+    grid-template-columns: 260px 1fr;
     gap: 12px;
     align-items: start;
   }
-  .inspector-card code {
+  .inspector-card code, .code-preview code {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 12px;
     background: var(--surface-3);
     padding: 2px 6px;
     border-radius: 4px;
   }
+
+  /* Interactive stepper grid */
+  .tuner-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 10px;
+  }
+  .tuner-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+  }
+  .tuner-card.active {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .tuner-meta { min-width: 0; }
+  .tuner-title {
+    font-size: 12px;
+    font-weight: 600;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .tuner-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+  .stepper {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .step-btn {
+    appearance: none;
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-1);
+    color: var(--text-primary);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .step-btn:disabled {
+    opacity: 0.38;
+    cursor: not-allowed;
+  }
+  .step-val {
+    min-width: 58px;
+    text-align: center;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--surface-3);
+  }
+  .step-val.changed {
+    outline: 1px solid var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .code-preview {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    white-space: pre-wrap;
+    color: var(--text-secondary);
+  }
+
   table {
     width: 100%;
     border-collapse: collapse;
@@ -359,21 +461,26 @@
   <div class="shell">
     <div class="topbar">
       <div>
-        <h1>Composer Band — Spacing &amp; Layer Anatomy</h1>
-        <p>Click any layer chip below to highlight where that box sits inside Desktop's composer card and inspect its exact <code>register.ts</code> spacing props.</p>
+        <h1>Composer Band — Interactive Spacing &amp; Layer Anatomy</h1>
+        <p>Click any layer chip or adjust the <code>−</code> / <code>+</code> steppers below to see how <code>band-sizer</code>, <code>band-content</code>, and the full-bleed waterline layers interact inside Desktop's composer card. Starts at the exact <code>0.6.0</code> plugin defaults.</p>
       </div>
       <div class="controls">
+        <button class="pill" id="resetBtn" type="button">Reset to Plugin Default (0.6.0)</button>
         <button class="pill" id="themeBtn" type="button">Switch to Light</button>
       </div>
     </div>
 
     <div class="panel">
-      <h2>Interactive Layer Inspector</h2>
+      <div class="panel-head">
+        <h2>Live Composer Card Preview</h2>
+        <span class="status-badge" id="fitBadge">Matches current plugin (0.6.0) · content fits</span>
+      </div>
       <div class="legend-bar" id="chips">
         <button class="layer-chip" type="button" data-layer="band-root" aria-pressed="false" style="--chip-color: var(--accent)"><span class="swatch" style="background: var(--accent)"></span>band-root</button>
-        <button class="layer-chip" type="button" data-layer="band-sizer" aria-pressed="true" style="--chip-color: var(--yellow)"><span class="swatch" style="background: var(--yellow)"></span>band-sizer (paddingBottom: 'xs')</button>
-        <button class="layer-chip" type="button" data-layer="band-content" aria-pressed="false" style="--chip-color: var(--aqua)"><span class="swatch" style="background: var(--aqua)"></span>band-content (paddingX: 1)</button>
+        <button class="layer-chip" type="button" data-layer="band-sizer" aria-pressed="true" style="--chip-color: var(--yellow)"><span class="swatch" style="background: var(--yellow)"></span>band-sizer (flow height)</button>
+        <button class="layer-chip" type="button" data-layer="band-content" aria-pressed="false" style="--chip-color: var(--aqua)"><span class="swatch" style="background: var(--aqua)"></span>band-content (absolute rows)</button>
         <button class="layer-chip" type="button" data-layer="env-row" aria-pressed="false" style="--chip-color: var(--orange)"><span class="swatch" style="background: var(--orange)"></span>env-row (Row 1)</button>
+        <button class="layer-chip" type="button" data-layer="env-actions" aria-pressed="false" style="--chip-color: var(--orange)"><span class="swatch" style="background: var(--orange)"></span>env-actions</button>
         <button class="layer-chip" type="button" data-layer="weather-row" aria-pressed="false" style="--chip-color: var(--yellow)"><span class="swatch" style="background: var(--yellow)"></span>weather-row (Row 2)</button>
         <button class="layer-chip" type="button" data-layer="waterline-bleed" aria-pressed="false" style="--chip-color: var(--magenta)"><span class="swatch" style="background: var(--magenta)"></span>waterline-bleed (tint)</button>
         <button class="layer-chip" type="button" data-layer="waterline-track-wrap" aria-pressed="false" style="--chip-color: var(--accent)"><span class="swatch" style="background: var(--accent)"></span>waterline-track-wrap (Svg)</button>
@@ -382,26 +489,35 @@
       <div class="stage">
         <div class="host-card">
           <span class="host-tag">Desktop outer card (host border + ~1 cell outer padding)</span>
-          <div class="band-root hl-box">
-            <div class="waterline-bleed">
-              <div class="waterline-tint"></div>
+          <div class="band-root hl-box" id="bandRoot">
+            <div class="band-sizer" id="bandSizer">
+              <div class="sizer-line-1"></div>
+              <div class="sizer-line-2"></div>
             </div>
-            <div class="band-sizer-overlay" title="band-sizer paddingX: 1 and paddingBottom: 'xs'"></div>
-            <div class="band-content hl-box">
-              <div class="env-row hl-box">
+            <div class="waterline-bleed" id="waterlineBleed">
+              <div class="waterline-tint" id="waterlineTint"></div>
+            </div>
+            <div class="waterline-track-wrap" id="waterlineTrackWrap">
+              <div class="track-bar">
+                <div class="track-fill" id="trackFill"></div>
+                <div class="track-tick"></div>
+              </div>
+            </div>
+            <div class="band-content hl-box" id="bandContent">
+              <div class="env-row hl-box" id="envRow">
                 <div class="env-left">
                   <span>📁 feat-env-band</span>
                   <span>·</span>
                   <span>⑂ feat/env-band</span>
                 </div>
-                <div class="env-actions">
+                <div class="env-actions" id="envActions">
                   <span style="color: var(--diff-add); font-size: 12px;">+120</span>
                   <span style="color: var(--diff-del); font-size: 12px;">−14</span>
                   <span class="native-btn">Background <strong>0|0</strong></span>
                   <span class="native-btn">Cache</span>
                 </div>
               </div>
-              <div class="weather-row hl-box">
+              <div class="weather-row hl-box" id="weatherRow">
                 <div class="weather-left">
                   <span style="color: var(--accent); font-weight: 600;">☁ Cloudy</span>
                   <span style="color: var(--accent);">230.6k / 512k (45%)</span>
@@ -410,12 +526,6 @@
                   <span class="headroom">248.4k (48.5%) to go</span>
                 </div>
                 <div class="weather-right">3 calls / cache 180k / 98% · 42 tok/s</div>
-              </div>
-            </div>
-            <div class="waterline-track-wrap">
-              <div class="track-bar">
-                <div class="track-fill"></div>
-                <div class="track-tick"></div>
               </div>
             </div>
           </div>
@@ -432,6 +542,15 @@
     </div>
 
     <div class="panel">
+      <div class="panel-head">
+        <h2>Interactive Spacing Controls (<code>−</code> / <code>+</code>)</h2>
+        <span style="font-size: 12px; color: var(--text-muted);">Adjusting any control highlights its layer above and updates the live JSX props below.</span>
+      </div>
+      <div class="tuner-grid" id="tunerGrid"></div>
+      <div class="code-preview" id="codePreview"></div>
+    </div>
+
+    <div class="panel">
       <h2>How <code>Space</code> Values Work in Claude Code Plugins</h2>
       <div class="grid-2">
         <div class="note-box">
@@ -440,13 +559,13 @@
         </div>
         <div class="note-box">
           <h3>Why <code>'xs'</code> looks bigger in Desktop than Terminal</h3>
-          <p>In Terminal, <code>'xs'</code> down is <code>0</code> rows. In Desktop, <code>'xs'</code> maps to Desktop's smallest CSS spacing step (~6–8px). Using <code>0</code> (or omitting <code>gap</code> / <code>paddingTop</code> / <code>paddingBottom</code>) removes that step completely.</p>
+          <p>In Terminal, <code>'xs'</code> rounds down to <code>0</code> rows. In Desktop, <code>'xs'</code> maps to Desktop's smallest CSS spacing step (~6–8px). Using <code>0</code> (or omitting <code>gap</code> / <code>paddingTop</code> / <code>paddingBottom</code>) removes that step completely.</p>
         </div>
       </div>
     </div>
 
     <div class="panel">
-      <h2>Exact Current Settings Reference</h2>
+      <h2>Exact Current Plugin Defaults (<code>register.ts</code>)</h2>
       <table>
         <thead>
           <tr>
@@ -511,59 +630,287 @@
   </div>
 </div>
 <script>
+  const SPACE_STEPS = [0, 'xs', 'sm', 'md'];
+  const SPACE_PX = { 0: 0, xs: 8, sm: 12, md: 16 };
+  const CELL_X = 8;
+  const CELL_Y = 6;
+
+  const DEFAULTS = {
+    sizerPaddingTop: 0,
+    sizerPaddingBottom: 'xs',
+    sizerGap: 0,
+    contentPaddingTop: 0,
+    contentPaddingX: 1,
+    contentGap: 0,
+    envColumnGap: 2,
+    envActionsGap: 1,
+    weatherColumnGap: 2,
+    bleedInset: -1,
+    trackBottom: -1,
+    fillPct: 45,
+  };
+
+  const CONTROLS = [
+    { key: 'sizerPaddingTop', layer: 'band-sizer', label: 'band-sizer.paddingTop', sub: 'Top air reserved in flow', steps: SPACE_STEPS },
+    { key: 'sizerPaddingBottom', layer: 'band-sizer', label: 'band-sizer.paddingBottom', sub: 'Bottom clearance above track', steps: SPACE_STEPS },
+    { key: 'sizerGap', layer: 'band-sizer', label: 'band-sizer.gap', sub: 'Flow gap between row placeholders', steps: SPACE_STEPS },
+    { key: 'contentPaddingTop', layer: 'band-content', label: 'band-content.paddingTop', sub: 'Pushes Row 1 + Row 2 down inside card', steps: SPACE_STEPS },
+    { key: 'contentPaddingX', layer: 'band-content', label: 'band-content.paddingX', sub: 'Left/right inset in cells (1 cell ≈ 8px)', steps: [0, 1, 2, 3] },
+    { key: 'contentGap', layer: 'band-content', label: 'band-content.gap', sub: 'Vertical gap between Row 1 and Row 2', steps: SPACE_STEPS },
+    { key: 'envColumnGap', layer: 'env-row', label: 'env-row.columnGap', sub: 'Min gap between branch and actions (cells)', steps: [0, 1, 2, 3, 4] },
+    { key: 'envActionsGap', layer: 'env-actions', label: 'env-actions.gap', sub: 'Gap between diff, Background, Cache (cells)', steps: [0, 1, 2, 3] },
+    { key: 'weatherColumnGap', layer: 'weather-row', label: 'weather-row.columnGap', sub: 'Min gap between weather and telemetry (cells)', steps: [0, 1, 2, 3, 4] },
+    { key: 'bleedInset', layer: 'waterline-bleed', label: 'waterline-bleed inset', sub: 'top/bottom/left/right offset in cells (-1 = card edge)', steps: [-2, -1, 0, 1] },
+    { key: 'trackBottom', layer: 'waterline-track-wrap', label: 'waterline-track-wrap.bottom', sub: 'Bottom offset in cells (-1 = flush on border)', steps: [-2, -1, 0, 1] },
+    { key: 'fillPct', layer: 'waterline-bleed', label: 'Context fill %', sub: 'Moves tint edge and bottom track together', steps: [0, 15, 30, 45, 60, 75, 90, 100] },
+  ];
+
   const INFO = {
     'band-root': {
       name: 'band-root',
-      props: "position: 'relative', flexDirection: 'column'",
       desc: 'Root container returned by AbovePrompt. Holds band-sizer in normal flow so Desktop knows how tall the card is, while anchoring the three absolute layers.'
     },
     'band-sizer': {
       name: 'band-sizer',
-      props: "paddingX: 1, paddingBottom: 'xs' (no paddingTop, no gap)",
-      desc: "Normal-flow spacer box that reserves the card's height. Removing paddingTop: 'xs' and gap: 'xs' eliminated the extra top/middle air, while keeping paddingBottom: 'xs' leaves ~6–8px clearance above the bottom waterline track."
+      desc: "Normal-flow spacer box that reserves the card's height. Removing paddingTop and gap eliminated extra top/middle air, while keeping paddingBottom: 'xs' leaves ~8px clearance above the bottom waterline track."
     },
     'band-content': {
       name: 'band-content',
-      props: "position: 'absolute', top: 0, left: 0, right: 0, paddingX: 1 (no paddingY, no gap)",
-      desc: 'Holds Row 1 (env-row) and Row 2 (weather-row). Placed last in the tree so pointer clicks hit buttons instead of waterline-bleed, with zero vertical gap between Row 1 and Row 2.'
+      desc: 'Absolute overlay holding Row 1 (env-row) and Row 2 (weather-row). Placed last in DOM order so pointer clicks hit buttons instead of waterline-bleed. If its paddingTop or gap grows past band-sizer, Row 2 collides with the bottom track.'
     },
     'env-row': {
       name: 'env-row (Row 1)',
-      props: "flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', columnGap: 2",
-      desc: 'Top row inside band-content. Native secondary buttons (Background x|y and Cache) give Row 1 its natural height; columnGap: 2 keeps at least 2 cells between branch and actions.'
+      desc: 'Top row inside band-content. Native secondary buttons (Background x|y and Cache) give Row 1 its natural height; columnGap keeps space between branch and actions.'
+    },
+    'env-actions': {
+      name: 'env-actions',
+      desc: 'Right-side action cluster on Row 1 holding +added −removed diff counts, Background x|y, and Cache.'
     },
     'weather-row': {
       name: 'weather-row (Row 2)',
-      props: "flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 2",
       desc: 'Bottom text row inside band-content. Sits directly under env-row with no extra gap, and wraps telemetry right-aligned when narrow.'
     },
     'waterline-bleed': {
       name: 'waterline-bleed',
-      props: "position: 'absolute', top: -1, bottom: -1, left: -1, right: -1, flexGrow: usedW / (1000 - usedW)",
       desc: "Full-bleed background tint layer. Negative 1-cell offsets extend across Desktop's outer card padding so the tint edge aligns pixel-for-pixel with the bottom track."
     },
     'waterline-track-wrap': {
       name: 'waterline-track-wrap',
-      props: "position: 'absolute', bottom: -1, left: -1, right: -1, Svg height: 20",
       desc: 'Bottom progress bar and white auto-compact threshold tick. Sits flush on the bottom border of Desktop’s outer card.'
     }
   };
+
+  const state = { ...DEFAULTS };
+  let activeLayer = 'band-sizer';
+
   const root = document.getElementById('root');
   const chips = document.querySelectorAll('.layer-chip');
   const insName = document.getElementById('insName');
   const insProps = document.getElementById('insProps');
   const insDesc = document.getElementById('insDesc');
-  chips.forEach(btn => {
-    btn.addEventListener('click', () => {
-      const layer = btn.dataset.layer;
-      root.dataset.focus = layer;
-      chips.forEach(c => c.setAttribute('aria-pressed', String(c === btn)));
-      const info = INFO[layer];
-      insName.textContent = info.name;
-      insProps.textContent = info.props;
-      insDesc.textContent = info.desc;
+  const fitBadge = document.getElementById('fitBadge');
+  const tunerGrid = document.getElementById('tunerGrid');
+  const codePreview = document.getElementById('codePreview');
+
+  const bandSizer = document.getElementById('bandSizer');
+  const bandContent = document.getElementById('bandContent');
+  const envRow = document.getElementById('envRow');
+  const envActions = document.getElementById('envActions');
+  const weatherRow = document.getElementById('weatherRow');
+  const waterlineBleed = document.getElementById('waterlineBleed');
+  const waterlineTint = document.getElementById('waterlineTint');
+  const waterlineTrackWrap = document.getElementById('waterlineTrackWrap');
+  const trackFill = document.getElementById('trackFill');
+
+  function fmtSpace(v) {
+    return typeof v === 'string' ? `'${v}'` : String(v);
+  }
+
+  function spacePx(v) {
+    return typeof v === 'string' ? (SPACE_PX[v] ?? 0) : v * CELL_Y;
+  }
+
+  function propsForLayer(layer) {
+    switch (layer) {
+      case 'band-root':
+        return "position: 'relative', flexDirection: 'column'";
+      case 'band-sizer':
+        return `paddingX: ${state.contentPaddingX}, paddingTop: ${fmtSpace(state.sizerPaddingTop)}, paddingBottom: ${fmtSpace(state.sizerPaddingBottom)}, gap: ${fmtSpace(state.sizerGap)}`;
+      case 'band-content':
+        return `position: 'absolute', top: 0, left: 0, right: 0, paddingX: ${state.contentPaddingX}, paddingTop: ${fmtSpace(state.contentPaddingTop)}, gap: ${fmtSpace(state.contentGap)}`;
+      case 'env-row':
+        return `flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', columnGap: ${state.envColumnGap}`;
+      case 'env-actions':
+        return `flexDirection: 'row', alignItems: 'center', gap: ${state.envActionsGap}`;
+      case 'weather-row':
+        return `flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: ${state.weatherColumnGap}`;
+      case 'waterline-bleed':
+        return `position: 'absolute', top: ${state.bleedInset}, bottom: ${state.bleedInset}, left: ${state.bleedInset}, right: ${state.bleedInset}, fill: ${state.fillPct}%`;
+      case 'waterline-track-wrap':
+        return `position: 'absolute', bottom: ${state.trackBottom}, left: ${state.bleedInset}, right: ${state.bleedInset}, Svg height: 20`;
+      default:
+        return '';
+    }
+  }
+
+  function setFocus(layer) {
+    activeLayer = layer;
+    root.dataset.focus = layer;
+    chips.forEach(c => c.setAttribute('aria-pressed', String(c.dataset.layer === layer)));
+    document.querySelectorAll('.tuner-card').forEach(card => {
+      card.classList.toggle('active', card.dataset.layer === layer);
     });
+    const info = INFO[layer];
+    insName.textContent = info.name;
+    insProps.textContent = propsForLayer(layer);
+    insDesc.textContent = info.desc;
+  }
+
+  function render() {
+    const sizerTop = spacePx(state.sizerPaddingTop);
+    const sizerBottom = spacePx(state.sizerPaddingBottom);
+    const sizerGap = spacePx(state.sizerGap);
+    const contentTop = spacePx(state.contentPaddingTop);
+    const contentGap = spacePx(state.contentGap);
+    const padX = state.contentPaddingX * CELL_X;
+
+    bandSizer.style.padding = `${sizerTop}px ${padX}px ${sizerBottom}px ${padX}px`;
+    bandSizer.style.gap = `${sizerGap}px`;
+
+    bandContent.style.padding = `${contentTop}px ${padX}px 0 ${padX}px`;
+    bandContent.style.gap = `${contentGap}px`;
+
+    envRow.style.columnGap = `${state.envColumnGap * CELL_X}px`;
+    envActions.style.gap = `${state.envActionsGap * CELL_X}px`;
+    weatherRow.style.columnGap = `${state.weatherColumnGap * CELL_X}px`;
+
+    const bleedY = state.bleedInset * CELL_Y;
+    const bleedX = state.bleedInset * CELL_X;
+    waterlineBleed.style.top = `${bleedY}px`;
+    waterlineBleed.style.bottom = `${bleedY}px`;
+    waterlineBleed.style.left = `${bleedX}px`;
+    waterlineBleed.style.right = `${bleedX}px`;
+    waterlineTint.style.width = `${state.fillPct}%`;
+
+    waterlineTrackWrap.style.bottom = `${state.trackBottom * CELL_Y}px`;
+    waterlineTrackWrap.style.left = `${bleedX}px`;
+    waterlineTrackWrap.style.right = `${bleedX}px`;
+    trackFill.style.width = `${state.fillPct}%`;
+
+    const sizerHeight = 28 + 24 + sizerTop + sizerBottom + sizerGap;
+    const contentHeight = 28 + 24 + contentTop + contentGap;
+    const clearance = sizerHeight - contentHeight;
+    const isDefault = Object.keys(DEFAULTS).every(k => state[k] === DEFAULTS[k]);
+
+    if (clearance < 4) {
+      fitBadge.className = 'status-badge warn';
+      fitBadge.textContent = clearance < 0
+        ? `Overlap warning: band-content exceeds band-sizer by ${-clearance}px`
+        : `Tight clearance (${clearance}px above bottom track)`;
+    } else {
+      fitBadge.className = 'status-badge';
+      fitBadge.textContent = `${isDefault ? 'Matches current plugin (0.6.0)' : 'Modified from plugin default'} · ${clearance}px bottom clearance`;
+    }
+
+    insProps.textContent = propsForLayer(activeLayer);
+
+    codePreview.textContent =
+`// Live register.ts props preview (${isDefault ? 'exact 0.6.0 plugin default' : 'custom preview'})
+band-sizer:           { paddingX: ${state.contentPaddingX}${state.sizerPaddingTop ? `, paddingTop: ${fmtSpace(state.sizerPaddingTop)}` : ''}${state.sizerPaddingBottom ? `, paddingBottom: ${fmtSpace(state.sizerPaddingBottom)}` : ''}${state.sizerGap ? `, gap: ${fmtSpace(state.sizerGap)}` : ''} }
+band-content:         { position: 'absolute', top: 0, left: 0, right: 0, paddingX: ${state.contentPaddingX}${state.contentPaddingTop ? `, paddingTop: ${fmtSpace(state.contentPaddingTop)}` : ''}${state.contentGap ? `, gap: ${fmtSpace(state.contentGap)}` : ''} }
+env-row:              { columnGap: ${state.envColumnGap} }
+env-actions:          { gap: ${state.envActionsGap} }
+weather-row:          { columnGap: ${state.weatherColumnGap} }
+waterline-bleed:      { top: ${state.bleedInset}, bottom: ${state.bleedInset}, left: ${state.bleedInset}, right: ${state.bleedInset} }
+waterline-track-wrap: { bottom: ${state.trackBottom}, left: ${state.bleedInset}, right: ${state.bleedInset} }`;
+
+    updateTuners();
+  }
+
+  const tunerRefs = new Map();
+
+  function initTuners() {
+    tunerGrid.innerHTML = '';
+    for (const ctrl of CONTROLS) {
+      const card = document.createElement('div');
+      card.className = 'tuner-card';
+      card.dataset.layer = ctrl.layer;
+      card.addEventListener('click', () => setFocus(ctrl.layer));
+
+      const meta = document.createElement('div');
+      meta.className = 'tuner-meta';
+      const title = document.createElement('div');
+      title.className = 'tuner-title';
+      title.textContent = ctrl.label;
+      const sub = document.createElement('div');
+      sub.className = 'tuner-sub';
+      sub.textContent = `${ctrl.sub} (default: ${ctrl.key === 'fillPct' ? `${DEFAULTS[ctrl.key]}%` : fmtSpace(DEFAULTS[ctrl.key])})`;
+      meta.append(title, sub);
+
+      const stepper = document.createElement('div');
+      stepper.className = 'stepper';
+
+      const dec = document.createElement('button');
+      dec.type = 'button';
+      dec.className = 'step-btn';
+      dec.textContent = '−';
+      dec.setAttribute('aria-label', `Decrease ${ctrl.label}`);
+      dec.addEventListener('click', ev => {
+        ev.stopPropagation();
+        const idx = ctrl.steps.indexOf(state[ctrl.key]);
+        if (idx > 0) {
+          state[ctrl.key] = ctrl.steps[idx - 1];
+          setFocus(ctrl.layer);
+          render();
+        }
+      });
+
+      const val = document.createElement('span');
+      val.className = 'step-val';
+
+      const inc = document.createElement('button');
+      inc.type = 'button';
+      inc.className = 'step-btn';
+      inc.textContent = '+';
+      inc.setAttribute('aria-label', `Increase ${ctrl.label}`);
+      inc.addEventListener('click', ev => {
+        ev.stopPropagation();
+        const idx = ctrl.steps.indexOf(state[ctrl.key]);
+        if (idx < ctrl.steps.length - 1) {
+          state[ctrl.key] = ctrl.steps[idx + 1];
+          setFocus(ctrl.layer);
+          render();
+        }
+      });
+
+      stepper.append(dec, val, inc);
+      card.append(meta, stepper);
+      tunerGrid.append(card);
+      tunerRefs.set(ctrl.key, { card, dec, val, inc, ctrl });
+    }
+  }
+
+  function updateTuners() {
+    for (const { card, dec, val, inc, ctrl } of tunerRefs.values()) {
+      const idx = ctrl.steps.indexOf(state[ctrl.key]);
+      card.classList.toggle('active', ctrl.layer === activeLayer);
+      dec.disabled = idx <= 0;
+      inc.disabled = idx >= ctrl.steps.length - 1;
+      const changed = state[ctrl.key] !== DEFAULTS[ctrl.key];
+      val.className = `step-val${changed ? ' changed' : ''}`;
+      val.textContent = ctrl.key === 'fillPct' ? `${state[ctrl.key]}%` : fmtSpace(state[ctrl.key]);
+    }
+  }
+
+  chips.forEach(btn => {
+    btn.addEventListener('click', () => setFocus(btn.dataset.layer));
   });
+
+  document.getElementById('resetBtn').addEventListener('click', () => {
+    Object.assign(state, DEFAULTS);
+    render();
+  });
+
   const themeBtn = document.getElementById('themeBtn');
   themeBtn.addEventListener('click', () => {
     const html = document.documentElement;
@@ -571,6 +918,10 @@
     html.dataset.theme = next;
     themeBtn.textContent = next === 'dark' ? 'Switch to Light' : 'Switch to Dark';
   });
+
+  initTuners();
+  setFocus('band-sizer');
+  render();
 </script>
 </body>
 </html>
