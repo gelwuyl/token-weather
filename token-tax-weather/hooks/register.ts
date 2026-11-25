@@ -3464,6 +3464,7 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.render', { component: 'Pane', requestId: 'ttw-background' }, ($, e) => {
+    if (s.paneBgOpen && !s.bgTicker) scheduleBgTick($, s, s.clearGen)
     const ui = $.ui.resolve(e)
     const { Box, Text, Button } = ui
     const isDesktop = e.surface === 'desktop' && 'Svg' in ui

@@ -326,8 +326,11 @@ function world(on: On, opts: {
     if (opts.copy instanceof Error) throw opts.copy
     return { value: opts.copy ?? { isCopied: true } }
   })
+  const showPane = (id: string) => {
+    for (const p of activePanes) { p.isShown = p.id === id; p.isFocused = p.id === id }
+  }
   on('ui.toast', ($, e) => { toasts.push({ text: e.text, timeoutMs: e.timeoutMs }); return { value: undefined } })
-  return { store, sets, deletes, forks, status, logs, entered, commands, usageArgs, invalidations, roots, detects, diffs, reads, runs, copies, toasts, openedPanes, closedPanes }
+  return { store, sets, deletes, forks, status, logs, entered, commands, usageArgs, invalidations, roots, detects, diffs, reads, runs, copies, toasts, openedPanes, closedPanes, showPane }
 }
 
 // What one `AbovePrompt` band would draw, as the surface would draw it. The
@@ -3712,6 +3715,24 @@ describe('Stage B correctness races', () => {
       const settled = w.invalidations.length
       await tick(10)
       expect(w.invalidations.length).toBe(settled)
+    })
+
+    test('resumes when a hidden Background pane is shown again via host tab switch', async ($, on) => {
+      const { w, tick } = await runningBash($, on)
+      await tick(3)
+      await (await bandOf($))?.press('weather-headroom')
+      await tick(2)
+      const settled = w.invalidations.length
+      await tick(5)
+      expect(w.invalidations.length).toBe(settled)
+
+      // Host switches back to the Background tab without pressing the band button.
+      w.showPane('ttw-background')
+      const pane = await paneOf($, 'ttw-background')
+      await tick(3)
+      expect(w.invalidations.length - settled).toBeGreaterThanOrEqual(3)
+      expect((await pane.read()).text).toContain('13s')
+      await pane.unmount()
     })
 
     test('stops when the pane is closed', async ($, on) => {
