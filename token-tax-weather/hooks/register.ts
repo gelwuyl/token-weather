@@ -86,8 +86,16 @@ type PingRecord = { at: number; idle: number; read: number; write: number; usd: 
 type Miss = { at: number; tokens: number; usd: number | null }
 type GuardMode = 'warn'
 type EnvPref = 'auto' | 'show' | 'hide'
-type AgentSnapshot = { id: string; type: string; description: string; status: string }
-type BgTask = { id: string; kind: 'Bash' | 'Monitor'; label: string; startedAt: number }
+type AgentSnapshot = { id: string; type: string; description: string; status: string; label?: string; startTime?: number }
+type BgTask = { id: string; kind: 'Bash' | 'Monitor'; label: string; detail?: string; startedAt: number }
+type FinishedTask = {
+  id: string
+  kind: 'Agent' | 'Bash' | 'Monitor'
+  label: string
+  detail?: string
+  status: 'completed' | 'failed' | 'killed' | 'stopped'
+  durationMs?: number
+}
 
 export type State = {
   sid: string
@@ -225,6 +233,14 @@ export type State = {
   agentsList: AgentSnapshot[]
   /** Running background shells/monitors tracked best-effort since load via `tool.call` + `task-notification`. */
   bgTasks: BgTask[]
+  /** Completed/stopped tasks observed live while loaded (preserves exact durations for Bash/Monitor). */
+  liveFinishedTasks: FinishedTask[]
+  /** Completed tasks reconstructed from `$.session.messages()` so Background pane survives reloads. */
+  transcriptTasks: FinishedTask[]
+  /** Interactive Background pane UI state. */
+  paneBgShowFinished: boolean
+  paneBgExpandedId: string | null
+  paneBgVisited: boolean
   /** Interactive Cache pane state: selected warming window, reviewed duration awaiting confirmation, and last output. */
   paneWarmWindowMs: number
   paneWarmConfirmMs: number | null
@@ -520,6 +536,11 @@ export function resetForClear(s: State) {
   s.agentsRunning = 0
   s.agentsList = []
   s.bgTasks = []
+  s.liveFinishedTasks = []
+  s.transcriptTasks = []
+  s.paneBgShowFinished = true
+  s.paneBgExpandedId = null
+  s.paneBgVisited = false
   s.paneWarmConfirmMs = null
   s.paneCacheOutput = null
   disarm(s)
@@ -689,19 +710,17 @@ function forecastFor(percent: number) {
   return FORECAST.find(f => percent < f.upTo) ?? FORECAST[FORECAST.length - 1]!
 }
 
-function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: boolean): { source: string; alt: string } {
-  const ratio = s.window > 0 ? Math.min(1, Math.max(0, s.ctx / s.window)) : 0
-  const usedW = Math.round(ratio * 1000)
+function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: boolean, usedW: number): { source: string; alt: string } {
   const limitX = s.compactAt != null && s.window > 0
     ? Math.min(998, Math.max(0, Math.round(Math.min(1, Math.max(0, s.compactAt / s.window)) * 1000) - 1))
     : null
   const sweepW = Math.min(240, Math.max(40, Math.round(usedW * 0.35)))
   const style = isWorking && usedW > 0
-    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="ttw-fill"><rect x="0" y="2" width="${usedW}" height="18"/></clipPath></defs>`
+    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="ttw-fill"><rect x="0" y="2" width="${usedW}" height="18"/></clipPath><linearGradient id="ttw-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>`
     : ''
   const fill = usedW > 0 ? `<rect x="0" y="2" width="${usedW}" height="18" fill="${f.mark}"/>` : ''
   const pending = isWorking && usedW > 0
-    ? `<g clip-path="url(#ttw-fill)"><rect class="s" x="0" y="2" width="${sweepW}" height="18" fill="#ffffff" opacity="0.45"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="2" width="${Math.min(7, usedW)}" height="18" fill="#ffffff"/>`
+    ? `<g clip-path="url(#ttw-fill)"><rect class="s" x="0" y="2" width="${sweepW}" height="18" fill="url(#ttw-sweep)"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="2" width="${Math.min(7, usedW)}" height="18" fill="#ffffff"/>`
     : ''
   const tick = limitX != null ? `<rect x="${limitX}" y="0" width="2" height="20" fill="#ffffff"/>` : ''
   const alt = s.compactAt != null && s.window > 0
@@ -1140,20 +1159,38 @@ function band(
       })
     : Box({ key: 'weather-row', flexDirection: 'row', children: [weatherLeft] })
   const ratio = s.window > 0 ? Math.min(1, Math.max(0, s.ctx / s.window)) : 0
-  const pctWidth = `${Math.round(ratio * 100)}%`
+  const usedW = Math.round(ratio * 1000)
   if (Svg) {
-    const track = waterlineTrackSvg(s, f, Boolean(props.isWorking))
+    const track = waterlineTrackSvg(s, f, Boolean(props.isWorking), usedW)
     const rootChildren: RenderElement[] = []
-    if (ratio > 0) {
+    if (usedW > 0) {
+      // Split the full-bleed outer-card box by exact 1/1000ths (`usedW : 1000 - usedW`)
+      // so the wash edge and track fill align to the exact same pixel.
+      const bleedChildren: RenderElement[] = [
+        Box({
+          key: 'waterline-tint',
+          flexGrow: usedW,
+          backgroundColor: f.wash,
+          children: [],
+        }),
+      ]
+      if (usedW < 1000) {
+        bleedChildren.push(Box({
+          key: 'waterline-rest',
+          flexGrow: 1000 - usedW,
+          children: [],
+        }))
+      }
       rootChildren.push(Box({
-        key: 'waterline-tint',
+        key: 'waterline-bleed',
         position: 'absolute',
         top: -1,
         bottom: -1,
         left: -1,
-        ...(ratio >= 0.995 ? { right: -1 } : { width: pctWidth }),
-        backgroundColor: f.wash,
-        children: [],
+        right: -1,
+        flexDirection: 'row',
+        alignItems: 'stretch',
+        children: bleedChildren,
       }))
     }
     // Position foreground rows and track relatively after the absolute tint so
@@ -1513,6 +1550,7 @@ export function freshState(): State {
     history: [], now: 0, surface: '', notice: null,
     rootPath: '', folder: '', branch: '', branchCopy: '',
     platform: '', diffAdded: 0, diffRemoved: 0, agentsRunning: 0, agentsList: [], bgTasks: [],
+    liveFinishedTasks: [], transcriptTasks: [], paneBgShowFinished: true, paneBgExpandedId: null, paneBgVisited: false,
     paneWarmWindowMs: DEFAULT_WINDOW_MS, paneWarmConfirmMs: null, paneCacheOutput: null,
   }
 }
@@ -1697,6 +1735,27 @@ async function refreshEnv($: EngineInterface, s: State, startCwd = '', wantDiff 
 
 const ACTIVE_AGENT_STATUSES = new Set(['pending', 'running', 'waiting'])
 
+function fmtElapsed(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return ''
+  if (ms < 1000) return '<1s'
+  const sec = Math.round(ms / 1000)
+  if (sec < 60) return `${sec}s`
+  const min = Math.floor(sec / 60)
+  const remSec = sec % 60
+  if (min < 60) return remSec > 0 ? `${min}m ${remSec}s` : `${min}m`
+  const hr = Math.floor(min / 60)
+  const remMin = min % 60
+  return remMin > 0 ? `${hr}h ${remMin}m` : `${hr}h`
+}
+
+function firstLine(text: string): string {
+  return text.split(/\r?\n/).map(l => l.trim()).find(Boolean) ?? ''
+}
+
+function recordLiveFinished(s: State, task: FinishedTask) {
+  s.liveFinishedTasks = [...s.liveFinishedTasks.filter(t => t.id !== task.id), task].slice(-60)
+}
+
 async function refreshAgents($: EngineInterface, s: State): Promise<boolean> {
   try {
     const list = await $.agent.list()
@@ -1705,6 +1764,8 @@ async function refreshAgents($: EngineInterface, s: State): Promise<boolean> {
       type: a.type,
       description: a.description,
       status: a.status,
+      label: a.label,
+      startTime: a.startTime,
     }))
     const nextRunning = nextList.filter(a => ACTIVE_AGENT_STATUSES.has(a.status)).length
     const changed = nextRunning !== s.agentsRunning || nextList.length !== s.agentsList.length
@@ -1720,17 +1781,51 @@ const TASK_NOTIFICATION_ENVELOPE = /^\s*(?:<task-notification>[\s\S]*?<\/task-no
 const TASK_NOTIFICATION_BLOCK = /<task-notification>([\s\S]*?)<\/task-notification>/g
 const TERMINAL_TASK_STATUS = /<status>\s*(completed|failed|killed|stopped)\s*<\/status>/i
 
-function extractTaskIdsFromText(text: string, requireEnvelope = false): string[] {
+type TaskNotificationInfo = {
+  id: string
+  status: 'completed' | 'failed' | 'killed' | 'stopped'
+  summary?: string
+}
+
+function extractTaskNotifications(text: string, requireEnvelope = false): TaskNotificationInfo[] {
   if (requireEnvelope && !TASK_NOTIFICATION_ENVELOPE.test(text)) return []
-  const ids: string[] = []
+  const out: TaskNotificationInfo[] = []
   for (const block of text.matchAll(TASK_NOTIFICATION_BLOCK)) {
     const body = block[1] ?? ''
-    if (requireEnvelope && !TERMINAL_TASK_STATUS.test(body)) continue
+    const statusMatch = TERMINAL_TASK_STATUS.exec(body)
+    if (requireEnvelope && !statusMatch) continue
+    const status = (statusMatch?.[1]?.toLowerCase() ?? 'completed') as TaskNotificationInfo['status']
+    const summary = /<summary>([\s\S]*?)<\/summary>/i.exec(body)?.[1]?.trim()
     for (const m of body.matchAll(/<task-id>([^<]+)<\/task-id>/g)) {
-      if (m[1]) ids.push(m[1].trim())
+      if (m[1]) out.push({ id: m[1].trim(), status, summary })
     }
   }
-  return ids
+  return out
+}
+
+function finishBgTasks(s: State, notifications: TaskNotificationInfo[], now: number): boolean {
+  if (!notifications.length || !s.bgTasks.length) return false
+  const byId = new Map(notifications.map(n => [n.id, n]))
+  const remaining: BgTask[] = []
+  let changed = false
+  for (const t of s.bgTasks) {
+    const hit = byId.get(t.id)
+    if (!hit) {
+      remaining.push(t)
+      continue
+    }
+    changed = true
+    recordLiveFinished(s, {
+      id: t.id,
+      kind: t.kind,
+      label: t.label,
+      detail: hit.summary || t.detail || t.id,
+      status: hit.status,
+      durationMs: Math.max(0, now - t.startedAt),
+    })
+  }
+  if (changed) s.bgTasks = remaining
+  return changed
 }
 
 async function reconcileBgTasks($: EngineInterface, s: State): Promise<boolean> {
@@ -1738,18 +1833,77 @@ async function reconcileBgTasks($: EngineInterface, s: State): Promise<boolean> 
   try {
     const msgs = await $.session.messages({ last: 20 })
     if (!Array.isArray(msgs)) return false
-    const done = new Set<string>()
+    const notes: TaskNotificationInfo[] = []
     for (const msg of msgs) {
       if (msg.role !== 'user' || !msg.text) continue
-      for (const id of extractTaskIdsFromText(msg.text, true)) done.add(id)
+      notes.push(...extractTaskNotifications(msg.text, true))
     }
-    if (!done.size) return false
-    const before = s.bgTasks.length
-    s.bgTasks = s.bgTasks.filter(t => !done.has(t.id))
-    return s.bgTasks.length !== before
+    if (!notes.length) return false
+    const now = await $.clock.now()
+    return finishBgTasks(s, notes, now)
   } catch {
     return false
   }
+}
+
+async function refreshTaskHistory($: EngineInterface, s: State): Promise<void> {
+  try {
+    const msgs = await $.session.messages({ last: 200 })
+    if (!Array.isArray(msgs)) return
+    const notifMap = new Map<string, TaskNotificationInfo>()
+    for (const msg of msgs) {
+      if (msg.role !== 'user' || !msg.text) continue
+      for (const n of extractTaskNotifications(msg.text, true)) notifMap.set(n.id, n)
+    }
+    const runningBgIds = new Set(s.bgTasks.map(t => t.id))
+    const activeAgentIds = new Set(s.agentsList.filter(a => ACTIVE_AGENT_STATUSES.has(a.status)).map(a => a.id))
+    const liveById = new Map(s.liveFinishedTasks.map(t => [t.id, t]))
+    const parsed: FinishedTask[] = []
+    for (const msg of msgs) {
+      if (msg.role !== 'assistant' || !Array.isArray(msg.toolUses)) continue
+      for (const use of msg.toolUses) {
+        if (use.tool !== 'Agent' && use.tool !== 'Bash' && use.tool !== 'Monitor') continue
+        if (use.result === undefined && use.text === undefined) continue
+        const input = record(use.input)
+        const res = record(use.result)
+        if (use.tool === 'Agent') {
+          const id = use.agentId || use.tool_use_id
+          if (activeAgentIds.has(id)) continue
+          const desc = typeof input?.description === 'string' ? input.description.trim() : ''
+          const subType = typeof input?.subagent_type === 'string' ? input.subagent_type.trim() : ''
+          const live = liveById.get(id) ?? liveById.get(use.tool_use_id)
+          parsed.push({
+            id,
+            kind: 'Agent',
+            label: desc || subType || 'Subagent',
+            detail: [subType, use.agentId].filter(Boolean).join(' · ') || undefined,
+            status: use.isError ? 'failed' : 'completed',
+            durationMs: typeof use.durationMs === 'number' ? use.durationMs : live?.durationMs,
+          })
+          continue
+        }
+        const bgId = use.tool === 'Bash'
+          ? (typeof res?.backgroundTaskId === 'string' ? res.backgroundTaskId : '')
+          : (typeof res?.taskId === 'string' ? res.taskId : '')
+        if (bgId && runningBgIds.has(bgId)) continue
+        const id = bgId || use.tool_use_id
+        const cmd = typeof input?.command === 'string' ? firstLine(input.command) : ''
+        const desc = typeof input?.description === 'string' ? input.description.trim() : ''
+        const label = desc || cmd || (use.tool === 'Bash' ? 'Shell' : 'Monitor')
+        const notif = bgId ? notifMap.get(bgId) : undefined
+        const live = liveById.get(id) ?? liveById.get(use.tool_use_id)
+        parsed.push({
+          id,
+          kind: use.tool,
+          label,
+          detail: notif?.summary || (cmd && cmd !== label ? cmd : bgId || undefined),
+          status: notif?.status ?? (use.isError ? 'failed' : 'completed'),
+          durationMs: live?.durationMs,
+        })
+      }
+    }
+    s.transcriptTasks = parsed.reverse().slice(0, 50)
+  } catch {}
 }
 
 // --- Host pricing provenance -------------------------------------------------
@@ -1942,9 +2096,14 @@ function renderBackgroundPane(
   Box: ElementConstructor<BoxProps>,
   Text: ElementConstructor<TextProps>,
   Button: ElementConstructor<ButtonProps>,
+  isDesktop: boolean,
   placement: 'dock' | 'inline' | 'widget',
   s: State,
-  close: () => Promise<void>,
+  actions: {
+    toggleFinished: () => void
+    toggleItem: (id: string) => void
+    close: () => Promise<void>
+  },
 ): RenderElement {
   if (placement === 'widget') {
     return Box({
@@ -1953,47 +2112,172 @@ function renderBackgroundPane(
       children: [Text({ children: `Background ${s.agentsRunning}|${s.bgTasks.length}` })],
     })
   }
-  const children: RenderElement[] = [
-    Text({ bold: true, children: `Subagents & teammates (${s.agentsRunning} active · via $.agent.list())` }),
-  ]
-  if (s.agentsList.length === 0) {
-    children.push(Text({ dimColor: true, children: 'No subagents or teammates recorded.' }))
-  } else {
-    const ordered = [...s.agentsList].sort((a, b) =>
-      Number(ACTIVE_AGENT_STATUSES.has(b.status)) - Number(ACTIVE_AGENT_STATUSES.has(a.status)))
-    for (const a of ordered.slice(0, 12)) {
-      children.push(Text({
-        dimColor: !ACTIVE_AGENT_STATUSES.has(a.status),
-        children: `${a.type} — ${a.description || a.id} · ${a.status}`,
-      }))
+  type BgCardItem = {
+    id: string
+    kind: string
+    label: string
+    detail?: string
+    status: 'running' | 'completed' | 'failed' | 'killed' | 'stopped'
+    right: string
+  }
+  const running: BgCardItem[] = []
+  for (const a of s.agentsList) {
+    if (!ACTIVE_AGENT_STATUSES.has(a.status)) continue
+    const elapsed = a.startTime ? fmtElapsed(Math.max(0, s.now - a.startTime)) : ''
+    running.push({
+      id: a.id,
+      kind: a.type || 'Agent',
+      label: a.description || a.label || a.id,
+      detail: a.label && a.label !== a.description ? `${a.type} · ${a.label}` : `${a.type} · ${a.status} (${a.id})`,
+      status: 'running',
+      right: elapsed || a.status,
+    })
+  }
+  for (const t of s.bgTasks) {
+    const elapsed = fmtElapsed(Math.max(0, s.now - t.startedAt))
+    running.push({
+      id: t.id,
+      kind: t.kind,
+      label: t.label,
+      detail: t.detail ? `${t.kind} · ${t.detail} (${t.id})` : `${t.kind} · ${t.id}`,
+      status: 'running',
+      right: elapsed || 'running',
+    })
+  }
+  const finished: BgCardItem[] = []
+  const seen = new Set<string>(running.map(r => r.id))
+  const pushFinished = (item: FinishedTask) => {
+    if (seen.has(item.id)) return
+    seen.add(item.id)
+    const right = item.status === 'failed'
+      ? 'Failed'
+      : item.status === 'killed' || item.status === 'stopped'
+        ? (item.durationMs != null ? `${item.status} · ${fmtElapsed(item.durationMs)}` : item.status)
+        : (item.durationMs != null ? fmtElapsed(item.durationMs) : 'Done')
+    finished.push({
+      id: item.id,
+      kind: item.kind,
+      label: item.label,
+      detail: item.detail,
+      status: item.status,
+      right,
+    })
+  }
+  for (const t of [...s.liveFinishedTasks].reverse()) pushFinished(t)
+  for (const t of s.transcriptTasks) pushFinished(t)
+  for (const a of s.agentsList) {
+    if (ACTIVE_AGENT_STATUSES.has(a.status)) continue
+    pushFinished({
+      id: a.id,
+      kind: 'Agent',
+      label: a.description || a.label || a.id,
+      detail: `${a.type} · ${a.status} (${a.id})`,
+      status: a.status === 'failed' ? 'failed' : a.status === 'killed' ? 'killed' : 'completed',
+    })
+  }
+  const taskCard = (item: BgCardItem): RenderElement => {
+    const expanded = s.paneBgExpandedId === item.id
+    const cardChildren: RenderElement[] = [
+      Box({
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: 1,
+        children: [
+          Box({
+            flexShrink: 1,
+            minWidth: 0,
+            children: [
+              Button({
+                key: `bg-item-${item.id}`,
+                label: item.label,
+                plain: true,
+                onPress: () => actions.toggleItem(item.id),
+                children: [Text({ wrap: 'truncate-end', children: `${expanded ? '▾' : '▸'} ${item.label}` })],
+              }),
+            ],
+          }),
+          Box({
+            flexShrink: 0,
+            children: [
+              Text({
+                size: 'footnote',
+                color: item.status === 'failed' ? 'red' : item.status === 'running' ? 'green' : undefined,
+                dimColor: item.status !== 'failed' && item.status !== 'running',
+                tabular: true,
+                children: item.right,
+              }),
+            ],
+          }),
+        ],
+      }),
+    ]
+    if (expanded) {
+      cardChildren.push(
+        Text({
+          size: 'footnote',
+          dimColor: true,
+          children: item.detail || `${item.kind} · ${item.status}`,
+        }),
+      )
     }
-    if (ordered.length > 12) {
-      children.push(Text({ dimColor: true, children: `Showing 12 of ${ordered.length} subagents & teammates (active listed first).` }))
+    return Box({
+      key: `bg-card-${item.id}`,
+      flexDirection: 'column',
+      backgroundColor: isDesktop ? 'rgba(128, 128, 128, 0.10)' : undefined,
+      paddingX: 1,
+      paddingY: 'xs',
+      children: cardChildren,
+    })
+  }
+  const children: RenderElement[] = []
+  if (running.length > 0) {
+    children.push(Text({ weight: 'medium', size: 'footnote', dimColor: true, children: `Running ${running.length}` }))
+    for (const item of running.slice(0, 12)) children.push(taskCard(item))
+    if (running.length > 12) {
+      children.push(Text({ dimColor: true, size: 'footnote', children: `Showing 12 of ${running.length} running tasks.` }))
     }
   }
-  children.push(Text({ bold: true, children: `Shells & monitors (${s.bgTasks.length} running · tracked since load)` }))
-  if (s.bgTasks.length === 0) {
-    children.push(Text({ dimColor: true, children: 'No background shells or monitors tracked since load.' }))
-  } else {
-    for (const t of s.bgTasks.slice(0, 12)) {
-      children.push(Text({ children: `${t.kind} — ${t.label} (${t.id})` }))
+  if (finished.length > 0) {
+    children.push(
+      Button({
+        key: 'bg-toggle-finished',
+        label: `Finished ${finished.length}`,
+        plain: true,
+        onPress: actions.toggleFinished,
+        children: [
+          Text({
+            weight: 'medium',
+            size: 'footnote',
+            dimColor: true,
+            children: `${s.paneBgShowFinished ? '▾' : '▸'} Finished ${finished.length}`,
+          }),
+        ],
+      }),
+    )
+    if (s.paneBgShowFinished) {
+      for (const item of finished.slice(0, 20)) children.push(taskCard(item))
+      if (finished.length > 20) {
+        children.push(Text({ dimColor: true, size: 'footnote', children: `Showing 20 of ${finished.length} finished tasks.` }))
+      }
     }
-    if (s.bgTasks.length > 12) {
-      children.push(Text({ dimColor: true, children: `Showing 12 of ${s.bgTasks.length} tracked shells & monitors.` }))
-    }
+  }
+  if (running.length === 0 && finished.length === 0) {
+    children.push(Text({ dimColor: true, children: 'No agents, shells, or monitors recorded in this session yet.' }))
   }
   children.push(
     Text({
       dimColor: true,
-      children: 'Subagents come from the engine roster; shells and monitors are tracked best-effort from tool calls while loaded (pre-load shells, Terminal tabs, and Workflow workers are not listed). Plugins cannot open Desktop\'s built-in Background tasks panel directly; use Desktop\'s tasks button for the full host list. Opening this never starts or stops tasks.',
+      size: 'footnote',
+      children: 'Session agents, shells & monitors · Terminal tabs and Workflow workers excluded.',
     }),
     Box({
       flexDirection: 'row',
-      marginTop: 1,
-      children: [Button({ key: 'bg-close', role: 'dismiss', label: 'Close', onPress: close })],
+      marginTop: 'xs',
+      children: [Button({ key: 'bg-close', role: 'dismiss', label: 'Close', onPress: actions.close })],
     }),
   )
-  return Box({ key: 'pane-background', flexDirection: 'column', paddingX: 1, gap: 1, children })
+  return Box({ key: 'pane-background', flexDirection: 'column', paddingX: 1, paddingY: 'xs', gap: 'xs', children })
 }
 
 function renderCachePane(
@@ -2164,6 +2448,7 @@ export const register: Register = (on, options) => {
     const now = await $.clock.now()
     await refreshEnv($, s, e.cwd, showEnvRow(s, envPref))
     await refreshAgents($, s)
+    await refreshTaskHistory($, s)
     await prune($, s, now)
     const saved = await $.store.get(deadlineKey(s))
     const savedEvery = await $.store.get(everyKey(s))
@@ -2242,8 +2527,11 @@ export const register: Register = (on, options) => {
           s.paneCacheOutput = null
         }
         if (id === 'ttw-background') {
+          s.paneBgVisited = true
+          s.paneBgExpandedId = null
           await reconcileBgTasks($, s)
           await refreshAgents($, s)
+          await refreshTaskHistory($, s)
         }
         await $.ui.open({ id, title, focus: true })
       } catch {}
@@ -2257,8 +2545,20 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.render', { component: 'Pane', requestId: 'ttw-background' }, ($, e) => {
-    const { Box, Text, Button } = $.ui.resolve(e)
-    return renderBackgroundPane(Box, Text, Button, e.props.placement, s, () => $.ui.close({ id: 'ttw-background' }))
+    const ui = $.ui.resolve(e)
+    const { Box, Text, Button } = ui
+    const isDesktop = e.surface === 'desktop' && 'Svg' in ui
+    return renderBackgroundPane(Box, Text, Button, isDesktop, e.props.placement, s, {
+      toggleFinished: () => {
+        s.paneBgShowFinished = !s.paneBgShowFinished
+        try { $.ui.invalidate('ui.render') } catch {}
+      },
+      toggleItem: id => {
+        s.paneBgExpandedId = s.paneBgExpandedId === id ? null : id
+        try { $.ui.invalidate('ui.render') } catch {}
+      },
+      close: () => $.ui.close({ id: 'ttw-background' }),
+    })
   })
 
   on('ui.render', { component: 'Pane', requestId: 'ttw-cache' }, ($, e) => {
@@ -2385,11 +2685,8 @@ export const register: Register = (on, options) => {
   on('prompt.submit', async ($, e, next) => {
     if (e.origin.kind === 'plugin') return next(e)
     if (e.origin.kind === 'task-notification' && typeof e.text === 'string') {
-      const ids = extractTaskIdsFromText(e.text)
-      if (ids.length) {
-        const done = new Set(ids)
-        s.bgTasks = s.bgTasks.filter(t => !done.has(t.id))
-      }
+      const notes = extractTaskNotifications(e.text)
+      if (notes.length) finishBgTasks(s, notes, await $.clock.now())
       await refreshAgents($, s)
     }
     if (typeof e.text !== 'string' || e.text.trimStart().startsWith('/')) return next(e)
@@ -2522,6 +2819,7 @@ export const register: Register = (on, options) => {
     await refreshEnv($, s, '', showEnvRow(s, envPref))
     await reconcileBgTasks($, s)
     await refreshAgents($, s)
+    if (s.paneBgVisited) await refreshTaskHistory($, s)
     await arm($, s)
     if (!s.deadline) await publish($, s)
     return r
@@ -2544,42 +2842,93 @@ export const register: Register = (on, options) => {
   }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
+    const startedAt = await $.clock.now()
     const r = await next(e)
     try {
+      const endedAt = await $.clock.now()
+      if (!('deny' in r && r.deny !== undefined)) {
+        const input = record(e)
+        const res = record(r.result)
+        const isBg = input?.run_in_background === true
+        if (!isBg) {
+          const desc = typeof input?.description === 'string' ? input.description.trim() : ''
+          const subType = typeof input?.subagent_type === 'string' ? input.subagent_type.trim() : ''
+          const agentId = typeof res?.agentId === 'string' ? res.agentId : ''
+          const durationMs = typeof res?.totalDurationMs === 'number' ? res.totalDurationMs : Math.max(0, endedAt - startedAt)
+          recordLiveFinished(s, {
+            id: agentId || e.tool_use_id,
+            kind: 'Agent',
+            label: desc || subType || 'Subagent',
+            detail: [subType, agentId].filter(Boolean).join(' · ') || undefined,
+            status: 'isError' in r && r.isError ? 'failed' : 'completed',
+            durationMs,
+          })
+        }
+      }
       if (await refreshAgents($, s)) $.ui.invalidate('ui.render')
     } catch {}
     return r
   }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const startedAt = await $.clock.now()
     const r = await next(e)
     try {
       if ('deny' in r && r.deny !== undefined) return r
-      if ('isError' in r && r.isError) return r
+      const endedAt = await $.clock.now()
+      const input = record(e)
+      const cmd = typeof input?.command === 'string' ? firstLine(input.command) : ''
+      const desc = typeof input?.description === 'string' ? input.description.trim() : ''
+      const label = desc || cmd || 'Shell'
       const res = record(r.result)
-      const id = typeof res?.backgroundTaskId === 'string' ? res.backgroundTaskId : ''
-      if (id && !s.bgTasks.some(t => t.id === id)) {
-        const input = record(e)
-        const label = String(input?.description || input?.command || 'Shell').trim().slice(0, 60) || 'Shell'
-        s.bgTasks.push({ id, kind: 'Bash', label, startedAt: await $.clock.now() })
-        $.ui.invalidate('ui.render')
+      const id = !('isError' in r && r.isError) && typeof res?.backgroundTaskId === 'string' ? res.backgroundTaskId : ''
+      if (id) {
+        if (!s.bgTasks.some(t => t.id === id)) {
+          s.bgTasks.push({ id, kind: 'Bash', label, detail: cmd && cmd !== label ? cmd : undefined, startedAt })
+          $.ui.invalidate('ui.render')
+        }
+      } else {
+        recordLiveFinished(s, {
+          id: e.tool_use_id,
+          kind: 'Bash',
+          label,
+          detail: cmd && cmd !== label ? cmd : undefined,
+          status: 'isError' in r && r.isError ? 'failed' : 'completed',
+          durationMs: Math.max(0, endedAt - startedAt),
+        })
+        if (s.paneBgVisited) $.ui.invalidate('ui.render')
       }
     } catch {}
     return r
   }).catch(($, e, next) => next(e))
 
   on('tool.call', { tool: 'Monitor' }, async ($, e, next) => {
+    const startedAt = await $.clock.now()
     const r = await next(e)
     try {
       if ('deny' in r && r.deny !== undefined) return r
-      if ('isError' in r && r.isError) return r
+      const endedAt = await $.clock.now()
+      const input = record(e)
+      const cmd = typeof input?.command === 'string' ? firstLine(input.command) : ''
+      const desc = typeof input?.description === 'string' ? input.description.trim() : ''
+      const label = desc || cmd || 'Monitor'
       const res = record(r.result)
-      const id = typeof res?.taskId === 'string' ? res.taskId : ''
-      if (id && !s.bgTasks.some(t => t.id === id)) {
-        const input = record(e)
-        const label = String(input?.description || input?.command || 'Monitor').trim().slice(0, 60) || 'Monitor'
-        s.bgTasks.push({ id, kind: 'Monitor', label, startedAt: await $.clock.now() })
-        $.ui.invalidate('ui.render')
+      const id = !('isError' in r && r.isError) && typeof res?.taskId === 'string' ? res.taskId : ''
+      if (id) {
+        if (!s.bgTasks.some(t => t.id === id)) {
+          s.bgTasks.push({ id, kind: 'Monitor', label, detail: cmd && cmd !== label ? cmd : undefined, startedAt })
+          $.ui.invalidate('ui.render')
+        }
+      } else {
+        recordLiveFinished(s, {
+          id: e.tool_use_id,
+          kind: 'Monitor',
+          label,
+          detail: cmd && cmd !== label ? cmd : undefined,
+          status: 'isError' in r && r.isError ? 'failed' : 'completed',
+          durationMs: Math.max(0, endedAt - startedAt),
+        })
+        if (s.paneBgVisited) $.ui.invalidate('ui.render')
       }
     } catch {}
     return r
@@ -2596,9 +2945,8 @@ export const register: Register = (on, options) => {
       const id = typeof res.task_id === 'string' ? res.task_id
         : typeof input?.task_id === 'string' ? input.task_id : ''
       if (id) {
-        const before = s.bgTasks.length
-        s.bgTasks = s.bgTasks.filter(t => t.id !== id)
-        if (s.bgTasks.length !== before) $.ui.invalidate('ui.render')
+        const now = await $.clock.now()
+        if (finishBgTasks(s, [{ id, status: 'stopped' }], now)) $.ui.invalidate('ui.render')
       }
     } catch {}
     return r

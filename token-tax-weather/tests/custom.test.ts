@@ -1186,7 +1186,17 @@ describe('the band above the prompt', () => {
       children: [
         {
           type: 'Box',
-          props: { key: 'waterline-tint', position: 'absolute', top: -1, bottom: -1, left: -1, width: '55%', backgroundColor: 'rgba(124, 167, 233, 0.11)' },
+          props: { key: 'waterline-bleed', position: 'absolute', top: -1, bottom: -1, left: -1, right: -1, flexDirection: 'row', alignItems: 'stretch' },
+          children: [
+            {
+              type: 'Box',
+              props: { key: 'waterline-tint', flexGrow: 552, backgroundColor: 'rgba(124, 167, 233, 0.11)' },
+            },
+            {
+              type: 'Box',
+              props: { key: 'waterline-rest', flexGrow: 448 },
+            },
+          ],
         },
         {
           type: 'Box',
@@ -1276,7 +1286,14 @@ describe('the band above the prompt', () => {
       type: 'Box',
       props: { key: 'band-root', flexDirection: 'column', position: 'relative' },
       children: [
-        { type: 'Box', props: { key: 'waterline-tint', position: 'absolute', top: -1, bottom: -1, left: -1 } },
+        {
+          type: 'Box',
+          props: { key: 'waterline-bleed', position: 'absolute', top: -1, bottom: -1, left: -1, right: -1, flexDirection: 'row', alignItems: 'stretch' },
+          children: [
+            { type: 'Box', props: { key: 'waterline-tint', flexGrow: 552 } },
+            { type: 'Box', props: { key: 'waterline-rest', flexGrow: 448 } },
+          ],
+        },
         {
           type: 'Box',
           props: { key: 'band-content', position: 'relative', flexDirection: 'column', paddingX: 1, paddingBottom: 'xs' },
@@ -2237,8 +2254,12 @@ describe('waterline and mid-turn step updates (T7)', () => {
     await $.turn.complete(turn())
 
     const idle = await bandOf($, { isWorking: false })
+    const bleed = findByKey(idle?.tree, 'waterline-bleed')
+    expect(bleed?.props).toMatchObject({ position: 'absolute', top: -1, bottom: -1, left: -1, right: -1, flexDirection: 'row', alignItems: 'stretch' })
     const tint = findByKey(idle?.tree, 'waterline-tint')
-    expect(tint?.props).toMatchObject({ position: 'absolute', width: '84%', backgroundColor: 'rgba(213, 135, 186, 0.11)' })
+    expect(tint?.props).toMatchObject({ flexGrow: 838, backgroundColor: 'rgba(213, 135, 186, 0.11)' })
+    const rest = findByKey(idle?.tree, 'waterline-rest')
+    expect(rest?.props).toMatchObject({ flexGrow: 162 })
     const content = findByKey(idle?.tree, 'band-content')
     expect(content?.props).toMatchObject({ position: 'relative' })
     expect(idle?.svgs).toHaveLength(1)
@@ -2251,7 +2272,9 @@ describe('waterline and mid-turn step updates (T7)', () => {
     const workingSvg = String(working?.svgs[0]?.source ?? '')
     expect(workingSvg).toContain('@keyframes sweep')
     expect(workingSvg).toContain('@keyframes pulse')
+    expect(workingSvg).toContain('<linearGradient id="ttw-sweep"')
     expect(workingSvg).toContain('<g clip-path="url(#ttw-fill)"><rect class="s"')
+    expect(workingSvg).toContain('fill="url(#ttw-sweep)"')
   })
 
   test('terminal surface falls back to Box/Text waterline without Svg or hex background washes', async ($, on) => {
@@ -2538,11 +2561,11 @@ describe('interactive panes (T9)', () => {
     expect(widget.text).toContain('428.9k / 512k (84%)')
   })
 
-  test('clicking Background x|y opens read-only Background tasks pane with active agents prioritized and scope note', async ($, on) => {
+  test('clicking Background x|y opens like-for-like Background tasks pane with Running and collapsible Finished transcript history', async ($, on) => {
     mock.clock(on, { now: START })
     on('tool.call', { tool: 'Bash' }, () => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bash-9' } }))
     const agents: AgentInfo[] = [
-      ...Array.from({ length: 12 }, (_, i) => ({
+      ...Array.from({ length: 19 }, (_, i) => ({
         id: `done-${i}`, type: 'Explore', description: `Done ${i}`, status: 'completed' as const,
         kind: 'local_agent' as const, taskStatus: 'completed' as const, label: `Done ${i}`, startTime: START, cwd: '/work', tokenCount: 0, tokenSamples: [], hasRow: true,
       })),
@@ -2551,12 +2574,36 @@ describe('interactive panes (T9)', () => {
         kind: 'local_agent', taskStatus: 'running', label: 'Inspect hooks', startTime: START, cwd: '/work', tokenCount: 0, tokenSamples: [], hasRow: true,
       },
     ]
+    const messages: SessionMessage[] = [
+      {
+        role: 'assistant',
+        text: '',
+        toolUses: [
+          {
+            tool_use_id: 'tu-agent-1',
+            tool: 'Agent',
+            input: { description: 'Stage B judge audit against PLAN.md', subagent_type: 'judge' },
+            result: { text: 'ok' },
+            agentId: 'a-hist',
+            durationMs: 311000,
+          },
+          {
+            tool_use_id: 'tu-bash-1',
+            tool: 'Bash',
+            input: { command: 'npm test', description: 'Run plugin tests' },
+            result: 'failed',
+            isError: true,
+          },
+        ],
+      },
+    ]
     const w = world(on, {
       live: { tokens: 200000 },
       rawMax: 512000,
       root: '/work',
       vcs: { vcs: 'git', root: '/work', mainRoot: null, revision: 'abc1234', branch: 'main', defaultBranch: null, remote: null },
       agents,
+      messages,
     })
     await $.session.start(bandSession)
     await $.tool.call({ tool: 'Bash', command: 'npm run dev', description: 'Dev server' })
@@ -2566,12 +2613,25 @@ describe('interactive panes (T9)', () => {
     expect(w.openedPanes).toEqual([{ id: 'ttw-background', title: 'Background tasks' }])
 
     const pane = await paneOf($, 'ttw-background')
-    expect(pane.text).toContain('Subagents & teammates (1 active · via $.agent.list())')
-    expect(pane.text).toContain('Explore — Inspect hooks · running')
-    expect(pane.text).toContain('Showing 12 of 13 subagents & teammates (active listed first).')
-    expect(pane.text).toContain('Shells & monitors (1 running · tracked since load)')
-    expect(pane.text).toContain('Bash — Dev server (bash-9)')
-    expect(pane.text).toContain('pre-load shells, Terminal tabs, and Workflow workers are not listed')
+    expect(pane.text).toContain('Running 2')
+    expect(pane.text).toContain('Inspect hooks')
+    expect(pane.text).toContain('Dev server')
+    expect(pane.text).toContain('▾ Finished 21')
+    expect(pane.text).toContain('Stage B judge audit against PLAN.md')
+    expect(pane.text).toContain('5m 11s')
+    expect(pane.text).toContain('Run plugin tests')
+    expect(pane.text).toContain('Failed')
+    expect(pane.text).toContain('Showing 20 of 21 finished tasks.')
+    expect(pane.text).toContain('Terminal tabs and Workflow workers excluded')
+
+    // Clicking a task card expands its detail; clicking Finished toggles collapse.
+    await pane.press('bg-item-a-hist')
+    expect((await pane.read()).text).toContain('judge · a-hist')
+    await pane.press('bg-toggle-finished')
+    const collapsed = (await pane.read()).text
+    expect(collapsed).toContain('▸ Finished 21')
+    expect(collapsed).not.toContain('Stage B judge audit against PLAN.md')
+
     await pane.press('bg-close')
     expect(w.closedPanes).toEqual(['ttw-background'])
     await pane.unmount()

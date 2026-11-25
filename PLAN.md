@@ -86,15 +86,18 @@ macOS from the same marketplace (`gelwuyl/token-tax-weather`):
 ### Context waterline, forecast tint & mid-turn updates
 
 - **Desktop (`surface === 'desktop'`):**
-  - `Follow forecast` muted background tint via an absolutely positioned `Box`
-    (`position: 'absolute'`, `top: 0`, `bottom: 0`, `left: 0`, `width: '<pct>%'`,
-    `backgroundColor` matched to the active forecast tier with verified dark-mode
-    contrast).
-  - Bottom waterline track via `Svg` (`height: 6`, `isInteractive: true`,
-    `viewBox="0 0 1000 6"`, `preserveAspectRatio="none"`): muted track base,
-    forecast-matched fill bar, white compaction tick at `compactAt / window`,
-    and combined `Edge pulse + sweep` CSS `@keyframes` active only while
-    `e.props.isWorking` is true.
+  - `Follow forecast` muted background tint inside a full-bleed outer-card
+    wrapper (`position: 'absolute'`, `top: -1`, `bottom: -1`, `left: -1`,
+    `right: -1`) split by exact `usedW : 1000 - usedW` `flexGrow` so the wash
+    edge aligns pixel-for-pixel with the bottom track fill across Desktop's
+    outer card padding.
+  - Bottom waterline track via `Svg` (`height: 20`, `isInteractive: true`,
+    `viewBox="0 0 1000 20"`, `preserveAspectRatio="none"`, positioned at
+    `bottom: -1, left: -1, right: -1` so its top slice sits flush on the outer
+    card's bottom border): muted track base, forecast-matched fill bar, white
+    compaction tick at `compactAt / window`, and combined `Edge pulse + sweep`
+    (feathered `<linearGradient>` clipped inside `<g clip-path>`) active only
+    while `e.props.isWorking` is true.
 - **Terminal (`surface === 'terminal'`):**
   - `terminal` lacks `Svg` and arbitrary hex washes, so it keeps `🌿` for the
     branch icon and renders a plain `Box`/`Text` waterline fallback without
@@ -110,13 +113,20 @@ macOS from the same marketplace (`gelwuyl/token-tax-weather`):
 
 ### Interactive Panes (`$.ui.open`)
 
-- **`Cache` (`id: 'ttw-cache'`):** Shows live cache/context summary plus buttons
-  to view the `/ttw-cache-tax` report, run `/ttw-cache-tax-diagnostic`, and
-  review `/ttw-keepwarm` with an explicit two-step confirmation before calling
-  `startWindow` (never auto-arms on open; disabled in native preview).
-- **`Background` (`id: 'ttw-background'`):** Read-only list of active subagents
-  (`$.agent.list()`) and tracked shells/monitors, explicitly noting that pre-load
-  shells, Terminal panel tabs, and Workflow workers are excluded.
+- **`Cache` (`id: 'ttw-cache'`):** Shows live cache/context summary plus three
+  structured action rows (`View cache report` `/ttw-cache-tax`, `Check pricing
+  sources` `/ttw-cache-tax-diagnostic`, and `Keep the cache warm` `/ttw-keepwarm`
+  with a `Window` `Select` picker and `Review warming`) requiring explicit
+  two-step confirmation before calling `startWindow` (never auto-arms on open;
+  disabled in native preview).
+- **`Background` (`id: 'ttw-background'`):** Read-only task list styled like
+  Desktop's built-in `Background tasks` pane: `Running` cards (active subagents
+  from `$.agent.list()` and running shells/monitors from `s.bgTasks` with live
+  elapsed time) plus a collapsible `Finished` section reconstructed from
+  `$.session.messages()` (`Agent`, `Bash`, `Monitor` tool uses and
+  `<task-notification>` outcomes) and live `tool.call` durations, with
+  expandable per-task details and a compact scope note (`Terminal tabs and
+  Workflow workers excluded`).
 - **`Context & compaction` (`id: 'ttw-context'`):** Read-only breakdown of
   `ctx`, `rowsTokens`, `free`, `compactAt`, and `windowSource`.
 
