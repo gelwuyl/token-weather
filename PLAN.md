@@ -131,8 +131,14 @@ macOS from the same marketplace (`gelwuyl/token-tax-weather`):
   un-notified pre-load background launches) and live `tool.call` durations, with
   subagent child calls nested inside their parent agent card and a compact scope
   note (`Pre-load shells, Terminal tabs, and Workflow workers excluded`).
-- **`Context & compaction` (`id: 'ttw-context'`):** Read-only breakdown of
-  `ctx`, `rowsTokens`, `free`, `compactAt`, and `windowSource`.
+- **`Context & compaction` (`id: 'ttw-context'`):** Read-only Cycle-First
+  dashboard (Variation A without Context window composition): compaction runway
+  meter (`ctx / window`, `to auto-compact` / `Past threshold by`, `Svg` bar with
+  white `compactAt` tick, and cycle build-up counter that resets on `/compact` or
+  inferred compaction), ranked `Largest text additions this cycle` estimated from
+  `$.session.messages()` since the cycle boundary, and `Session token breakdown`
+  (4 stat tiles for `Input`, `Output`, `Cache read`, `Cache write` surviving
+  compaction and resetting on `/clear`, plus collapsible `Recent turns`).
 
 ### Footer (`$.ui.status`)
 

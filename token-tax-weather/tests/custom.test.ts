@@ -1187,7 +1187,7 @@ describe('the band above the prompt', () => {
       children: [
         {
           type: 'Box',
-          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 1, paddingTop: 'xs', paddingBottom: 'xs', gap: 'xs' },
+          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 1, paddingBottom: 'sm', gap: 'xs' },
         },
         {
           type: 'Box',
@@ -1210,7 +1210,7 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 1, paddingTop: 'xs', paddingBottom: 'xs', gap: 'xs' },
+          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 1, paddingBottom: 'xs', gap: 'xs' },
           children: [
             {
               type: 'Box',
@@ -1293,7 +1293,7 @@ describe('the band above the prompt', () => {
       children: [
         {
           type: 'Box',
-          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 1, paddingTop: 'xs', paddingBottom: 'xs', gap: 'xs' },
+          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 1, paddingBottom: 'sm', gap: 'xs' },
         },
         {
           type: 'Box',
@@ -1310,7 +1310,7 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 1, paddingTop: 'xs', paddingBottom: 'xs', gap: 'xs' },
+          props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 1, paddingBottom: 'xs', gap: 'xs' },
           children: [{ type: 'Box', props: { key: 'weather-row', flexDirection: 'row' } }],
         },
       ],
@@ -2551,28 +2551,87 @@ async function paneOf(
 }
 
 describe('interactive panes (T9)', () => {
-  test('clicking headroom opens read-only Context and compaction pane without running /compact', async ($, on) => {
+  test('clicking headroom opens read-only Context and compaction Cycle-First dashboard without running /compact', async ($, on) => {
     mock.clock(on, { now: START })
-    const w = world(on, { live: { tokens: 428900 }, rawMax: 512000, free: 63100 })
+    const live: { tokens?: number } = { tokens: 400000 }
+    let bdTokens = 400000
+    const messages: SessionMessage[] = [
+      { role: 'user', text: 'Run the test suite and inspect register.ts', toolUses: [] },
+      {
+        role: 'assistant',
+        text: 'Checking tests and source.',
+        toolUses: [
+          { tool_use_id: 'b1', tool: 'Bash', input: { command: 'claude plugin test' }, result: { stdout: 'x'.repeat(16000) } },
+          { tool_use_id: 'r1', tool: 'Read', input: { file_path: 'register.ts' }, result: 'y'.repeat(8000) },
+        ],
+      },
+    ]
+    const w = world(on, { live, rawMax: 512000, free: 63100, breakdownTotalTokens: () => bdTokens, messages })
+    on('command.run', { command: 'compact' }, () => {
+      bdTokens = 222900
+      live.tokens = 222900
+      messages.splice(0, messages.length, { role: 'user', text: 'Compacted summary', toolUses: [] })
+      return { text: 'Compacted session' }
+    })
     await $.session.start(bandSession)
-    await $.turn.complete(turn())
+    live.tokens = 428900
+    bdTokens = 428900
+    await $.turn.complete(turn({ usage: usage({ input_tokens: 1200, output_tokens: 3400, cache_read_input_tokens: 400000, cache_creation_input_tokens: 24300 }) }))
 
     const band = await bandOf($)
     await band?.press('weather-headroom')
     expect(w.openedPanes).toEqual([{ id: 'ttw-context', title: 'Context and compaction' }])
 
     const pane = await paneOf($, 'ttw-context')
-    expect(pane.text).toContain('Context used: 428.9k / 512k (84%)')
-    expect(pane.text).toContain('Auto-compact at: 492,000 tokens (96%)')
-    expect(pane.text).toContain('Room to auto-compact: 63.1k (12.3%)')
-    expect(pane.text).toContain('Free space: 63,100 tokens')
+    expect(pane.text).toContain('428.9k / 512k (84%)')
+    expect(pane.text).toContain('63.1k (12.3%) to auto-compact')
+    expect(pane.text).toContain('Cycle #1 · since load')
+    expect(pane.text).toContain('+28.9k over 1 turn')
+    expect(pane.text).toContain('Largest text additions this cycle')
+    expect(pane.text).toContain('Bash outputs')
+    expect(pane.text).toContain('Read files')
+    expect(pane.text).toContain('Session token breakdown')
+    expect(pane.text).toContain('1.2k')
+    expect(pane.text).toContain('3.4k')
+    expect(pane.text).toContain('400k')
+    expect(pane.text).toContain('24.3k')
+    expect(pane.text).not.toContain('Context window composition')
     expect(pane.text).toContain('never runs /compact')
+
+    // Expanding Recent turns reveals per-turn delta, cache hit, and top driver.
+    await pane.press('ctx-toggle-turns')
+    expect((await pane.read()).text).toContain('T1 · +28.9k')
+    expect((await pane.read()).text).toContain('Bash (4k)')
+
+    // Manual /compact resets the cycle counter and drivers while preserving session token totals.
+    await $.command.run(run('compact', ''))
+    const afterCompact = await pane.read()
+    expect(afterCompact.text).toContain('222.9k / 512k (44%)')
+    expect(afterCompact.text).toContain('Cycle #2 · manual /compact (-206k)')
+    expect(afterCompact.text).toContain('0 turns in new cycle')
+    expect(afterCompact.text).toContain('Counter reset after compaction')
+    expect(afterCompact.text).toContain('400k')
+
     await pane.press('ctx-close')
     expect(w.closedPanes).toEqual(['ttw-context'])
     await pane.unmount()
 
+    // Terminal surface renders cleanly without Svg.
+    const termPane = await paneOf($, 'ttw-context', { surface: 'terminal' })
+    expect(termPane.text).toContain('222.9k / 512k (44%)')
+    expect(termPane.text).toContain('Session token breakdown')
+    await termPane.unmount()
+
     const widget = await paneOf($, 'ttw-context', { placement: 'widget' })
-    expect(widget.text).toContain('428.9k / 512k (84%)')
+    expect(widget.text).toContain('222.9k / 512k (44%)')
+    await widget.unmount()
+
+    // /clear resets both cycle and session token totals.
+    await $.session.end({ reason: 'clear', sessionId: 'S1', resume: {} as any })
+    const cleared = await paneOf($, 'ttw-context')
+    expect(cleared.text).toContain('Cycle #1 · since load')
+    expect(cleared.text).toContain('0 observed main turns')
+    await cleared.unmount()
   })
 
   test('clicking Background x|y opens like-for-like Background tasks pane with Running and collapsible Finished transcript history', async ($, on) => {

@@ -90,6 +90,8 @@ type AgentSnapshot = { id: string; type: string; description: string; status: st
 type BgTask = { id: string; kind: 'Bash' | 'Monitor'; label: string; detail?: string; startedAt: number }
 type InFlightTask = { id: string; kind: 'Agent' | 'Bash' | 'Monitor'; label: string; detail?: string; startedAt: number }
 type WarmConfirmToken = { id: number; windowMs: number; clearGen: number }
+type CycleDriver = { name: string; tokens: number }
+type RecentTurnRecord = { label: string; deltaCtx: number; hitPct: string; topDriver: string; isCompaction?: boolean }
 type FinishedTask = {
   id: string
   kind: 'Agent' | 'Bash' | 'Monitor'
@@ -151,13 +153,26 @@ export type State = {
    * cold-write tally below does; only /clear resets it.
    */
   readSession: number
-  /**
-   * Whole prompt tokens summed over every main turn since the last /clear: the
-   * denominator for the cumulative session cache hit rate (`readSession / promptSession`).
-   */
+  /** Whole prompt tokens summed over every main turn since the last /clear: the denominator for cumulative session hit rate. */
   promptSession: number
+  /** Uncached input, generated output, and cache-write tokens summed over observed main turns since /clear. */
+  inputSession: number
+  outputSession: number
+  writeSession: number
   /** Completed main turns since the last /clear: what `readSession` was summed over. */
   turns: number
+  /** Pre-compaction cycle tracking (resets on compaction and /clear). */
+  cycleNumber: number
+  cycleStartCtx: number
+  cycleTurns: number
+  cycleCompactionKind: 'none' | 'manual' | 'inferred'
+  cycleSavedTokens: number
+  cycleStartMsgCount: number
+  lastMsgCount: number
+  cycleDrivers: CycleDriver[]
+  recentTurns: RecentTurnRecord[]
+  paneCtxShowTurns: boolean
+  paneCtxVisited: boolean
   /**
    * Model calls the last completed main turn made, from the engine's own step
    * index. A turn makes one model call per step, and the engine numbers a turn's
@@ -541,7 +556,21 @@ export function resetForClear(s: State) {
   s.lastPrompt = 0
   s.readSession = 0
   s.promptSession = 0
+  s.inputSession = 0
+  s.outputSession = 0
+  s.writeSession = 0
   s.turns = 0
+  s.cycleNumber = 1
+  s.cycleStartCtx = 0
+  s.cycleTurns = 0
+  s.cycleCompactionKind = 'none'
+  s.cycleSavedTokens = 0
+  s.cycleStartMsgCount = 0
+  s.lastMsgCount = 0
+  s.cycleDrivers = []
+  s.recentTurns = []
+  s.paneCtxShowTurns = false
+  s.paneCtxVisited = false
   s.calls = 0
   s.steps = 0
   s.turnOut = 0
@@ -1224,7 +1253,6 @@ function band(
       + (speed ? (s.calls > 0 ? 3 : 0) + speed.length : 0)
       + (!env ? 9 : 0)
     const weatherRows = rightParts.length > 0 && leftLen + rightLen + 4 > columns - 2 ? 2 : 1
-    const buttonSizerRow = () => Box({ paddingY: 'xs', children: [Text({ children: ' ' })] })
     // Keep a flow sizer first, then the full-bleed tint and bottom track, and
     // place band-content last as an absolute layer so buttons always sit above
     // the bleed overlay for both paint and pointer hit-testing.
@@ -1233,14 +1261,11 @@ function band(
         key: 'band-sizer',
         flexDirection: 'column',
         paddingX: 1,
-        paddingTop: 'xs',
-        paddingBottom: 'xs',
+        paddingBottom: 'sm',
         gap: 'xs',
         children: [
-          ...(env ? [buttonSizerRow()] : []),
-          ...Array.from({ length: weatherRows }, (_, i) =>
-            !env && i === weatherRows - 1 ? buttonSizerRow() : Text({ children: ' ' }),
-          ),
+          ...(env ? [Text({ children: ' ' })] : []),
+          ...Array.from({ length: weatherRows }, () => Text({ children: ' ' })),
         ],
       }),
     ]
@@ -1292,7 +1317,6 @@ function band(
         right: 0,
         flexDirection: 'column',
         paddingX: 1,
-        paddingTop: 'xs',
         paddingBottom: 'xs',
         gap: 'xs',
         children: env ? [env, weather] : [weather],
@@ -1635,7 +1659,9 @@ export function freshState(): State {
   return {
     sid: '', deadline: 0, every: PING_AFTER_MS, warmAt: 0, coldAt: null, lastRequestAt: 0, lastModel: null, ctx: 0, lastCompletedCtx: 0, compactedPending: false, rowsTokens: 0,
     guard: 'warn', coldWritePending: false, misses: [], pending: null, last: null, stopped: null, lastRead: 0, lastPrompt: 0,
-    readSession: 0, promptSession: 0, turns: 0, calls: 0, steps: 0,
+    readSession: 0, promptSession: 0, inputSession: 0, outputSession: 0, writeSession: 0, turns: 0, calls: 0, steps: 0,
+    cycleNumber: 1, cycleStartCtx: 0, cycleTurns: 0, cycleCompactionKind: 'none', cycleSavedTokens: 0,
+    cycleStartMsgCount: 0, lastMsgCount: 0, cycleDrivers: [], recentTurns: [], paneCtxShowTurns: false, paneCtxVisited: false,
     turnOut: 0, turnDurationMs: 0, speedToksPerSec: null, accumStepsOut: 0, accumStepsDurationMs: 0,
     owns: false,
     window: 0, percent: 0, windowSource: null, free: 0, compactAt: null,
@@ -2028,6 +2054,84 @@ async function refreshTaskHistory($: EngineInterface, s: State): Promise<void> {
   } catch {}
 }
 
+function textSizeOf(value: unknown): number {
+  if (typeof value === 'string') return value.length
+  if (value == null) return 0
+  try {
+    return JSON.stringify(value).length
+  } catch {
+    return 0
+  }
+}
+
+function driverBucket(tool: string): string {
+  if (tool === 'Bash') return 'Bash outputs'
+  if (tool === 'Read') return 'Read files'
+  if (tool === 'Agent') return 'Agent reports'
+  if (tool === 'Grep' || tool === 'Glob' || tool === 'WebFetch' || tool === 'WebSearch') return 'Search & web'
+  return 'Other tool outputs'
+}
+
+async function refreshCycleDrivers(
+  $: EngineInterface,
+  s: State,
+  expectedGen = s.clearGen,
+): Promise<{ msgCount: number; shrank: boolean; topDriver: string }> {
+  try {
+    const msgs = await $.session.messages({ last: 200 })
+    if (s.clearGen !== expectedGen || !Array.isArray(msgs)) {
+      return { msgCount: s.lastMsgCount, shrank: false, topDriver: 'Messages' }
+    }
+    const shrank = s.lastMsgCount > 2 && msgs.length < s.lastMsgCount
+    if (shrank) s.cycleStartMsgCount = Math.min(1, msgs.length)
+    else if (msgs.length < s.cycleStartMsgCount) s.cycleStartMsgCount = 0
+    const slice = msgs.slice(s.cycleStartMsgCount)
+    const totals = new Map<string, number>()
+    const add = (name: string, chars: number) => {
+      if (chars <= 0) return
+      totals.set(name, (totals.get(name) ?? 0) + chars)
+    }
+    for (const msg of slice) {
+      if (typeof msg.text === 'string' && msg.text) add('Assistant & user messages', msg.text.length)
+      if (msg.role === 'assistant' && Array.isArray(msg.toolUses)) {
+        for (const use of msg.toolUses) {
+          const chars = textSizeOf(use.text) + textSizeOf(use.result) + textSizeOf(use.input)
+          add(driverBucket(use.tool), chars)
+        }
+      }
+    }
+    // Estimate the top driver of the most recent turn in the slice.
+    const turnTools = new Map<string, number>()
+    for (let i = slice.length - 1; i >= 0; i--) {
+      const msg = slice[i]!
+      if (msg.role === 'assistant' && Array.isArray(msg.toolUses)) {
+        for (const use of msg.toolUses) {
+          const chars = textSizeOf(use.text) + textSizeOf(use.result)
+          if (chars > 0) turnTools.set(use.tool, (turnTools.get(use.tool) ?? 0) + chars)
+        }
+      }
+      if (msg.role === 'user' && msg.text && !msg.text.startsWith('<task-notification>')) break
+    }
+    let topDriver = 'Messages'
+    let topChars = 0
+    for (const [tool, chars] of turnTools) {
+      if (chars > topChars) {
+        topChars = chars
+        topDriver = `${tool} (${fmtTok(Math.max(1, Math.round(chars / 4)))})`
+      }
+    }
+    s.cycleDrivers = [...totals.entries()]
+      .map(([name, chars]) => ({ name, tokens: Math.round(chars / 4) }))
+      .filter(d => d.tokens > 0)
+      .sort((a, b) => b.tokens - a.tokens)
+      .slice(0, 4)
+    s.lastMsgCount = msgs.length
+    return { msgCount: msgs.length, shrank, topDriver }
+  } catch {
+    return { msgCount: s.lastMsgCount, shrank: false, topDriver: 'Messages' }
+  }
+}
+
 // --- Host pricing provenance -------------------------------------------------
 // Desktop does not expose its managed four rates to a plugin. This section
 // reports what the settings interface actually shows, so the absence of
@@ -2172,9 +2276,14 @@ function renderContextPane(
   Box: ElementConstructor<BoxProps>,
   Text: ElementConstructor<TextProps>,
   Button: ElementConstructor<ButtonProps>,
+  Svg: ElementConstructor<SvgProps> | undefined,
+  isDesktop: boolean,
   placement: 'dock' | 'inline' | 'widget',
   s: State,
-  close: () => Promise<void>,
+  actions: {
+    toggleTurns: () => void
+    close: () => Promise<void>
+  },
 ): RenderElement {
   const f = forecastFor(s.percent)
   if (placement === 'widget') {
@@ -2188,31 +2297,246 @@ function renderContextPane(
     })
   }
   const left = s.compactAt != null ? s.compactAt - s.ctx : null
-  const lines: RenderElement[] = [
-    Text({ bold: true, children: 'Context and compaction (read-only)' }),
-    Text({ color: f.color, children: `Context used: ${fmtTok(s.ctx)} / ${fmtTok(s.window)} (${s.percent}%)` }),
-    Text({ dimColor: true, children: `Window source: ${windowNote(s).replace(/^,\s*/, '')}` }),
-    Text({
-      children: s.compactAt != null && s.window > 0
-        ? `Auto-compact at: ${s.compactAt.toLocaleString('en-US')} tokens (${Math.round((s.compactAt / s.window) * 100)}%)`
-        : 'Auto-compact at: not reported',
-    }),
-    Text({
-      color: left != null && left <= 0 ? 'red' : undefined,
-      children: left == null ? 'Room to auto-compact: n/a'
-        : left > 0 ? `Room to auto-compact: ${fmtTok(left)} (${((left / s.window) * 100).toFixed(1)}%)`
-        : `Past threshold by: ${fmtTok(-left)}`,
-    }),
-    Text({ dimColor: true, children: `Breakdown rows estimate: ${s.rowsTokens > 0 ? `${s.rowsTokens.toLocaleString('en-US')} tokens` : 'not reported'}` }),
-    Text({ dimColor: true, children: `Free space: ${s.free > 0 ? `${s.free.toLocaleString('en-US')} tokens` : 'not reported'}` }),
-    Text({ dimColor: true, children: 'Read-only view; opening this pane never runs /compact.' }),
+  const leftText = left == null
+    ? 'Threshold not reported'
+    : left > 0
+      ? `${fmtTok(left)} (${((left / s.window) * 100).toFixed(1)}%) to auto-compact`
+      : `Past threshold by ${fmtTok(-left)}`
+  const ratio = s.window > 0 ? Math.min(1, Math.max(0, s.ctx / s.window)) : 0
+  const fillW = Math.round(ratio * 1000)
+  const tickX = s.compactAt != null && s.window > 0
+    ? Math.min(996, Math.max(2, Math.round(Math.min(1, Math.max(0, s.compactAt / s.window)) * 1000)))
+    : null
+  const meterColor = left != null && left <= 0 ? '#ef7b75' : f.mark
+  const runwayMeter = Svg
+    ? Svg({
+      source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 12" preserveAspectRatio="none"><rect x="0" y="2" width="1000" height="8" rx="4" fill="rgba(128,128,128,0.25)"/>${fillW > 0 ? `<rect x="0" y="2" width="${fillW}" height="8" rx="4" fill="${meterColor}"/>` : ''}${tickX != null ? `<rect x="${tickX}" y="0" width="3" height="12" fill="#ffffff"/>` : ''}</svg>`,
+      alt: `Context ${s.percent}%`,
+      height: 10,
+    })
+    : terminalTrack(Box, Text, 44, s, f)
+  const cycleAdded = s.cycleTurns > 0 && s.ctx >= s.cycleStartCtx ? s.ctx - s.cycleStartCtx : 0
+  const cycleOrigin = s.cycleCompactionKind === 'manual'
+    ? `manual /compact${s.cycleSavedTokens > 0 ? ` (-${fmtTok(s.cycleSavedTokens)})` : ''}`
+    : s.cycleCompactionKind === 'inferred'
+      ? `inferred compaction${s.cycleSavedTokens > 0 ? ` (-${fmtTok(s.cycleSavedTokens)})` : ''}`
+      : 'since load'
+  const cycleDeltaText = s.cycleTurns > 0
+    ? `+${fmtTok(cycleAdded)} over ${s.cycleTurns} turn${s.cycleTurns === 1 ? '' : 's'}`
+    : '0 turns in new cycle'
+  const cardBg = isDesktop ? 'rgba(128, 128, 128, 0.10)' : undefined
+  const divider = (key: string): RenderElement | null => Svg
+    ? Box({
+      key,
+      flexDirection: 'column',
+      width: '100%',
+      children: [
+        Svg({
+          source: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1" preserveAspectRatio="none"><line x1="0" y1="0.5" x2="1000" y2="0.5" stroke="rgba(128,128,128,0.28)" stroke-width="1"/></svg>',
+          alt: 'divider',
+          height: 1,
+        }),
+      ],
+    })
+    : null
+
+  const children: RenderElement[] = [
     Box({
-      flexDirection: 'row',
-      marginTop: 1,
-      children: [Button({ key: 'ctx-close', role: 'dismiss', label: 'Close', onPress: close })],
+      key: 'ctx-runway-card',
+      flexDirection: 'column',
+      backgroundColor: cardBg,
+      paddingX: 1,
+      paddingY: 'xs',
+      gap: 'xs',
+      children: [
+        Box({
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 1,
+          children: [
+            Text({ weight: 'semibold', children: `${fmtTok(s.ctx)} / ${fmtTok(s.window)} (${s.percent}%)` }),
+            Text({
+              size: 'footnote',
+              color: left != null && left <= 0 ? 'red' : undefined,
+              dimColor: left == null || left > 0,
+              children: leftText,
+            }),
+          ],
+        }),
+        runwayMeter,
+        Box({
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          gap: 1,
+          children: [
+            Text({ size: 'footnote', dimColor: true, children: `Cycle #${s.cycleNumber} · ${cycleOrigin}` }),
+            Text({ size: 'footnote', dimColor: true, tabular: true, children: cycleDeltaText }),
+          ],
+        }),
+        Text({
+          size: 'footnote',
+          dimColor: true,
+          children: `Window: ${windowNote(s).replace(/^,\s*/, '')}${s.compactAt != null ? ` · auto-compact at ${s.compactAt.toLocaleString('en-US')}` : ''}`,
+        }),
+      ],
+    }),
+    Box({
+      key: 'ctx-drivers-section',
+      flexDirection: 'column',
+      gap: 'xs',
+      children: [
+        Box({
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 1,
+          children: [
+            Text({ weight: 'semibold', size: 'footnote', children: 'Largest text additions this cycle' }),
+            Text({ size: 'footnote', dimColor: true, children: 'Estimated · resets on compact' }),
+          ],
+        }),
+        ...(s.cycleDrivers.length === 0
+          ? [
+            Text({
+              size: 'footnote',
+              dimColor: true,
+              children: s.cycleNumber > 1 && s.cycleTurns === 0
+                ? 'Counter reset after compaction. Additions will populate as turns run in this cycle.'
+                : 'No recorded text additions in this cycle yet.',
+            }),
+          ]
+          : (() => {
+            const maxTok = Math.max(...s.cycleDrivers.map(d => d.tokens), 1)
+            return s.cycleDrivers.map((item, idx) => {
+              const pct = Math.max(4, Math.round((item.tokens / maxTok) * 100))
+              const bar = Svg
+                ? Svg({
+                  source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 8" preserveAspectRatio="none"><rect x="0" y="0" width="100" height="8" rx="3" fill="rgba(128,128,128,0.22)"/><rect x="0" y="0" width="${pct}" height="8" rx="3" fill="#3987e5"/></svg>`,
+                  alt: `${item.name} ${fmtTok(item.tokens)}`,
+                  height: 8,
+                })
+                : Text({ color: 'blue', children: '█'.repeat(Math.max(1, Math.round(pct / 10))) })
+              return Box({
+                key: `ctx-driver-${idx}`,
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 1,
+                children: [
+                  Box({ flexGrow: 2, minWidth: 0, children: [Text({ size: 'footnote', wrap: 'truncate-end', children: item.name })] }),
+                  Box({ flexDirection: 'column', flexGrow: 2, minWidth: 8, children: [bar] }),
+                  Box({ flexShrink: 0, children: [Text({ size: 'footnote', dimColor: true, tabular: true, children: `+${fmtTok(item.tokens)}` })] }),
+                ],
+              })
+            })
+          })()),
+      ],
     }),
   ]
-  return Box({ key: 'pane-context', flexDirection: 'column', paddingX: 1, gap: 1, children: lines })
+
+  const div = divider('ctx-div-1')
+  if (div) children.push(div)
+
+  const sessionHit = hitPct(s.readSession, s.promptSession) || '0%'
+  const statTile = (key: string, label: string, value: string, sub: string): RenderElement => Box({
+    key,
+    flexDirection: 'column',
+    flexGrow: 1,
+    minWidth: 12,
+    backgroundColor: cardBg,
+    paddingX: 1,
+    paddingY: 'xs',
+    children: [
+      Text({ size: 'footnote', dimColor: true, children: label }),
+      Text({ weight: 'semibold', children: value }),
+      Text({ size: 'footnote', dimColor: true, children: sub }),
+    ],
+  })
+
+  const sessionChildren: RenderElement[] = [
+    Box({
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      gap: 1,
+      children: [
+        Text({ weight: 'semibold', size: 'footnote', children: 'Session token breakdown' }),
+        Text({ size: 'footnote', dimColor: true, children: `${s.turns} observed main turn${s.turns === 1 ? '' : 's'}` }),
+      ],
+    }),
+    Box({
+      key: 'ctx-session-tiles',
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 'xs',
+      children: [
+        statTile('ctx-tile-in', 'Input', fmtTok(s.inputSession), 'uncached'),
+        statTile('ctx-tile-out', 'Output', fmtTok(s.outputSession), 'generated'),
+        statTile('ctx-tile-read', 'Cache read', fmtTok(s.readSession), `${sessionHit} hit`),
+        statTile('ctx-tile-write', 'Cache write', fmtTok(s.writeSession), 'written'),
+      ],
+    }),
+    Text({
+      size: 'footnote',
+      dimColor: true,
+      children: 'Since observation began. Survives compaction; resets on /clear. Subagent and compactor usage excluded.',
+    }),
+  ]
+
+  if (s.recentTurns.length > 0) {
+    sessionChildren.push(
+      Button({
+        key: 'ctx-toggle-turns',
+        label: `Recent turns (${s.recentTurns.length})`,
+        plain: true,
+        onPress: actions.toggleTurns,
+        children: [
+          Text({
+            size: 'footnote',
+            dimColor: true,
+            children: `${s.paneCtxShowTurns ? '▾' : '▸'} Recent turns (${s.recentTurns.length}) · ${sessionHit} session hit`,
+          }),
+        ],
+      }),
+    )
+    if (s.paneCtxShowTurns) {
+      for (let i = 0; i < s.recentTurns.length; i++) {
+        const t = s.recentTurns[i]!
+        const deltaStr = t.deltaCtx >= 0 ? `+${fmtTok(t.deltaCtx)}` : `-${fmtTok(-t.deltaCtx)}`
+        sessionChildren.push(
+          Box({
+            key: `ctx-turn-${i}`,
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            backgroundColor: cardBg,
+            paddingX: 1,
+            paddingY: 'xs',
+            gap: 1,
+            children: [
+              Text({ size: 'footnote', tabular: true, children: `${t.label} · ${deltaStr}` }),
+              Text({ size: 'footnote', dimColor: true, tabular: true, children: `${t.hitPct} · ${t.topDriver}` }),
+            ],
+          }),
+        )
+      }
+    }
+  }
+
+  children.push(
+    Box({ key: 'ctx-session-section', flexDirection: 'column', gap: 'xs', children: sessionChildren }),
+    Text({ size: 'footnote', dimColor: true, children: 'Read-only view; opening this pane never runs /compact.' }),
+    Box({
+      flexDirection: 'row',
+      marginTop: 'xs',
+      children: [Button({ key: 'ctx-close', role: 'dismiss', label: 'Close', onPress: actions.close })],
+    }),
+  )
+  return Box({ key: 'pane-context', flexDirection: 'column', paddingX: 1, paddingY: 'xs', gap: 'sm', children })
 }
 
 function renderBackgroundPane(
@@ -2648,6 +2972,7 @@ export const register: Register = (on, options) => {
     // The window /autocompact measures against, so the band's percentage is the
     // one compaction will actually fire on rather than the model's raw limit.
     await refreshWindow($, s)
+    if (s.ctx > 0 && s.cycleTurns === 0 && s.cycleStartCtx === 0) s.cycleStartCtx = s.ctx
     await publish($, s)
     // The Desktop surface attaches a moment after this event, so the paint above
     // can be dropped; paint once more shortly after, and after that the prompts,
@@ -2693,6 +3018,12 @@ export const register: Register = (on, options) => {
           s.paneWarmConfirm = null
           s.paneCacheOutput = null
         }
+        if (id === 'ttw-context') {
+          s.paneCtxVisited = true
+          await refreshWindow($, s)
+          await refreshCycleDrivers($, s, gen)
+          if (s.clearGen !== gen) return
+        }
         if (id === 'ttw-background') {
           s.paneBgVisited = true
           s.paneBgOpen = true
@@ -2711,8 +3042,17 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.render', { component: 'Pane', requestId: 'ttw-context' }, ($, e) => {
-    const { Box, Text, Button } = $.ui.resolve(e)
-    return renderContextPane(Box, Text, Button, e.props.placement, s, () => $.ui.close({ id: 'ttw-context' }))
+    const ui = $.ui.resolve(e)
+    const { Box, Text, Button } = ui
+    const Svg = e.surface === 'desktop' && 'Svg' in ui ? ui.Svg : undefined
+    const isDesktop = e.surface === 'desktop' && 'Svg' in ui
+    return renderContextPane(Box, Text, Button, Svg, isDesktop, e.props.placement, s, {
+      toggleTurns: () => {
+        s.paneCtxShowTurns = !s.paneCtxShowTurns
+        try { $.ui.invalidate('ui.render') } catch {}
+      },
+      close: () => $.ui.close({ id: 'ttw-context' }),
+    })
   })
 
   on('ui.render', { component: 'Pane', requestId: 'ttw-background' }, ($, e) => {
@@ -2889,7 +3229,24 @@ export const register: Register = (on, options) => {
       const prev = s.ctx
       await refreshWindow($, s, true)
       if (s.clearGen !== gen) return r
-      if (prev > 0 && s.ctx > 0 && s.ctx < prev) s.compactedPending = true
+      if (prev > 0 && s.ctx > 0 && s.ctx < prev) {
+        const saved = prev - s.ctx
+        s.compactedPending = true
+        s.cycleNumber += 1
+        s.cycleStartCtx = s.ctx
+        s.cycleTurns = 0
+        s.cycleCompactionKind = 'manual'
+        s.cycleSavedTokens = saved
+        s.cycleDrivers = []
+        s.recentTurns = [{ label: 'Compact', deltaCtx: -saved, hitPct: '—', topDriver: 'Manual /compact', isCompaction: true }, ...s.recentTurns].slice(0, 6)
+        try {
+          const msgs = await $.session.messages({ last: 200 })
+          if (s.clearGen === gen && Array.isArray(msgs)) {
+            s.cycleStartMsgCount = msgs.length
+            s.lastMsgCount = msgs.length
+          }
+        } catch {}
+      }
       if (s.paneBgVisited) await refreshTaskHistory($, s)
       await publish($, s)
     } catch {}
@@ -3004,7 +3361,11 @@ export const register: Register = (on, options) => {
       // rather than on the compact event itself, because the desktop's
       // first-party security plugin may send that event on past this plugin's
       // tier, while this hook is the one every surface already paints through.
-      const compacted = s.compactedPending || (prev > 20000 && s.ctx > 0 && s.ctx < 0.5 * prev)
+      const msgInfo = await refreshCycleDrivers($, s, gen)
+      if (s.clearGen !== gen) return r
+      const wasManualCompact = s.compactedPending
+      const inferredCompact = !wasManualCompact && ((prev > 20000 && s.ctx > 0 && s.ctx < 0.5 * prev) || (msgInfo.shrank && prev > 0 && s.ctx < prev))
+      const compacted = wasManualCompact || inferredCompact
       s.compactedPending = false
       // What the cache actually served this turn — the honest "warmed" figure,
       // as against the context size, which is only what it could be holding. The
@@ -3019,7 +3380,32 @@ export const register: Register = (on, options) => {
       s.lastPrompt = turnPrompt
       s.readSession += u.cache_read_input_tokens
       s.promptSession += turnPrompt
+      s.inputSession += u.input_tokens
+      s.outputSession += u.output_tokens
+      s.writeSession += write
       s.turns += 1
+      if (inferredCompact) {
+        const saved = Math.max(0, prev - s.ctx)
+        s.cycleNumber += 1
+        s.cycleStartCtx = s.ctx
+        s.cycleTurns = 1
+        s.cycleCompactionKind = 'inferred'
+        s.cycleSavedTokens = saved
+        s.recentTurns = [
+          { label: `T${s.turns}`, deltaCtx: 0, hitPct: hitPct(u.cache_read_input_tokens, turnPrompt) || '0%', topDriver: msgInfo.topDriver },
+          { label: 'Compact', deltaCtx: -saved, hitPct: '—', topDriver: 'Inferred drop', isCompaction: true },
+          ...s.recentTurns,
+        ].slice(0, 6)
+      } else {
+        if (s.cycleStartCtx === 0 && s.cycleTurns === 0 && prev > 0) s.cycleStartCtx = prev
+        const turnBase = wasManualCompact ? s.cycleStartCtx : prev
+        const deltaCtx = turnBase > 0 ? s.ctx - turnBase : s.ctx
+        s.cycleTurns += 1
+        s.recentTurns = [
+          { label: `T${s.turns}`, deltaCtx, hitPct: hitPct(u.cache_read_input_tokens, turnPrompt) || '0%', topDriver: msgInfo.topDriver },
+          ...s.recentTurns,
+        ].slice(0, 6)
+      }
       // A compaction's first turn rewrites the whole new context by design:
       // that write is neither a miss to record nor a warning to raise.
       const full = prev > 20000 && write >= 0.5 * prev

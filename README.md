@@ -150,7 +150,7 @@ The composer is where intent becomes a prompt. The band sits directly above it, 
 - **The turn cache slot unifies three interdependent facts** — model calls, cache volume, and hit rate. Dividing cache volume by calls reveals the effective context carried per step.
 - **`cache` reports zero rather than fading into silence.** A cold turn explicitly prints `cache 0 / 0%`, confirming the cache served nothing rather than leaving the operator to wonder if telemetry dropped.
 - **Cumulative session totals live in the status line**, keeping the AbovePrompt band dedicated to the current context and last completed turn.
-- **The fill is the engine's reported input side, not a synthetic sum of category estimates.** It represents the exact input tokens the model processed (uncached, cache-read, and cache-written combined). `/ttw-cache-tax` and the `Context and compaction` pane print both `context` and `rows` side by side so discrepancies in local category estimates remain transparent.
+- **The fill is the engine's reported input side, not a synthetic sum of category estimates.** It represents the exact input tokens the model processed (uncached, cache-read, and cache-written combined). `/ttw-cache-tax` prints both `context` and `rows` side by side so discrepancies in local category estimates remain transparent, while the `Context and compaction` pane shows the compaction runway, per-cycle text additions, and cumulative session token breakdown.
 - **Headroom is reported solely as `to go` to compaction.** Rather than confusing users with multiple conflicting free-space numbers, `to go` measures the true operational distance from current fill to the autocompact threshold.
 
 ## The status line
