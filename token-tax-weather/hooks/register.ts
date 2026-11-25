@@ -7,6 +7,7 @@ import type {
   Register,
   RenderElement,
   RenderSurface,
+  SelectProps,
   SettingsReadArgs,
   SettingsSource,
   SvgProps,
@@ -1999,6 +2000,8 @@ function renderCachePane(
   Box: ElementConstructor<BoxProps>,
   Text: ElementConstructor<TextProps>,
   Button: ElementConstructor<ButtonProps>,
+  Select: ElementConstructor<SelectProps>,
+  Svg: ElementConstructor<SvgProps> | undefined,
   placement: 'dock' | 'inline' | 'widget',
   s: State,
   actions: {
@@ -2026,34 +2029,85 @@ function renderCachePane(
   const ctxSummary = s.window > 0
     ? `Context: ${fmtTok(s.ctx)} / ${fmtTok(s.window)} (${s.percent}%) · ${turnSummary}`
     : `Context: no window yet · ${turnSummary}`
-  const children: RenderElement[] = [
-    Text({ bold: true, children: 'Cache & warming' }),
-    Text({ children: ctxSummary }),
-    Text({ dimColor: true, children: `Warming: ${warmLabel} · ${sess}` }),
-    Text({ dimColor: true, children: 'Opening Cache never arms warming. Explicit confirmation is required before sending idle pings.' }),
-    Box({
-      key: 'cache-actions',
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 1,
+  const divider = (key: string): RenderElement | null => Svg
+    ? Box({
+      key,
+      flexDirection: 'column',
+      width: '100%',
       children: [
-        Button({ key: 'cache-report', label: 'View report', onPress: actions.report }),
-        Button({ key: 'cache-diag', label: 'Run diagnostic', onPress: actions.diagnostic }),
-        Button({
-          key: 'cache-win-90m',
-          label: s.paneWarmWindowMs === 90 * 60 * 1000 ? '90m (selected)' : '90m',
-          plain: true,
-          onPress: () => actions.selectWindow(90 * 60 * 1000),
+        Svg({
+          source: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1" preserveAspectRatio="none"><line x1="0" y1="0.5" x2="1000" y2="0.5" stroke="rgba(128,128,128,0.28)" stroke-width="1"/></svg>',
+          alt: 'divider',
+          height: 1,
         }),
-        Button({
-          key: 'cache-win-6h',
-          label: s.paneWarmWindowMs === DEFAULT_WINDOW_MS ? '6h (selected)' : '6h',
-          plain: true,
-          onPress: () => actions.selectWindow(DEFAULT_WINDOW_MS),
-        }),
-        Button({ key: 'cache-warm-review', label: 'Review warming', onPress: actions.reviewWarm }),
-        ...(s.deadline ? [Button({ key: 'cache-warm-off', label: 'Turn off warming', onPress: actions.stopWarm })] : []),
       ],
+    })
+    : null
+  const actionRow = (key: string, title: string, command: string, right: RenderElement[]): RenderElement => Box({
+    key,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingY: 'xs',
+    gap: 1,
+    children: [
+      Box({
+        flexDirection: 'column',
+        children: [
+          Text({ weight: 'medium', children: title }),
+          Text({ mono: true, size: 'footnote', color: 'suggestion', children: command }),
+        ],
+      }),
+      Box({
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 1,
+        children: right,
+      }),
+    ],
+  })
+  const rows: RenderElement[] = [
+    actionRow('cache-row-report', 'View cache report', '/ttw-cache-tax', [
+      Button({ key: 'cache-report', label: 'View report', onPress: actions.report }),
+    ]),
+    divider('cache-div-1'),
+    actionRow('cache-row-diag', 'Check pricing sources', '/ttw-cache-tax-diagnostic', [
+      Button({ key: 'cache-diag', label: 'Run diagnostic', onPress: actions.diagnostic }),
+    ]),
+    divider('cache-div-2'),
+    actionRow('cache-row-warm', 'Keep the cache warm', '/ttw-keepwarm', [
+      Select({
+        key: 'cache-win-select',
+        label: 'Window',
+        options: [
+          { value: '90m', label: '90m' },
+          { value: '6h', label: '6h' },
+        ],
+        value: s.paneWarmWindowMs === 90 * 60 * 1000 ? '90m' : '6h',
+        onSelect: value => actions.selectWindow(value === '90m' ? 90 * 60 * 1000 : DEFAULT_WINDOW_MS),
+      }),
+      Button({ key: 'cache-warm-review', label: 'Review warming', onPress: actions.reviewWarm }),
+      ...(s.deadline ? [Button({ key: 'cache-warm-off', label: 'Turn off warming', onPress: actions.stopWarm })] : []),
+    ]),
+    divider('cache-div-3'),
+  ].filter((el): el is RenderElement => el !== null)
+  const children: RenderElement[] = [
+    Text({ dimColor: true, size: 'footnote', children: 'Read the current cache report or check its pricing sources. Opening Cache does not arm warming.' }),
+    Box({
+      key: 'cache-summary',
+      flexDirection: 'column',
+      children: [
+        Text({ size: 'footnote', children: ctxSummary }),
+        Text({ dimColor: true, size: 'footnote', children: `Warming: ${warmLabel} · ${sess}` }),
+      ],
+    }),
+    Box({
+      key: 'cache-rows',
+      flexDirection: 'column',
+      gap: Svg ? undefined : 'xs',
+      children: rows,
     }),
   ]
   if (s.paneWarmConfirmMs === s.paneWarmWindowMs) {
@@ -2071,24 +2125,23 @@ function renderCachePane(
         ],
       }),
     )
-  }
-  if (s.paneCacheOutput) {
+  } else if (s.paneCacheOutput) {
     children.push(
       Box({
         key: 'cache-output',
         flexDirection: 'column',
-        children: s.paneCacheOutput.split('\n').map(line => Text({ children: line || ' ' })),
+        children: s.paneCacheOutput.split('\n').map(line => Text({ size: 'footnote', children: line || ' ' })),
       }),
     )
   }
   children.push(
     Box({
       flexDirection: 'row',
-      marginTop: 1,
+      marginTop: 'xs',
       children: [Button({ key: 'cache-close', role: 'dismiss', label: 'Close', onPress: actions.close })],
     }),
   )
-  return Box({ key: 'pane-cache', flexDirection: 'column', paddingX: 1, gap: 1, children })
+  return Box({ key: 'pane-cache', flexDirection: 'column', paddingX: 1, paddingY: 'xs', gap: 'sm', children })
 }
 
 export const register: Register = (on, options) => {
@@ -2209,8 +2262,10 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.render', { component: 'Pane', requestId: 'ttw-cache' }, ($, e) => {
-    const { Box, Text, Button } = $.ui.resolve(e)
-    return renderCachePane(Box, Text, Button, e.props.placement, s, {
+    const ui = $.ui.resolve(e)
+    const { Box, Text, Button, Select } = ui
+    const Svg = 'Svg' in ui ? ui.Svg : undefined
+    return renderCachePane(Box, Text, Button, Select, Svg, e.props.placement, s, {
       report: async () => {
         const now = await $.clock.now()
         s.now = now
@@ -2230,7 +2285,7 @@ export const register: Register = (on, options) => {
       },
       reviewWarm: () => {
         s.paneWarmConfirmMs = s.paneWarmWindowMs
-        s.paneCacheOutput = `/ttw-keepwarm ${fmtDuration(s.paneWarmWindowMs)} can send billable idle pings. Confirm to arm.`
+        s.paneCacheOutput = ''
         try { $.ui.invalidate('ui.render') } catch {}
       },
       confirmWarm: async () => {

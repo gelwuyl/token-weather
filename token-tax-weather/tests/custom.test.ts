@@ -2508,6 +2508,7 @@ async function paneOf(
     ...initial,
     read,
     press: (key: string) => ui.press({ key }),
+    select: (key: string, value: string) => ui.select({ key, value }),
     unmount: () => ui.unmount(),
   }
 }
@@ -2596,9 +2597,15 @@ describe('interactive panes (T9)', () => {
     expect(w.forks).toEqual([])
     expect(w.status.at(-1)).toBe('unarmed · session 200k, 99% hit')
 
-    // Live context and last-turn cache summary appear immediately on open.
+    // Live context and last-turn cache summary appear immediately on open, with 3 structured rows.
     const pane = await paneOf($, 'ttw-cache')
     expect(pane.text).toContain('Context: 200k / 512k (39%) · 1 call / cache 200k / 99%')
+    expect(pane.text).toContain('View cache report')
+    expect(pane.text).toContain('/ttw-cache-tax')
+    expect(pane.text).toContain('Check pricing sources')
+    expect(pane.text).toContain('/ttw-cache-tax-diagnostic')
+    expect(pane.text).toContain('Keep the cache warm')
+    expect(pane.text).toContain('/ttw-keepwarm')
 
     await pane.press('cache-report')
     expect((await pane.read()).text).toContain('200,000 tokens served from cache this turn')
@@ -2608,7 +2615,7 @@ describe('interactive panes (T9)', () => {
     expect(w.forks).toEqual([])
 
     // Review warming -> Cancel removes confirm button and leaves warming unarmed.
-    await pane.press('cache-win-90m')
+    await pane.select('cache-win-select', '90m')
     await pane.press('cache-warm-review')
     expect((await pane.read()).buttons.map(b => b.key)).toContain('cache-warm-confirm')
     await pane.press('cache-warm-cancel')
@@ -2619,7 +2626,7 @@ describe('interactive panes (T9)', () => {
     // Changing duration after review also revokes the pending confirmation.
     await pane.press('cache-warm-review')
     expect((await pane.read()).buttons.map(b => b.key)).toContain('cache-warm-confirm')
-    await pane.press('cache-win-6h')
+    await pane.select('cache-win-select', '6h')
     expect((await pane.read()).buttons.map(b => b.key)).not.toContain('cache-warm-confirm')
     expect(w.status.at(-1)).toBe('unarmed · session 200k, 99% hit')
 
@@ -2632,7 +2639,7 @@ describe('interactive panes (T9)', () => {
     expect(afterClose.buttons.map(b => b.key)).not.toContain('cache-warm-confirm')
 
     // Review warming -> Confirm arm arms the selected 90m window, then Turn off disarms.
-    await afterClose.press('cache-win-90m')
+    await afterClose.select('cache-win-select', '90m')
     await afterClose.press('cache-warm-review')
     await afterClose.press('cache-warm-confirm')
     expect(w.status.at(-1)).toBe('on · ends 2:30pm · ping at 1:50pm · session 200k, 99% hit')
@@ -2649,6 +2656,13 @@ describe('interactive panes (T9)', () => {
     await band?.press('band-cache')
     const reopened = await paneOf($, 'ttw-cache')
     expect(reopened.text).not.toContain('keepwarm is off')
+    await reopened.unmount()
+
+    // Terminal surface renders the same 3-row Cache pane without Svg.
+    const termPane = await paneOf($, 'ttw-cache', { surface: 'terminal' })
+    expect(termPane.text).toContain('View cache report')
+    expect(termPane.text).toContain('Keep the cache warm')
+    await termPane.unmount()
   })
 
   test('confirmWarm rejects retained stale, canceled, duration-changed, and repeated closures', async () => {
@@ -2666,6 +2680,8 @@ describe('interactive panes (T9)', () => {
       Box: (props: any) => ({ type: 'Box', props, children: props.children ?? [] }),
       Text: (props: any) => ({ type: 'Text', props, children: props.children ?? [] }),
       Button: (props: any) => ({ type: 'Button', props, children: props.children ?? [] }),
+      Select: (props: any) => ({ type: 'Select', props, children: props.children ?? [] }),
+      Svg: (props: any) => ({ type: 'Svg', props, children: props.children ?? [] }),
     }
     const fake$ = {
       clock: { now: async () => START, after: () => ({ cancel: () => {} }) },
@@ -2684,41 +2700,41 @@ describe('interactive panes (T9)', () => {
     const cacheHook = hooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'ttw-cache')
     expect(cacheHook).toBeDefined()
     const renderCache = () => cacheHook!.fn(fake$, { surface: 'desktop', component: 'Pane', requestId: 'ttw-cache', props: { placement: 'dock' } })
-    const findBtn = (node: any, key: string): any => {
+    const findEl = (node: any, type: string, key: string): any => {
       if (!node || typeof node !== 'object') return undefined
-      if (node.type === 'Button' && node.props?.key === key) return node
+      if (node.type === type && node.props?.key === key) return node
       for (const c of Array.isArray(node.children) ? node.children : []) {
-        const hit = findBtn(c, key)
+        const hit = findEl(c, type, key)
         if (hit) return hit
       }
       return undefined
     }
 
     // 1. Capture confirm closure, cancel, then invoke retained closure -> must NOT arm.
-    await findBtn(renderCache(), 'cache-warm-review').props.onPress()
-    const staleAfterCancel = findBtn(renderCache(), 'cache-warm-confirm').props.onPress
-    await findBtn(renderCache(), 'cache-warm-cancel').props.onPress()
+    await findEl(renderCache(), 'Button', 'cache-warm-review').props.onPress()
+    const staleAfterCancel = findEl(renderCache(), 'Button', 'cache-warm-confirm').props.onPress
+    await findEl(renderCache(), 'Button', 'cache-warm-cancel').props.onPress()
     await staleAfterCancel()
     expect(storeWrites).toEqual([])
     expect(JSON.stringify(renderCache())).toContain('Confirmation expired or canceled.')
 
     // 2. Capture confirm closure, change duration, then invoke retained closure -> must NOT arm.
-    await findBtn(renderCache(), 'cache-warm-review').props.onPress()
-    const staleAfterDuration = findBtn(renderCache(), 'cache-warm-confirm').props.onPress
-    await findBtn(renderCache(), 'cache-win-90m').props.onPress()
+    await findEl(renderCache(), 'Button', 'cache-warm-review').props.onPress()
+    const staleAfterDuration = findEl(renderCache(), 'Button', 'cache-warm-confirm').props.onPress
+    await findEl(renderCache(), 'Select', 'cache-win-select').props.onSelect('90m')
     await staleAfterDuration()
     expect(storeWrites).toEqual([])
 
     // 3. Capture confirm closure, close pane, then invoke retained closure -> must NOT arm.
-    await findBtn(renderCache(), 'cache-warm-review').props.onPress()
-    const staleAfterClose = findBtn(renderCache(), 'cache-warm-confirm').props.onPress
-    await findBtn(renderCache(), 'cache-close').props.onPress()
+    await findEl(renderCache(), 'Button', 'cache-warm-review').props.onPress()
+    const staleAfterClose = findEl(renderCache(), 'Button', 'cache-warm-confirm').props.onPress
+    await findEl(renderCache(), 'Button', 'cache-close').props.onPress()
     await staleAfterClose()
     expect(storeWrites).toEqual([])
 
     // 4. Valid confirm consumes the one-shot token; a second invocation does NOT re-arm.
-    await findBtn(renderCache(), 'cache-warm-review').props.onPress()
-    const validConfirm = findBtn(renderCache(), 'cache-warm-confirm').props.onPress
+    await findEl(renderCache(), 'Button', 'cache-warm-review').props.onPress()
+    const validConfirm = findEl(renderCache(), 'Button', 'cache-warm-confirm').props.onPress
     await validConfirm()
     expect(storeWrites.length).toBeGreaterThan(0)
     const writesAfterFirst = storeWrites.length
