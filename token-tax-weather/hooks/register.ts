@@ -222,6 +222,10 @@ export type State = {
   agentsList: AgentSnapshot[]
   /** Running background shells/monitors tracked best-effort since load via `tool.call` + `task-notification`. */
   bgTasks: BgTask[]
+  /** Interactive Cache pane state: selected warming window, confirmation step, and last output. */
+  paneWarmWindowMs: number
+  paneWarmConfirm: boolean
+  paneCacheOutput: string | null
   /**
    * The one-off line pinned on the status line ahead of the readout, or null for
    * none. It carries a cache-state notice — a cold resume, a cold send, a recorded
@@ -512,6 +516,8 @@ export function resetForClear(s: State) {
   s.agentsRunning = 0
   s.agentsList = []
   s.bgTasks = []
+  s.paneWarmConfirm = false
+  s.paneCacheOutput = null
   disarm(s)
 }
 
@@ -1464,6 +1470,7 @@ export function freshState(): State {
     history: [], now: 0, surface: '', notice: null,
     rootPath: '', folder: '', branch: '', branchCopy: '',
     platform: '', diffAdded: 0, diffRemoved: 0, agentsRunning: 0, agentsList: [], bgTasks: [],
+    paneWarmWindowMs: DEFAULT_WINDOW_MS, paneWarmConfirm: false, paneCacheOutput: null,
   }
 }
 
@@ -1810,6 +1817,199 @@ async function refresh($: EngineInterface, s: State): Promise<string> {
   return display(d, d.model)
 }
 
+async function armFromPane($: EngineInterface, s: State): Promise<string> {
+  const now = await $.clock.now()
+  await startWindow($, s, s.paneWarmWindowMs, PING_AFTER_MS)
+  return armedText(s, now, s.paneWarmWindowMs)
+}
+
+function renderContextPane(
+  Box: ElementConstructor<BoxProps>,
+  Text: ElementConstructor<TextProps>,
+  Button: ElementConstructor<ButtonProps>,
+  placement: 'dock' | 'inline' | 'widget',
+  s: State,
+  close: () => Promise<void>,
+): RenderElement {
+  const f = forecastFor(s.percent)
+  if (placement === 'widget') {
+    return Box({
+      key: 'pane-context-widget',
+      flexDirection: 'column',
+      children: [
+        Text({ color: f.color, bold: true, children: `${f.icon} ${fmtTok(s.ctx)} / ${fmtTok(s.window)} (${s.percent}%)` }),
+        Text({ dimColor: true, children: s.compactAt != null ? `Compact at ${fmtTok(s.compactAt)}` : 'No threshold' }),
+      ],
+    })
+  }
+  const left = s.compactAt != null ? s.compactAt - s.ctx : null
+  const lines: RenderElement[] = [
+    Text({ bold: true, children: 'Context and compaction (read-only)' }),
+    Text({ color: f.color, children: `Context used: ${fmtTok(s.ctx)} / ${fmtTok(s.window)} (${s.percent}%)` }),
+    Text({ dimColor: true, children: `Window source: ${windowNote(s).replace(/^,\s*/, '')}` }),
+    Text({
+      children: s.compactAt != null && s.window > 0
+        ? `Auto-compact at: ${s.compactAt.toLocaleString('en-US')} tokens (${Math.round((s.compactAt / s.window) * 100)}%)`
+        : 'Auto-compact at: not reported',
+    }),
+    Text({
+      color: left != null && left <= 0 ? 'red' : undefined,
+      children: left == null ? 'Room to auto-compact: n/a'
+        : left > 0 ? `Room to auto-compact: ${fmtTok(left)} (${((left / s.window) * 100).toFixed(1)}%)`
+        : `Past threshold by: ${fmtTok(-left)}`,
+    }),
+    Text({ dimColor: true, children: `Breakdown rows estimate: ${s.rowsTokens > 0 ? `${s.rowsTokens.toLocaleString('en-US')} tokens` : 'not reported'}` }),
+    Text({ dimColor: true, children: `Free space: ${s.free > 0 ? `${s.free.toLocaleString('en-US')} tokens` : 'not reported'}` }),
+    Text({ dimColor: true, children: 'Read-only view; opening this pane never runs /compact.' }),
+    Box({
+      flexDirection: 'row',
+      marginTop: 1,
+      children: [Button({ key: 'ctx-close', role: 'dismiss', label: 'Close', onPress: close })],
+    }),
+  ]
+  return Box({ key: 'pane-context', flexDirection: 'column', paddingX: 1, gap: 1, children: lines })
+}
+
+function renderBackgroundPane(
+  Box: ElementConstructor<BoxProps>,
+  Text: ElementConstructor<TextProps>,
+  Button: ElementConstructor<ButtonProps>,
+  placement: 'dock' | 'inline' | 'widget',
+  s: State,
+  close: () => Promise<void>,
+): RenderElement {
+  if (placement === 'widget') {
+    return Box({
+      key: 'pane-bg-widget',
+      flexDirection: 'column',
+      children: [Text({ children: `Background ${s.agentsRunning}|${s.bgTasks.length}` })],
+    })
+  }
+  const children: RenderElement[] = [
+    Text({ bold: true, children: `Subagents & teammates (${s.agentsRunning} active · via $.agent.list())` }),
+  ]
+  if (s.agentsList.length === 0) {
+    children.push(Text({ dimColor: true, children: 'No subagents or teammates recorded.' }))
+  } else {
+    for (const a of s.agentsList.slice(0, 12)) {
+      children.push(Text({
+        dimColor: !ACTIVE_AGENT_STATUSES.has(a.status),
+        children: `${a.type} — ${a.description || a.id} · ${a.status}`,
+      }))
+    }
+  }
+  children.push(Text({ bold: true, children: `Shells & monitors (${s.bgTasks.length} running · tracked since load)` }))
+  if (s.bgTasks.length === 0) {
+    children.push(Text({ dimColor: true, children: 'No background shells or monitors tracked since load.' }))
+  } else {
+    for (const t of s.bgTasks.slice(0, 12)) {
+      children.push(Text({ children: `${t.kind} — ${t.label} (${t.id})` }))
+    }
+  }
+  children.push(
+    Text({
+      dimColor: true,
+      children: 'Subagents come from the engine roster; shells and monitors are tracked best-effort from tool calls while loaded (pre-load shells, Terminal tabs, and Workflow workers are not listed). Opening this never starts or stops tasks.',
+    }),
+    Box({
+      flexDirection: 'row',
+      marginTop: 1,
+      children: [Button({ key: 'bg-close', role: 'dismiss', label: 'Close', onPress: close })],
+    }),
+  )
+  return Box({ key: 'pane-background', flexDirection: 'column', paddingX: 1, gap: 1, children })
+}
+
+function renderCachePane(
+  Box: ElementConstructor<BoxProps>,
+  Text: ElementConstructor<TextProps>,
+  Button: ElementConstructor<ButtonProps>,
+  placement: 'dock' | 'inline' | 'widget',
+  s: State,
+  actions: {
+    report: () => Promise<void>
+    diagnostic: () => Promise<void>
+    selectWindow: (ms: number) => void
+    reviewWarm: () => void
+    confirmWarm: () => Promise<void>
+    cancelWarm: () => void
+    stopWarm: () => Promise<void>
+    close: () => Promise<void>
+  },
+): RenderElement {
+  const sess = sessionSlotText(s.readSession, s.promptSession, s.ctx) ?? 'no context yet'
+  if (placement === 'widget') {
+    return Box({
+      key: 'pane-cache-widget',
+      flexDirection: 'column',
+      children: [Text({ children: `${s.deadline ? 'Warming on' : 'Unarmed'} · ${sess}` })],
+    })
+  }
+  const warmLabel = s.deadline ? `on (${warmingText(s, s.now)})` : s.stopped ? `stopped: ${s.stopped}` : 'unarmed'
+  const children: RenderElement[] = [
+    Text({ bold: true, children: 'Cache & warming' }),
+    Text({ dimColor: true, children: `Warming: ${warmLabel} · ${sess}` }),
+    Text({ dimColor: true, children: 'Opening Cache never arms warming. Explicit confirmation is required before sending idle pings.' }),
+    Box({
+      key: 'cache-actions',
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 1,
+      children: [
+        Button({ key: 'cache-report', label: 'View report', onPress: actions.report }),
+        Button({ key: 'cache-diag', label: 'Run diagnostic', onPress: actions.diagnostic }),
+        Button({
+          key: 'cache-win-90m',
+          label: s.paneWarmWindowMs === 90 * 60 * 1000 ? '90m (selected)' : '90m',
+          plain: true,
+          onPress: () => actions.selectWindow(90 * 60 * 1000),
+        }),
+        Button({
+          key: 'cache-win-6h',
+          label: s.paneWarmWindowMs === DEFAULT_WINDOW_MS ? '6h (selected)' : '6h',
+          plain: true,
+          onPress: () => actions.selectWindow(DEFAULT_WINDOW_MS),
+        }),
+        Button({ key: 'cache-warm-review', label: 'Review warming', onPress: actions.reviewWarm }),
+        ...(s.deadline ? [Button({ key: 'cache-warm-off', label: 'Turn off warming', onPress: actions.stopWarm })] : []),
+      ],
+    }),
+  ]
+  if (s.paneWarmConfirm) {
+    children.push(
+      Box({
+        key: 'cache-confirm-row',
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: 1,
+        children: [
+          Text({ color: 'yellow', children: `/ttw-keepwarm ${fmtDuration(s.paneWarmWindowMs)} can send billable idle pings.` }),
+          Button({ key: 'cache-warm-confirm', variant: 'primary', label: 'Confirm arm', onPress: actions.confirmWarm }),
+          Button({ key: 'cache-warm-cancel', label: 'Cancel', onPress: actions.cancelWarm }),
+        ],
+      }),
+    )
+  }
+  if (s.paneCacheOutput) {
+    children.push(
+      Box({
+        key: 'cache-output',
+        flexDirection: 'column',
+        children: s.paneCacheOutput.split('\n').map(line => Text({ children: line || ' ' })),
+      }),
+    )
+  }
+  children.push(
+    Box({
+      flexDirection: 'row',
+      marginTop: 1,
+      children: [Button({ key: 'cache-close', role: 'dismiss', label: 'Close', onPress: actions.close })],
+    }),
+  )
+  return Box({ key: 'pane-cache', flexDirection: 'column', paddingX: 1, gap: 1, children })
+}
+
 export const register: Register = (on, options) => {
   const s = freshState()
   const claimed = new Set<string>()
@@ -1899,10 +2099,70 @@ export const register: Register = (on, options) => {
         : id === 'ttw-background' ? 'Background tasks'
         : 'Context and compaction'
       try {
+        s.now = await $.clock.now()
+        if (id === 'ttw-cache') {
+          s.paneWarmConfirm = false
+          s.paneCacheOutput = null
+        }
+        if (id === 'ttw-background') await refreshAgents($, s)
         await $.ui.open({ id, title, focus: true })
       } catch {}
     }
     return band(ui.Box, ui.Text, ui.Button, Svg, e.props, s, showEnvRow(s, envPref), copy, openPane)
+  })
+
+  on('ui.render', { component: 'Pane', requestId: 'ttw-context' }, ($, e) => {
+    const { Box, Text, Button } = $.ui.resolve(e)
+    return renderContextPane(Box, Text, Button, e.props.placement, s, () => $.ui.close({ id: 'ttw-context' }))
+  })
+
+  on('ui.render', { component: 'Pane', requestId: 'ttw-background' }, ($, e) => {
+    const { Box, Text, Button } = $.ui.resolve(e)
+    return renderBackgroundPane(Box, Text, Button, e.props.placement, s, () => $.ui.close({ id: 'ttw-background' }))
+  })
+
+  on('ui.render', { component: 'Pane', requestId: 'ttw-cache' }, ($, e) => {
+    const { Box, Text, Button } = $.ui.resolve(e)
+    return renderCachePane(Box, Text, Button, e.props.placement, s, {
+      report: async () => {
+        const now = await $.clock.now()
+        s.now = now
+        s.paneWarmConfirm = false
+        s.paneCacheOutput = card(s, now, await liveSurfaces($))
+        try { $.ui.invalidate('ui.render') } catch {}
+      },
+      diagnostic: async () => {
+        s.paneWarmConfirm = false
+        s.paneCacheOutput = await refresh($, s)
+        try { $.ui.invalidate('ui.render') } catch {}
+      },
+      selectWindow: ms => {
+        s.paneWarmWindowMs = ms
+        try { $.ui.invalidate('ui.render') } catch {}
+      },
+      reviewWarm: () => {
+        s.paneWarmConfirm = true
+        s.paneCacheOutput = `/ttw-keepwarm ${fmtDuration(s.paneWarmWindowMs)} can send billable idle pings. Confirm to arm.`
+        try { $.ui.invalidate('ui.render') } catch {}
+      },
+      confirmWarm: async () => {
+        s.paneWarmConfirm = false
+        s.paneCacheOutput = await armFromPane($, s)
+        try { $.ui.invalidate('ui.render') } catch {}
+      },
+      cancelWarm: () => {
+        s.paneWarmConfirm = false
+        s.paneCacheOutput = 'Canceled. Warming was not armed.'
+        try { $.ui.invalidate('ui.render') } catch {}
+      },
+      stopWarm: async () => {
+        s.paneWarmConfirm = false
+        await stop($, s, null)
+        s.paneCacheOutput = 'keepwarm is off'
+        try { $.ui.invalidate('ui.render') } catch {}
+      },
+      close: () => $.ui.close({ id: 'ttw-cache' }),
+    })
   })
 
   // When a /clear runs, session.end fires with reason 'clear'. Reset the session's

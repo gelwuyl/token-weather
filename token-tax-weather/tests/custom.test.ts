@@ -218,7 +218,7 @@ function world(on: On, opts: {
   on('ui.status', ($, e) => { status.push(e.text); return { value: undefined } })
   // The band is a tree the engine caches until a plugin invalidates it, so a paint
   // the person cannot see refreshed is a paint that never called this.
-  on('ui.invalidate', ($, e) => { invalidations.push(e.event); return { value: undefined } })
+  on('ui.invalidate', ($, e, next) => { invalidations.push(e.event); return next(e) })
   // The band's element table, as a surface would hand it back: plain objects, so a
   // test can read a tree's colours and children without a painter.
   // Nothing mocks `ui.resolve` or `ui.render`: `$.ui.mount` supplies the surface's
@@ -241,6 +241,7 @@ function world(on: On, opts: {
   const toasts: Array<{ text: string; timeoutMs?: number }> = []
   const diffs: string[] = []
   const openedPanes: Array<{ id: string; title?: string }> = []
+  const closedPanes: string[] = []
   on('session.info', () => ({ value: { transcriptPath: '/tmp/transcript.jsonl', platform: opts.platform ?? 'windows', isHosted: false } }))
   on('session.root', () => {
     roots.push(roots.length)
@@ -263,6 +264,10 @@ function world(on: On, opts: {
     openedPanes.push({ id: e.id, title: e.title })
     return { value: { isPlaced: true } }
   })
+  on('ui.close', ($, e) => {
+    closedPanes.push(e.id)
+    return { value: undefined }
+  })
   on('fs.read', ($, e) => {
     reads.push(e.path)
     const file = opts.files?.[e.path] ?? Object.entries(opts.files ?? {})
@@ -284,7 +289,7 @@ function world(on: On, opts: {
     return { value: opts.copy ?? { isCopied: true } }
   })
   on('ui.toast', ($, e) => { toasts.push({ text: e.text, timeoutMs: e.timeoutMs }); return { value: undefined } })
-  return { store, sets, deletes, forks, status, logs, entered, commands, usageArgs, invalidations, roots, detects, diffs, reads, runs, copies, toasts, openedPanes }
+  return { store, sets, deletes, forks, status, logs, entered, commands, usageArgs, invalidations, roots, detects, diffs, reads, runs, copies, toasts, openedPanes, closedPanes }
 }
 
 // What one `AbovePrompt` band would draw, as the surface would draw it. The
@@ -2369,4 +2374,156 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
   })
 })
 
+async function paneOf(
+  $: Engine,
+  id: 'ttw-context' | 'ttw-background' | 'ttw-cache',
+  over: { surface?: RenderSurface; placement?: 'dock' | 'inline' | 'widget'; columns?: number } = {},
+) {
+  const ui = await $.ui.mount({
+    plugin: 'token-tax-weather',
+    surface: over.surface ?? 'desktop',
+    component: 'Pane',
+    requestId: id,
+    props: {
+      title: id,
+      isFocused: true,
+      bodyColumns: over.columns ?? 80,
+      placement: over.placement ?? 'dock',
+      scroll: { bodyRows: 24, offset: 0 },
+      view: {},
+    },
+  })
+  const read = async () => {
+    const tree = await ui.drawn()
+    const buttons = (await ui.findAll({ type: 'Button' })).map(b => ({ key: b.key, label: b.text, props: b.props }))
+    return {
+      text: textElements(tree).map(shownText).join('\n'),
+      buttons,
+      tree,
+    }
+  }
+  const initial = await read()
+  return {
+    ...initial,
+    read,
+    press: (key: string) => ui.press({ key }),
+    unmount: () => ui.unmount(),
+  }
+}
 
+describe('interactive panes (T9)', () => {
+  test('clicking headroom opens read-only Context and compaction pane without running /compact', async ($, on) => {
+    mock.clock(on, { now: START })
+    const w = world(on, { live: { tokens: 428900 }, rawMax: 512000, free: 63100 })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+
+    const band = await bandOf($)
+    await band?.press('weather-headroom')
+    expect(w.openedPanes).toEqual([{ id: 'ttw-context', title: 'Context and compaction' }])
+
+    const pane = await paneOf($, 'ttw-context')
+    expect(pane.text).toContain('Context used: 428.9k / 512k (84%)')
+    expect(pane.text).toContain('Auto-compact at: 492,000 tokens (96%)')
+    expect(pane.text).toContain('Room to auto-compact: 63.1k (12.3%)')
+    expect(pane.text).toContain('Free space: 63,100 tokens')
+    expect(pane.text).toContain('never runs /compact')
+    await pane.press('ctx-close')
+    expect(w.closedPanes).toEqual(['ttw-context'])
+    await pane.unmount()
+
+    const widget = await paneOf($, 'ttw-context', { placement: 'widget' })
+    expect(widget.text).toContain('428.9k / 512k (84%)')
+  })
+
+  test('clicking Background x|y opens read-only Background tasks pane with scope note', async ($, on) => {
+    mock.clock(on, { now: START })
+    on('tool.call', { tool: 'Bash' }, () => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bash-9' } }))
+    const agents: AgentInfo[] = [{
+      id: 'a1', type: 'Explore', description: 'Inspect hooks', status: 'running',
+      kind: 'local_agent', taskStatus: 'running', label: 'Inspect hooks', startTime: START, cwd: '/work', tokenCount: 0, tokenSamples: [], hasRow: true,
+    }]
+    const w = world(on, {
+      live: { tokens: 200000 },
+      rawMax: 512000,
+      root: '/work',
+      vcs: { vcs: 'git', root: '/work', mainRoot: null, revision: 'abc1234', branch: 'main', defaultBranch: null, remote: null },
+      agents,
+    })
+    await $.session.start(bandSession)
+    await $.tool.call({ tool: 'Bash', command: 'npm run dev', description: 'Dev server' })
+
+    const band = await bandOf($)
+    await band?.press('env-bg')
+    expect(w.openedPanes).toEqual([{ id: 'ttw-background', title: 'Background tasks' }])
+
+    const pane = await paneOf($, 'ttw-background')
+    expect(pane.text).toContain('Subagents & teammates (1 active · via $.agent.list())')
+    expect(pane.text).toContain('Explore — Inspect hooks · running')
+    expect(pane.text).toContain('Shells & monitors (1 running · tracked since load)')
+    expect(pane.text).toContain('Bash — Dev server (bash-9)')
+    expect(pane.text).toContain('pre-load shells, Terminal tabs, and Workflow workers are not listed')
+    await pane.press('bg-close')
+    expect(w.closedPanes).toEqual(['ttw-background'])
+    await pane.unmount()
+
+    const widget = await paneOf($, 'ttw-background', { placement: 'widget' })
+    expect(widget.text).toContain('Background 1|1')
+  })
+
+  test('Cache pane runs report and diagnostic, and requires explicit confirmation before arming warming', async ($, on) => {
+    mock.clock(on, { now: START })
+    const w = world(on, {
+      live: { tokens: 200000 },
+      rawMax: 512000,
+      root: '/work',
+      vcs: { vcs: 'git', root: '/work', mainRoot: null, revision: 'abc1234', branch: 'main', defaultBranch: null, remote: null },
+    })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+
+    const band = await bandOf($)
+    await band?.press('band-cache')
+    expect(w.openedPanes).toEqual([{ id: 'ttw-cache', title: 'Cache' }])
+    expect(w.forks).toEqual([])
+    expect(w.status.at(-1)).toBe('unarmed · session 200k, 99% hit')
+
+    // View report and Run diagnostic inside the pane.
+    const pane = await paneOf($, 'ttw-cache')
+    await pane.press('cache-report')
+    expect((await pane.read()).text).toContain('200,000 tokens served from cache this turn')
+
+    await pane.press('cache-diag')
+    expect((await pane.read()).text).toContain('Pricing diagnostic (read-only)')
+    expect(w.forks).toEqual([])
+
+    // Review warming -> Cancel leaves warming unarmed.
+    await pane.press('cache-win-90m')
+    await pane.press('cache-warm-review')
+    expect((await pane.read()).buttons.map(b => b.key)).toContain('cache-warm-confirm')
+    expect(w.status.at(-1)).toBe('unarmed · session 200k, 99% hit')
+
+    await pane.press('cache-warm-cancel')
+    expect((await pane.read()).text).toContain('Canceled. Warming was not armed.')
+    expect(w.status.at(-1)).toBe('unarmed · session 200k, 99% hit')
+
+    // Review warming -> Confirm arm arms the selected 90m window.
+    await pane.press('cache-warm-review')
+    await pane.press('cache-warm-confirm')
+    expect(w.status.at(-1)).toBe('on · ends 2:30pm · ping at 1:50pm · session 200k, 99% hit')
+
+    // Turn off warming from the pane.
+    await pane.press('cache-warm-off')
+    expect(w.status.at(-1)).toBe('unarmed · session 200k, 99% hit')
+    await pane.unmount()
+
+    const widget = await paneOf($, 'ttw-cache', { placement: 'widget' })
+    expect(widget.text).toContain('Unarmed · session 200k, 99% hit')
+    await widget.unmount()
+
+    // Reopening Cache clears stale output and confirmation state.
+    await band?.press('band-cache')
+    const reopened = await paneOf($, 'ttw-cache')
+    expect(reopened.text).not.toContain('keepwarm is off')
+  })
+})

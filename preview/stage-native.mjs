@@ -8,6 +8,7 @@ const target = process.argv[2]
 if (!target || !path.isAbsolute(target)) throw new Error('Pass a new absolute preview folder as the only argument.')
 if (fs.existsSync(target)) throw new Error('Target already exists. Inspect it before replacing any development preview.')
 const name = 'token-tax-weather-preview'
+const manifest = JSON.parse(fs.readFileSync(path.join(root, 'token-tax-weather/.claude-plugin/plugin.json'), 'utf8'))
 const original = fs.readFileSync(path.join(root, 'token-tax-weather/hooks/register.ts'), 'utf8')
 const hash = crypto.createHash('sha256').update(original).digest('hex')
 function once(source, before, after) {
@@ -16,16 +17,19 @@ function once(source, before, after) {
 }
 let source = original.replaceAll('token-tax-weather', name)
   .replaceAll('ttw-', 'preview-ttw-')
-source = once(source, 'export const register: Register = on => {', 'const registerCandidate: Register = on => {')
+source = once(source, 'export const register: Register = (on, options) => {', 'const registerCandidate: Register = (on, options) => {')
 source = once(source, "const PING_PROMPT = 'Reply with the single word: warm'\n", '')
 source = once(source, 'reply = await $.model.fork({ prompt: PING_PROMPT })',
   "reply = await Promise.resolve<Awaited<ReturnType<EngineInterface['model']['fork']>>>({ isAnswered: false, reason: 'nothing-to-fork' })")
 const warmingHandler = "  on('command.run', { command: 'preview-ttw-keepwarm' }, async ($, e, next) => {\n    if (!claimed.has(e.command)) return next(e)"
 source = once(source, warmingHandler,
   `${warmingHandler}\n    if (e.command === 'preview-ttw-keepwarm') return { text: 'Paid warming is disabled in this development preview.' }`)
+const paneWarmFn = 'async function armFromPane($: EngineInterface, s: State): Promise<string> {\n  const now = await $.clock.now()\n  await startWindow($, s, s.paneWarmWindowMs, PING_AFTER_MS)\n  return armedText(s, now, s.paneWarmWindowMs)\n}'
+source = once(source, paneWarmFn,
+  "async function armFromPane(_$: EngineInterface, _s: State): Promise<string> {\n  return 'Paid warming is disabled in this development preview.'\n}")
 source = once(source, '$.ui.status(text)', 'void text')
 source = once(source, '    $.clock.after(3000, () => { void publish($, s) })\n    return r',
-  "    $.clock.after(3000, () => { void publish($, s) })\n    $.ui.toast('0.5.0 development preview enabled. Installed 0.4.27 is unchanged.')\n    return r")
+  `    $.clock.after(3000, () => { void publish($, s) })\n    $.ui.toast('${manifest.version} development preview enabled. Installed 0.4.27 is unchanged.')\n    return r`)
 source += `
 
 export const register: Register = (on, options) => {
@@ -44,7 +48,8 @@ fs.mkdirSync(path.join(target, '.claude-plugin'), { recursive: true })
 fs.writeFileSync(path.join(target, 'hooks/register.ts'), source)
 fs.writeFileSync(path.join(target, 'hooks/hooks.json'), JSON.stringify({ modules: ['./register.ts'] }, null, 2) + '\n')
 fs.writeFileSync(path.join(target, '.claude-plugin/plugin.json'), JSON.stringify({
-  name, version: '0.5.0', author: { name: 'Local development' },
+  name, version: manifest.version, author: { name: 'Local development' },
   description: `Session-local native environment-band preview; source ${hash.slice(0, 12)}. Warming disabled; installed plugin unchanged.`,
+  ...(manifest.userConfig ? { userConfig: manifest.userConfig } : {}),
 }, null, 2) + '\n')
-console.log(JSON.stringify({ folder: target, sourceSha256: hash, name, version: '0.5.0' }, null, 2))
+console.log(JSON.stringify({ folder: target, sourceSha256: hash, name, version: manifest.version }, null, 2))
