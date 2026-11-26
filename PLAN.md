@@ -263,12 +263,12 @@ based on live screenshot `8.png` observations:
    metric (already shown by Claude Desktop), set `env-row` `justifyContent: 'space-between'`
    with `ENV_ROW_GAP = 10` so `[ X/T | Y/T ]` + `Cache` flush cleanly to the
    right edge of Row 1, and sync `preview/composer-design-study.html`.
-4. **Align Row 1 `📁` folder icon with Row 2 `☁` weather icon & apply Option A (`Green / Red | Green / Red`) `[ X/T | Y/T ]` colors:**
+4. **Align Row 1 `📁` folder icon with Row 2 `☁` weather icon & sharpen `[ X/T | Y/T ]` contrast:**
    Compensate for Desktop's native `<button>` horizontal padding on `env-folder`
    (`plain: true`) so `📁` and `☁` align cleanly on the left edge without
-   shifting `terminal`, and color `liveX`/`liveY` green (`#ace0b6` / `'green'`,
-   `weight: 'bold'`) and `/turnX`/`/turnY` red (`#f4a8b0` / `'red'`,
-   `weight: 'regular'`) with muted `' | '` inside `env-bg`.
+   shifting `terminal`, and style `/turnX | ` and `/turnY` inside `env-bg`
+   (`variant: 'secondary'`) with `dimColor: true, weight: 'regular'` so the
+   bright live counts stand out while matching `Cache`'s pill size and shade.
 
 Approved on 2026-11-26 after `advisor` review and user confirmation of
 `Auto` / `Windows` / `macOS` option labels.
@@ -317,7 +317,7 @@ Approved on 2026-11-26 after `advisor` review and user confirmation of
   `bodyColumns` already excludes `[-]`). Handle `leftEst > columns` multi-line
   wrapping up to 3 rows.
 
-### `env-row` right-flushed actions, Option A `[ X/T | Y/T ]` colors & Row 1 / Row 2 left alignment
+### `env-row` right-flushed actions, `[ X/T | Y/T ]` contrast, `3px` waterline & Row 1 / Row 2 left alignment
 
 - Remove `diffAdded`, `diffRemoved`, `parseNumstat`, `diffFromGit`, `$.vcs.diff`,
   and `env-diff-wrap` / `env-diff` from `register.ts`.
@@ -326,14 +326,10 @@ Approved on 2026-11-26 after `advisor` review and user confirmation of
   `ENV_ROW_GAP` instead of `2` so `env-actions` (`[ X/T | Y/T ]` + `Cache`)
   flushes cleanly to the right edge of Row 1. Sync unified
   `preview/composer-design-study.html` (`DEFAULTS.envColumnGap = 10`, `steps` up
-  to `12`, `Row 1 layout` + `[ X/T | Y/T ]` color comparison).
-- Apply Option A (`Green / Red | Green / Red`) inside `env-bg`: `liveX`/`liveY`
-  in `#ace0b6` (`'green'` on terminal) with `weight: 'bold'`, `/turnX`/`/turnY`
-  in `#f4a8b0` (`'red'` on terminal) with `weight: 'regular'`, and `' | '` in
-  `dimColor: true, weight: 'regular'`. On Desktop (`Svg` present), render
-  `env-bg` with `plain: true` inside a subtle pill `Box` (`env-bg-pill`,
-  `backgroundColor: 'rgba(128, 128, 128, 0.16)'`) so Desktop's
-  secondary `<button>` CSS does not override the green/red `Text` colors.
+  to `12`).
+- Keep `env-bg` as `Button({ variant: 'secondary' })` (matching `Cache`'s pill
+  size and shade on Desktop) with `Text({ weight: 'bold' })` on `liveX`/`liveY`
+  and `Text({ dimColor: true, weight: 'regular' })` on `/turnX | ` and `/turnY`.
 - Set the visible waterline progress bar thickness in `waterlineTrackSvg` to
   `3px` (`y="3"`, `height="17"`, white compaction tick `y="1"`, `height="19"`
   inside `Svg height: 20` at `bottom: -1`).
@@ -348,9 +344,9 @@ Approved on 2026-11-26 after `advisor` review and user confirmation of
   and `terminal`.
 - Update narrow-width boundary tests in `token-tax-weather/tests/custom.test.ts`
   shifted by `ENV_ROW_GAP = 10` (`54`/`53`/`41` -> `62`/`61`/`49`), `env-row`
-  `justifyContent: 'space-between'` + `columnGap: 10`, `env-bg` Option A
-  green/red child assertions (Desktop + terminal), and verify `$.vcs.diff` /
-  `git diff --numstat HEAD` are never called.
+  `justifyContent: 'space-between'` + `columnGap: 10`, `env-bg` bright/dim
+  child assertions (Desktop + terminal), `3px` waterline SVG coordinates, and
+  verify `$.vcs.diff` / `git diff --numstat HEAD` are never called.
 - Add coverage for:
   - `Layout` `Select` (`Auto` / `Windows` / `macOS`) in `Cache` pane: live
     `$.ui.invalidate('ui.render')`, `$.store` per-session persistence across
@@ -381,5 +377,5 @@ Approved on 2026-11-26 after `advisor` review and user confirmation of
 | Ticket | End-to-end behaviour | Blocking edges | Acceptance; failure modes and mitigations |
 | --- | --- | --- | --- |
 | **T11. Live `Layout` (`Auto` / `Windows` / `macOS`) `Select` in `Cache` pane** | Selecting `Auto`, `Windows`, or `macOS` in `Cache` pane switches the band immediately via `$.ui.invalidate('ui.render')`, persists per-session in `$.store`, overrides `options?.environmentRow` when set, and resets to `Auto` to follow `userConfig.environmentRow` / `platform`. | Approval | Load `KEY_LAYOUT` in `session.start` before `refreshEnv`; add `cache-row-layout` `Select` in `renderCachePane` with non-command effective-mode subtitle; guard `$.store` writes with monotonic `layoutSeq` + nonempty SID + error resilience; trigger `clearGen`-guarded `refreshEnv($, s, '')` when switching to `Windows`; verify `desktop` + `terminal` tests and `stage-native.mjs` isolation. |
-| **T12. `band-sizer` `weatherRows` fix, right-flushed Row 1 (`columnGap: 10`, no diff), Option A `[ X/T | Y/T ]` colors, and Row 1/Row 2 left alignment** | Row 2 stays 1 line in `band-sizer` when `▲ +13.5k` fits in Desktop proportional text (wrapping only when genuinely narrow); Row 1 removes `+added −removed` and flushes `[ X/T \| Y/T ]` + `Cache` right (`justifyContent: 'space-between'`, `columnGap: 10`); `[ X/T \| Y/T ]` uses Option A green/red colors; `📁` and `☁` align cleanly on Desktop without shifting `terminal`. | Approval | Replace raw `leftLen + rightLen + 4 > columns - 2` and hardcoded `18` with actual `headroomText` weighted by `desktopCells` (+ `1` button cell) and `Cache` width (`desktopCells('Cache') + 4` chrome cells); remove `env-diff-wrap` / `$.vcs.diff` / `git diff --numstat HEAD`; set `ENV_ROW_GAP = 10` and `justifyContent: 'space-between'` in `envRow` and sync unified `preview/composer-design-study.html`; apply Option A green/red colors on `env-bg`; apply Desktop-only `marginLeft: -1` on `folderBtn`; update shifted narrow-width tests (`54`/`53`/`41` -> `62`/`61`/`49`) and add `weatherRows` + alignment tests. |
+| **T12. `band-sizer` `weatherRows` fix, right-flushed Row 1 (`columnGap: 10`, no diff), `[ X/T | Y/T ]` contrast, `3px` waterline, and Row 1/Row 2 left alignment** | Row 2 stays 1 line in `band-sizer` when `▲ +13.5k` fits in Desktop proportional text (wrapping only when genuinely narrow); Row 1 removes `+added −removed` and flushes `[ X/T \| Y/T ]` + `Cache` right (`justifyContent: 'space-between'`, `columnGap: 10`); `[ X/T \| Y/T ]` keeps `variant: 'secondary'` with dimmed `/turn` denominators; waterline bar is `3px` thick; `📁` and `☁` align cleanly on Desktop without shifting `terminal`. | Approval | Replace raw `leftLen + rightLen + 4 > columns - 2` and hardcoded `18` with actual `headroomText` weighted by `desktopCells` (+ `1` button cell) and `Cache` width (`desktopCells('Cache') + 4` chrome cells); remove `env-diff-wrap` / `$.vcs.diff` / `git diff --numstat HEAD`; set `ENV_ROW_GAP = 10` and `justifyContent: 'space-between'` in `envRow` and sync unified `preview/composer-design-study.html`; keep `variant: 'secondary'` on `env-bg` with `dimColor: true, weight: 'regular'` on `/turnX \| ` and `/turnY`; set `waterlineTrackSvg` bar to `y="3" height="17"` (`3px`); apply Desktop-only `marginLeft: -1` on `folderBtn`; update shifted narrow-width tests (`54`/`53`/`41` -> `62`/`61`/`49`) and add `weatherRows` + alignment tests. |
 | **T13. Native Desktop preview demonstration, `0.6.1` docs/version bump, and Stage B `judge` hardening** | Refreshed `token-tax-weather-preview` `0.6.1` runs in live Claude Desktop with verified layout/interactions, updated docs/manifests, and fresh `judge` PASS. | T11, T12 | Bump `0.6.1` in `plugin.json` and `marketplace.json`; update `README.md`, `CHANGELOG.md`, `preview/stage-native.mjs`; stage native preview in `dev-mods`; verify `2.1.330` `test`, `validate`, strict `tsc`, and fresh `judge` audit; notify main session. |

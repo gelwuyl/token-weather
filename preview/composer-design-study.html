@@ -721,9 +721,9 @@
         </label>
         <label>[ X/T | Y/T ] color
           <select class="ctrl-select" id="bgColorMode">
-            <option value="green-red">Green / Red | Green / Red (#ace0b6 / #f4a8b0)</option>
-            <option value="active-green">Active green (&gt;0) / Muted total</option>
-            <option value="bright-dim">Bright / Dim (current 0.6.1)</option>
+            <option value="bright-dim">Bright / Dim (0.6.1 shipped — variant: secondary)</option>
+            <option value="green-red">Green / Red | Green / Red (Desktop Button overrides color)</option>
+            <option value="active-green">Active green (&gt;0) / Muted total (Desktop Button overrides color)</option>
           </select>
         </label>
         <label>Sample counts
@@ -1075,7 +1075,7 @@
     ...DEFAULTS,
     platform: 'windows',
     row1Mode: 'flush-right',
-    bgColorMode: 'green-red',
+    bgColorMode: 'bright-dim',
     bgCounts: '0/1|1/1',
     motion: 'both',
     tint: 'forecast',
@@ -1424,7 +1424,7 @@ waterline-track-wrap: { bottom: ${state.trackBottom}, left: ${state.bleedInset},
   };
 
   document.getElementById('proposedBtn').onclick = () => {
-    Object.assign(state, DEFAULTS, { row1Mode: 'flush-right', bgColorMode: 'green-red', platform: 'windows', layoutOverride: 'auto' });
+    Object.assign(state, DEFAULTS, { row1Mode: 'flush-right', bgColorMode: 'bright-dim', platform: 'windows', layoutOverride: 'auto' });
     render();
   };
   document.getElementById('currentBtn').onclick = () => {

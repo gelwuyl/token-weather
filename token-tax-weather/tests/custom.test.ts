@@ -2341,7 +2341,7 @@ describe('waterline and mid-turn step updates (T7)', () => {
 })
 
 describe('Row 1 expansion and platform-aware layout (T8)', () => {
-  test('Desktop Row 1 shows branch Svg, right-flushed green/red [ X/T | Y/T ], and Cache without vcs.diff', async ($, on) => {
+  test('Desktop Row 1 shows branch Svg, right-flushed [ X/T | Y/T ], and Cache without vcs.diff', async ($, on) => {
     mock.clock(on, { now: START })
     const agent = (id: string, type: string, description: string, status: AgentInfo['status'], taskStatus: AgentInfo['taskStatus']): AgentInfo => ({
       id, type, description, status, kind: 'local_agent', taskStatus, label: description, startTime: START, cwd: '/home/dev/proj', tokenCount: 0, tokenSamples: [], hasRow: true,
@@ -2382,24 +2382,20 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     })
     const bgBtn = wide?.buttons.find(b => b.key === 'env-bg')
     expect(bgBtn?.label).toBe(' 2/2 | 0/0 ')
-    expect(bgBtn?.props?.plain).toBe(true)
-    expect(findByKey(wide?.tree, 'env-bg-pill')).toMatchObject({
-      type: 'Box',
-      props: { key: 'env-bg-pill', backgroundColor: 'rgba(128, 128, 128, 0.16)' },
-    })
+    expect(bgBtn?.props).toMatchObject({ variant: 'secondary' })
+    expect(bgBtn?.props?.plain).toBeUndefined()
+    expect(findByKey(wide?.tree, 'env-bg-pill')).toBeUndefined()
     const bgNode = findByKey(wide?.tree, 'env-bg')
-    expect(textElements(bgNode).map(shownText).join('')).toBe('2/2 | 0/0')
+    expect(textElements(bgNode).map(shownText).join('')).toBe('2/2 | 0/0 ')
     expect(textElements(bgNode).map(el => ({
       text: shownText(el),
-      color: el.props?.color,
       weight: el.props?.weight,
       dimColor: el.props?.dimColor,
     }))).toEqual([
-      { text: '2', color: '#ace0b6', weight: 'bold', dimColor: undefined },
-      { text: '/2', color: '#f4a8b0', weight: 'regular', dimColor: undefined },
-      { text: ' | ', color: undefined, weight: 'regular', dimColor: true },
-      { text: '0', color: '#ace0b6', weight: 'bold', dimColor: undefined },
-      { text: '/0', color: '#f4a8b0', weight: 'regular', dimColor: undefined },
+      { text: '2', weight: 'bold', dimColor: undefined },
+      { text: '/2 | ', weight: 'regular', dimColor: true },
+      { text: '0', weight: 'bold', dimColor: undefined },
+      { text: '/0 ', weight: 'regular', dimColor: true },
     ])
     expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="3" width="1000" height="17"')
     expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="1" width="2" height="19"')
@@ -2413,7 +2409,7 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     expect(narrow?.buttons.map(b => b.key)).toEqual(['env-folder', 'env-branch', 'env-bg', 'band-cache', 'weather-headroom'])
   })
 
-  test('terminal surface uses green/red theme colors on [ X/T | Y/T ] and never calls vcs.diff', async ($, on) => {
+  test('terminal surface uses bright/dim contrast on [ X/T | Y/T ] and never calls vcs.diff', async ($, on) => {
     mock.clock(on, { now: START })
     const w = world(on, {
       live: { tokens: 200000 },
@@ -2430,15 +2426,13 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     const bgNode = findByKey(band?.tree, 'env-bg')
     expect(textElements(bgNode).map(el => ({
       text: shownText(el),
-      color: el.props?.color,
       weight: el.props?.weight,
       dimColor: el.props?.dimColor,
     }))).toEqual([
-      { text: '0', color: 'green', weight: 'bold', dimColor: undefined },
-      { text: '/0', color: 'red', weight: 'regular', dimColor: undefined },
-      { text: ' | ', color: undefined, weight: 'regular', dimColor: true },
-      { text: '0', color: 'green', weight: 'bold', dimColor: undefined },
-      { text: '/0', color: 'red', weight: 'regular', dimColor: undefined },
+      { text: '0', weight: 'bold', dimColor: undefined },
+      { text: '/0 | ', weight: 'regular', dimColor: true },
+      { text: '0', weight: 'bold', dimColor: undefined },
+      { text: '/0 ', weight: 'regular', dimColor: true },
     ])
   })
 

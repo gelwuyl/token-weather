@@ -1366,26 +1366,19 @@ function envRow(
     }
   }
   const leftBox = Box({ key: 'env-left', flexDirection: 'row', flexWrap: 'nowrap', flexShrink: 1, minWidth: 0, children: leftChildren })
-  // Desktop's secondary Button overrides child Text colors, so use plain: true inside
-  // a subtle pill Box on Desktop while keeping variant: 'secondary' on terminal.
-  const bgButton = Button({
-    key: 'env-bg',
-    ...(Svg ? { plain: true as const, label: bgDisplay } : { variant: 'secondary' as const }),
-    onPress: press => openPane('ttw-background', press),
-    children: [
-      ' ',
-      Text({ color: Svg ? '#ace0b6' : 'green', weight: 'bold', children: liveX }),
-      Text({ color: Svg ? '#f4a8b0' : 'red', weight: 'regular', children: `/${turnX}` }),
-      Text({ dimColor: true, weight: 'regular', children: ' | ' }),
-      Text({ color: Svg ? '#ace0b6' : 'green', weight: 'bold', children: liveY }),
-      Text({ color: Svg ? '#f4a8b0' : 'red', weight: 'regular', children: `/${turnY}` }),
-      ' ',
-    ],
-  })
   const actionButtons: RenderElement[] = [
-    Svg
-      ? Box({ key: 'env-bg-pill', backgroundColor: 'rgba(128, 128, 128, 0.16)', children: [bgButton] })
-      : bgButton,
+    Button({
+      key: 'env-bg',
+      variant: 'secondary',
+      onPress: press => openPane('ttw-background', press),
+      children: [
+        ' ',
+        Text({ weight: 'bold', children: liveX }),
+        Text({ dimColor: true, weight: 'regular', children: `/${turnX} | ` }),
+        Text({ weight: 'bold', children: liveY }),
+        Text({ dimColor: true, weight: 'regular', children: `/${turnY} ` }),
+      ],
+    }),
     cacheButton(Button, openPane),
   ]
   const actionsBox = Box({ key: 'env-actions', flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: 1, children: actionButtons })
