@@ -38,7 +38,7 @@ A staged folder or successful validation is not a successful load. A successful
 load notice is not proof of correct paint or clipboard delivery either.
 
 Inspect the native composer:
-- On Windows/non-macOS, Row 1 shows folder, branch `Svg`, bold `[ x | y ]` and
+- On Windows/non-macOS, Row 1 shows folder, branch `Svg`, bold `[ X/T | Y/T ]` and
   `Cache` left-aligned after branch, and right-aligned diff counts (hidden when
   narrow) on one line above Row 2; on macOS (or `environmentRow: "hide"`), Row 1
   is omitted and `Cache` sits at the end of Row 2 after `tok/s`.

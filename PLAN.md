@@ -6,7 +6,7 @@ Upgrade `token-tax-weather` from the `0.5.0` stacked environment-row milestone
 (recorded in `CHANGELOG.md` and git history at `783d6c5`) to `0.6.0` with:
 
 1. **Platform-aware composer layout in one unified codebase:** Windows (and
-   non-macOS hosts) show Row 1 (folder, branch outline icon, bold `[ x | y ]`,
+   non-macOS hosts) show Row 1 (folder, branch outline icon, bold `[ X/T | Y/T ]`,
    `Cache`, and right-aligned diff counts) above Row 2; macOS omits Row 1 and
    places `[Cache]` at the end of Row 2 right after `<speed> tok/s`.
 2. **Context waterline & live mid-turn fill:** `Follow forecast` muted
@@ -19,7 +19,7 @@ Upgrade `token-tax-weather` from the `0.5.0` stacked environment-row milestone
    together into the footer as `session <tokens>, <hit>% hit` with `unarmed`
    wording.
 4. **Interactive panes (`$.ui.open`):** `Cache`, `Background`, and
-   `Context & compaction` panes opened from `[Cache]`, `[ x | y ]`, and
+   `Context & compaction` panes opened from `[Cache]`, `[ X/T | Y/T ]`, and
    clickable `<toGo>`.
 
 Approved on 2026-11-25 after interactive Browser design-study verification
@@ -42,7 +42,7 @@ macOS from the same marketplace (`gelwuyl/token-tax-weather`):
   elsewhere, while allowing manual override in plugin config without maintaining
   separate branches or plugins.
 - When Row 1 is shown (Windows / non-macOS / `"show"`): Row 1 renders above
-  Row 2 with `[ x | y ]` and `[Cache]` left-aligned after the branch.
+  Row 2 with `[ X/T | Y/T ]` and `[Cache]` left-aligned after the branch.
 - When Row 1 is hidden (macOS / `"hide"`): Row 1 is omitted and `[Cache]`
   renders at the end of Row 2 after `<speed> tok/s` (or after the last
   weather/telemetry slot when speed is absent).
@@ -53,15 +53,20 @@ macOS from the same marketplace (`gelwuyl/token-tax-weather`):
   branch outline `Svg` (`desktop`) or `🌿` (`terminal`) + branch button
   (`<branch>`, click copies full branch name or 7-char detached rev without `@`).
 - **Actions (left-aligned after branch, `env-actions` `gap: 1`):**
-  - Bold `[ x | y ]` button (`' ' + bold x + ' | ' + bold y + ' '`, omitting
-    `label` so Desktop renders bold `children`): `x` = active
-    subagents/teammates from `$.agent.list()` (`pending`, `running`, `waiting`);
-    `y` = running background shells/monitors tracked best-effort since load via
-    `tool.call` (`Bash` `backgroundTaskId`, `Monitor` `taskId`, `TaskStop`
-    `task_id`), `prompt.submit` (`origin.kind === 'task-notification'`), and
-    `$.session.messages({ last: 20 })` reconciliation on `turn.complete` / pane
-    open. Never relies on `classic.*` or `session.append` hooks (both bypassed
-    by `cc-plugin-sec-default`).
+  - Bold `[ X/T | Y/T ]` button (`' ' + bold liveX + '/' + turnX + ' | ' + bold liveY + '/' + turnY + ' '`,
+    omitting `label` so Desktop renders bold `children`):
+    - `X/T` (subagents): `X` = currently active subagents/teammates from
+      `$.agent.list()` (`pending`, `running`, `waiting`) or in-flight `Agent`
+      calls; `T` = unique subagents spawned/active in the current turn (reset on
+      next user prompt).
+    - `Y/T` (shells/monitors/previews): `Y` = currently running background
+      shells/monitors (`Bash` `backgroundTaskId`, `Monitor` `taskId`, reconciled
+      via `prompt.submit` `task-notification` and `$.session.messages({ last: 20 })`)
+      plus in-flight foreground `Bash`/`Monitor` calls; `T` = main-loop `Bash` +
+      `Monitor` calls run this turn plus non-reused `mcp__Claude_Browser__preview_start`
+      servers started this turn (decremented on same-turn `preview_stop`, reset
+      on next user prompt). Never relies on `classic.*` or `session.append` hooks
+      (both bypassed by `cc-plugin-sec-default`).
   - `[Cache]` button.
 - **Right (`env-diff-wrap`):**
   - `+added −removed` diff counts (green/red text, omitted when outside a repo,
@@ -148,7 +153,7 @@ macOS from the same marketplace (`gelwuyl/token-tax-weather`):
   `%` share estimated from `$.session.messages()` since the cycle boundary), and
   `Session token breakdown` (4 stat tiles for `Input`, `Output`, `Cache read`,
   `Cache write` surviving compaction and resetting on `/clear`, plus collapsible
-  `Recent turns`). Pressing `<toGo>`, `[ x | y ]`, or `Cache` toggles its
+  `Recent turns`). Pressing `<toGo>`, `[ X/T | Y/T ]`, or `Cache` toggles its
   pane open/closed when already shown (`$.ui.panes()`).
 
 ### Footer (`$.ui.status`)
@@ -182,7 +187,7 @@ present.
 Update intentional footer/telemetry/layout assertions in
 `token-tax-weather/tests/custom.test.ts` and
 `token-tax-weather/tests/diagnostic.test.ts` (`unarmed`, `session <tokens>, <hit>% hit`,
-`<toGo> (<share>%) to go`, `cache <tokens>`, Row 1 `Svg`/diff/`[ x | y ]`/`Cache`,
+`<toGo> (<share>%) to go`, `cache <tokens>`, Row 1 `Svg`/diff/`[ X/T | Y/T ]`/`Cache`,
 and macOS Row 2 `[Cache]` placement), while preserving all warming, guard,
 command-ownership, and diagnostic invariants.
 
@@ -194,7 +199,9 @@ Add coverage for:
   overrides `'show'` / `'hide'`).
 - `$.vcs.diff` + bounded `git diff --numstat HEAD` fallback + authoritative `null`
   no-repo omission.
-- `[ x | y ]` background tracking (`$.agent.list()`, `Bash` `backgroundTaskId`,
+- `[ X/T | Y/T ]` live/turn tracking (`$.agent.list()`, foreground + background `Bash`,
+  `Monitor`, `TaskStop`, `preview_start`/`preview_stop`, `prompt.submit` `task-notification`,
+  and `$.session.messages` reconciliation).
   `Monitor` `taskId`, `TaskStop` `task_id`, `prompt.submit` `task-notification`,
   and `$.session.messages` reconciliation).
 - `Pane` rendering and explicit two-step warming confirmation in `Cache` pane
@@ -222,8 +229,8 @@ Add coverage for:
 | --- | --- | --- | --- |
 | **T6. Cumulative session footer & turn-only telemetry** | Footer shows `unarmed` and `session <tokens>, <hit>% hit` (even without model rates); Row 2 right-aligns `<n> calls / cache <tokens> / <hit>% · <speed> tok/s` and formats `<toGo> (<share>%) to go`. | Approval | Add `promptSession` to `State` and `resetForClear`; keep `savedPct` and cost comparisons in `/ttw-cache-tax`; update intentional footer/telemetry assertions in `custom.test.ts` and `diagnostic.test.ts` while preserving warming, guard, and diagnostic invariants. |
 | **T7. Live mid-turn fill & Desktop waterline** | Context fill and forecast advance per completed main-loop `turn.step`; Desktop band shows `Follow forecast` muted tint `Box` and bottom `Svg` track (`Edge pulse + sweep` while `isWorking`, white compaction tick at `compactAt / window`); terminal keeps `Box`/`Text` fallback. | T6 | Update `s.ctx`/`s.percent` + `$.ui.invalidate('ui.render')` in `turn.step` (`!e.agentId`, non-null `usage`); key column children so `bandOf` reads the weather row reliably; verify both `desktop` and `terminal` mounts in `claude plugin test`. |
-| **T8. Row 1 expansion & platform-aware macOS/Windows layout** | Windows shows Row 1 (`folder · branch-svg branch` + bold `[ x | y ]` + `Cache` + right-aligned `+added −removed`); macOS omits Row 1 and places `[Cache]` at the end of Row 2 after `tok/s`. | T7 | Read `$.session.info().platform` + `userConfig.environmentRow`; refresh diff via `$.vcs.diff` (`isStatOnly: true`) with bounded `git diff --numstat HEAD` fallback and null-repo omission; refresh `x` via `$.agent.list()` and `y` via `tool.call` (`Bash`/`Monitor`/`TaskStop` `task_id`), `prompt.submit` (`task-notification`), and `$.session.messages` reconciliation; keep `🌿` on `terminal`. |
-| **T9. Interactive Panes (`Cache`, `Background`, `Context & compaction`)** | Clicking `[Cache]`, `[ x \| y ]`, or `<toGo>` opens its `$.ui.open` pane; `[Cache]` offers report, diagnostic, and explicit-confirmation warming controls (disabled in native preview). | T6, T8 | Two-step confirmation before `startWindow` (never auto-arms on open); `Background` pane explicitly notes pre-load shells, Terminal tabs, and Workflow workers are excluded; update `preview/stage-native.mjs` to read version dynamically and disable warming in both `/preview-ttw-keepwarm` and the `[Cache]` pane. |
+| **T8. Row 1 expansion & platform-aware macOS/Windows layout** | Windows shows Row 1 (`folder · branch-svg branch` + bold `[ X/T \| Y/T ]` + `Cache` + right-aligned `+added −removed`); macOS omits Row 1 and places `[Cache]` at the end of Row 2 after `tok/s`. | T7 | Read `$.session.info().platform` + `userConfig.environmentRow`; refresh diff via `$.vcs.diff` (`isStatOnly: true`) with bounded `git diff --numstat HEAD` fallback and null-repo omission; refresh `X/T` via `$.agent.list()` + `agent.spawn`/`Agent` and `Y/T` via `tool.call` (foreground + background `Bash`/`Monitor`/`TaskStop`, `preview_start`/`preview_stop`), `prompt.submit` (`task-notification`), and `$.session.messages` reconciliation; keep `🌿` on `terminal`. |
+| **T9. Interactive Panes (`Cache`, `Background`, `Context & compaction`)** | Clicking `[Cache]`, `[ X/T \| Y/T ]`, or `<toGo>` opens its `$.ui.open` pane; `[Cache]` offers report, diagnostic, and explicit-confirmation warming controls (disabled in native preview). | T6, T8 | Two-step confirmation before `startWindow` (never auto-arms on open); `Background` pane explicitly notes pre-load shells, Terminal tabs, and Workflow workers are excluded; update `preview/stage-native.mjs` to read version dynamically and disable warming in both `/preview-ttw-keepwarm` and the `[Cache]` pane. |
 | **T10. Native Desktop demonstration & Stage B hardening** | Refreshed `token-tax-weather-preview` `0.6.0` runs in live Claude Desktop with verified Electron layout, interactions, updated docs, and fresh `judge` sign-off. | T7, T8, T9 | Stage refreshed native preview; observe live Desktop screenshots for full-width `Svg` stretch, rounded-corner clipping of the tint `Box`, narrow wrapping, pane opens, and copy toasts; pass `2.1.330` `claude plugin test`, `validate`, strict `tsc --noEmit`, and fresh `judge` audit. |
 
 ## Out of Scope

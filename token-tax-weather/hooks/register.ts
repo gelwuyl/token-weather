@@ -263,8 +263,14 @@ export type State = {
   /** Active subagents/teammates from `$.agent.list()`. */
   agentsRunning: number
   agentsList: AgentSnapshot[]
+  /** Unique subagent IDs spawned/active in the current turn (reset on next user prompt). */
+  turnAgentIds: string[]
   /** Running background shells/monitors tracked best-effort since load via `tool.call` + `task-notification`. */
   bgTasks: BgTask[]
+  /** Unique main-loop Bash/Monitor tool_use_ids run in the current turn (reset on next user prompt). */
+  turnShellIds: string[]
+  /** Unique preview server IDs started via preview_start in the current turn (decremented on same-turn preview_stop, reset on next user prompt). */
+  turnPreviewIds: string[]
   /** Foreground/in-flight Agent, Bash, and Monitor calls currently executing while loaded. */
   inFlightTasks: InFlightTask[]
   /** Completed/stopped tasks observed live while loaded (preserves exact durations for Bash/Monitor). */
@@ -619,7 +625,10 @@ export function resetForClear(s: State) {
   s.diffRemoved = 0
   s.agentsRunning = 0
   s.agentsList = []
+  s.turnAgentIds = []
   s.bgTasks = []
+  s.turnShellIds = []
+  s.turnPreviewIds = []
   s.inFlightTasks = []
   s.liveFinishedTasks = []
   s.transcriptTasks = []
@@ -1193,11 +1202,58 @@ function cacheButton(
 }
 
 /**
- * Row 1 (Environment & actions): folder + branch on the left; bold `[ x | y ]`
- * and `Cache` left-aligned after branch; optional right-aligned diff counts.
- * Null when hidden (macOS / `environmentRow: 'hide'`) or when the host reports
- * no project root.
+ * Row 1 (Environment & actions): folder + branch on the left; bold `[ X/T | Y/T ]`
+ * (live/turn subagents and shells/monitors/previews) and `Cache` left-aligned after
+ * branch; optional right-aligned diff counts. Null when hidden (macOS /
+ * `environmentRow: 'hide'`) or when the host reports no project root.
  */
+function bgCounts(s: State): { liveX: number; turnX: number; liveY: number; turnY: number } {
+  const inFlightAgents = s.inFlightTasks.filter(t => t.kind === 'Agent').length
+  const inFlightShells = s.inFlightTasks.filter(t => t.kind === 'Bash' || t.kind === 'Monitor').length
+  const liveX = Math.max(s.agentsRunning, inFlightAgents)
+  const turnX = Math.max(s.turnAgentIds.length, liveX)
+  const liveY = s.bgTasks.length + inFlightShells
+  const turnY = Math.max(s.turnShellIds.length + s.turnPreviewIds.length, liveY)
+  return { liveX, turnX, liveY, turnY }
+}
+
+function pushUnique(list: string[], id: string) {
+  if (id && !list.includes(id)) list.push(id)
+}
+
+function parsePreviewStart(result: unknown): { id: string; reused: boolean } | null {
+  const rec = record(result)
+  if (rec && typeof rec.serverId === 'string' && rec.serverId) {
+    return { id: rec.serverId, reused: rec.reused === true }
+  }
+  const structured = rec ? record(rec.structuredContent) : null
+  if (structured && typeof structured.serverId === 'string' && structured.serverId) {
+    return { id: structured.serverId, reused: structured.reused === true }
+  }
+  const blocks = Array.isArray(result) ? result : (rec && Array.isArray(rec.content) ? rec.content : [])
+  const text = blocks
+    .map(b => {
+      const item = record(b)
+      return item?.type === 'text' && typeof item.text === 'string' ? item.text : ''
+    })
+    .filter(Boolean)
+    .join('\n')
+  if (!text) return null
+  const jsonMatch = /\{[\s\S]*?\}/.exec(text)
+  if (jsonMatch) {
+    try {
+      const parsed = record(JSON.parse(jsonMatch[0]))
+      if (parsed && typeof parsed.serverId === 'string' && parsed.serverId) {
+        return { id: parsed.serverId, reused: parsed.reused === true }
+      }
+    } catch {}
+  }
+  const idMatch = /"serverId"\s*:\s*"([^"]+)"/.exec(text)
+  if (!idMatch?.[1]) return null
+  const reusedMatch = /"reused"\s*:\s*(true|false)/.exec(text)
+  return { id: idMatch[1], reused: reusedMatch?.[1] === 'true' }
+}
+
 function envRow(
   Box: ElementConstructor<BoxProps>,
   Text: ElementConstructor<TextProps>,
@@ -1213,9 +1269,12 @@ function envRow(
   const folder = s.folder || s.rootPath
   const branch = s.branch
   const room = columns - ENV_INSET
-  const bgX = String(s.agentsRunning)
-  const bgY = String(s.bgTasks.length)
-  const bgDisplay = ` ${bgX} | ${bgY} `
+  const counts = bgCounts(s)
+  const liveX = String(counts.liveX)
+  const turnX = String(counts.turnX)
+  const liveY = String(counts.liveY)
+  const turnY = String(counts.turnY)
+  const bgDisplay = ` ${liveX}/${turnX} | ${liveY}/${turnY} `
   const hasDiff = s.diffAdded > 0 || s.diffRemoved > 0
   const diffText = hasDiff ? `+${s.diffAdded} −${s.diffRemoved}` : ''
   const baseRightWidth = (bgDisplay.length + ENV_CHROME) + 1 + ('Cache'.length + ENV_CHROME)
@@ -1287,10 +1346,10 @@ function envRow(
       onPress: press => openPane('ttw-background', press),
       children: [
         ' ',
-        Text({ weight: 'bold', children: bgX }),
-        ' | ',
-        Text({ weight: 'bold', children: bgY }),
-        ' ',
+        Text({ weight: 'bold', children: liveX }),
+        `/${turnX} | `,
+        Text({ weight: 'bold', children: liveY }),
+        `/${turnY} `,
       ],
     }),
     cacheButton(Button, openPane),
@@ -1890,7 +1949,7 @@ export function freshState(): State {
     window: 0, percent: 0, windowSource: null, free: 0, compactAt: null,
     history: [], now: 0, surface: '', notice: null,
     rootPath: '', folder: '', branch: '', branchCopy: '',
-    platform: '', diffAdded: 0, diffRemoved: 0, agentsRunning: 0, agentsList: [], bgTasks: [], inFlightTasks: [],
+    platform: '', diffAdded: 0, diffRemoved: 0, agentsRunning: 0, agentsList: [], turnAgentIds: [], bgTasks: [], turnShellIds: [], turnPreviewIds: [], inFlightTasks: [],
     liveFinishedTasks: [], transcriptTasks: [], agentModels: {}, agentChildTasks: {},
     paneBgShowFinished: true, paneBgExpandedId: null, paneBgVisited: false,
     paneBgOpen: false, bgTicker: null, bgTickCount: 0, clearGen: 0, warmGen: 0,
@@ -2144,6 +2203,9 @@ async function refreshAgents($: EngineInterface, s: State): Promise<boolean> {
       }
     })
     const nextRunning = nextList.filter(a => ACTIVE_AGENT_STATUSES.has(a.status)).length
+    for (const a of nextList) {
+      if (ACTIVE_AGENT_STATUSES.has(a.status)) pushUnique(s.turnAgentIds, a.id)
+    }
     const changed = nextRunning !== s.agentsRunning || nextList.length !== s.agentsList.length
     s.agentsList = nextList
     s.agentsRunning = nextRunning
@@ -2914,10 +2976,11 @@ function renderBackgroundPane(
   },
 ): RenderElement {
   if (placement === 'widget') {
+    const c = bgCounts(s)
     return Box({
       key: 'pane-bg-widget',
       flexDirection: 'column',
-      children: [Text({ children: `Background ${s.agentsRunning}|${s.bgTasks.length}` })],
+      children: [Text({ children: `Background ${c.liveX}/${c.turnX} | ${c.liveY}/${c.turnY}` })],
     })
   }
   type BgCardItem = {
@@ -3732,6 +3795,12 @@ export const register: Register = (on, options) => {
       return r
     }
     if (typeof e.text !== 'string' || e.text.trimStart().startsWith('/')) return next(e)
+    if (e.origin.kind !== 'task-notification') {
+      s.turnAgentIds = []
+      s.turnShellIds = []
+      s.turnPreviewIds = []
+      try { $.ui.invalidate('ui.render') } catch {}
+    }
     await syncContextAfterCompact($, s, syncQueue, 'auto', gen, false, false, true)
     if (s.clearGen !== gen) return next(e)
     const now = await $.clock.now()
@@ -3976,13 +4045,16 @@ export const register: Register = (on, options) => {
     const r = await next(e)
     if (s.clearGen !== gen) return r
     try {
-      if ('agentId' in r && typeof r.agentId === 'string' && 'model' in r && typeof r.model === 'string' && r.model) {
-        s.agentModels[r.agentId] = r.model
+      if ('agentId' in r && typeof r.agentId === 'string' && r.agentId) {
+        pushUnique(s.turnAgentIds, r.agentId)
+        if ('model' in r && typeof r.model === 'string' && r.model) {
+          s.agentModels[r.agentId] = r.model
+        }
       }
       if (await refreshAgents($, s) && s.clearGen === gen) {
         scheduleBgTick($, s, gen)
-        $.ui.invalidate('ui.render')
       }
+      if (s.clearGen === gen) $.ui.invalidate('ui.render')
     } catch {}
     return r
   }).catch(($, e, next) => next(e))
@@ -3994,8 +4066,8 @@ export const register: Register = (on, options) => {
     try {
       if (await refreshAgents($, s) && s.clearGen === gen) {
         scheduleBgTick($, s, gen)
-        $.ui.invalidate('ui.render')
       }
+      if (s.clearGen === gen) $.ui.invalidate('ui.render')
     } catch {}
     return r
   }).catch(($, e, next) => next(e))
@@ -4014,7 +4086,7 @@ export const register: Register = (on, options) => {
         id: e.tool_use_id, kind: 'Agent', label, detail: subType || undefined, startedAt,
       }]
       if (s.paneBgOpen) scheduleBgTick($, s, gen)
-      if (s.paneBgVisited) try { $.ui.invalidate('ui.render') } catch {}
+      try { $.ui.invalidate('ui.render') } catch {}
     }
     let r: Awaited<ReturnType<typeof next>>
     try {
@@ -4030,6 +4102,8 @@ export const register: Register = (on, options) => {
         const res = record(r.result)
         const isBg = input?.run_in_background === true || res?.status === 'async_launched' || res?.status === 'remote_launched'
         const agentId = typeof res?.agentId === 'string' ? res.agentId : ''
+        if (agentId) pushUnique(s.turnAgentIds, agentId)
+        else if (!parentAgentId && s.agentsList.length === 0) pushUnique(s.turnAgentIds, e.tool_use_id)
         const rawModel = (agentId ? s.agentModels[agentId] : '') || (typeof input?.model === 'string' ? input.model.trim() : '')
         if (agentId && rawModel) s.agentModels[agentId] = rawModel
         if (!isBg) {
@@ -4047,10 +4121,10 @@ export const register: Register = (on, options) => {
           else recordLiveFinished(s, finished)
         }
       }
-      if ((await refreshAgents($, s) || s.paneBgVisited) && s.clearGen === gen) {
+      if (await refreshAgents($, s) && s.clearGen === gen) {
         scheduleBgTick($, s, gen)
-        $.ui.invalidate('ui.render')
       }
+      if (s.clearGen === gen) $.ui.invalidate('ui.render')
     } catch {}
     return r
   }).catch(($, e, next) => next(e))
@@ -4069,8 +4143,9 @@ export const register: Register = (on, options) => {
       s.inFlightTasks = [...s.inFlightTasks.filter(t => t.id !== e.tool_use_id), {
         id: e.tool_use_id, kind: 'Bash', label, detail, startedAt,
       }]
+      pushUnique(s.turnShellIds, e.tool_use_id)
       if (s.paneBgOpen) scheduleBgTick($, s, gen)
-      if (s.paneBgVisited) try { $.ui.invalidate('ui.render') } catch {}
+      try { $.ui.invalidate('ui.render') } catch {}
     }
     let r: Awaited<ReturnType<typeof next>>
     try {
@@ -4081,7 +4156,8 @@ export const register: Register = (on, options) => {
     if (s.clearGen !== gen) return r
     try {
       if ('deny' in r && r.deny !== undefined) {
-        if (!parentAgentId && s.paneBgVisited) {
+        if (!parentAgentId) {
+          s.turnShellIds = s.turnShellIds.filter(id => id !== e.tool_use_id)
           scheduleBgTick($, s, gen)
           $.ui.invalidate('ui.render')
         }
@@ -4106,8 +4182,6 @@ export const register: Register = (on, options) => {
       if (id) {
         if (!s.bgTasks.some(t => t.id === id)) {
           s.bgTasks.push({ id, kind: 'Bash', label, detail, startedAt })
-          scheduleBgTick($, s, gen)
-          $.ui.invalidate('ui.render')
         }
       } else {
         recordLiveFinished(s, {
@@ -4118,11 +4192,9 @@ export const register: Register = (on, options) => {
           status: 'isError' in r && r.isError ? 'failed' : 'completed',
           durationMs: Math.max(0, endedAt - startedAt),
         })
-        if (s.paneBgVisited) {
-          scheduleBgTick($, s, gen)
-          $.ui.invalidate('ui.render')
-        }
       }
+      scheduleBgTick($, s, gen)
+      $.ui.invalidate('ui.render')
     } catch {}
     return r
   }).catch(($, e, next) => next(e))
@@ -4141,8 +4213,9 @@ export const register: Register = (on, options) => {
       s.inFlightTasks = [...s.inFlightTasks.filter(t => t.id !== e.tool_use_id), {
         id: e.tool_use_id, kind: 'Monitor', label, detail, startedAt,
       }]
+      pushUnique(s.turnShellIds, e.tool_use_id)
       if (s.paneBgOpen) scheduleBgTick($, s, gen)
-      if (s.paneBgVisited) try { $.ui.invalidate('ui.render') } catch {}
+      try { $.ui.invalidate('ui.render') } catch {}
     }
     let r: Awaited<ReturnType<typeof next>>
     try {
@@ -4153,7 +4226,8 @@ export const register: Register = (on, options) => {
     if (s.clearGen !== gen) return r
     try {
       if ('deny' in r && r.deny !== undefined) {
-        if (!parentAgentId && s.paneBgVisited) {
+        if (!parentAgentId) {
+          s.turnShellIds = s.turnShellIds.filter(id => id !== e.tool_use_id)
           scheduleBgTick($, s, gen)
           $.ui.invalidate('ui.render')
         }
@@ -4178,8 +4252,6 @@ export const register: Register = (on, options) => {
       if (id) {
         if (!s.bgTasks.some(t => t.id === id)) {
           s.bgTasks.push({ id, kind: 'Monitor', label, detail, startedAt })
-          scheduleBgTick($, s, gen)
-          $.ui.invalidate('ui.render')
         }
       } else {
         recordLiveFinished(s, {
@@ -4190,10 +4262,45 @@ export const register: Register = (on, options) => {
           status: 'isError' in r && r.isError ? 'failed' : 'completed',
           durationMs: Math.max(0, endedAt - startedAt),
         })
-        if (s.paneBgVisited) {
-          scheduleBgTick($, s, gen)
-          $.ui.invalidate('ui.render')
-        }
+      }
+      scheduleBgTick($, s, gen)
+      $.ui.invalidate('ui.render')
+    } catch {}
+    return r
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', { tool: 'mcp__Claude_Browser__preview_start' }, async ($, e, next) => {
+    const gen = s.clearGen
+    const r = await next(e)
+    if (s.clearGen !== gen) return r
+    try {
+      if ('deny' in r && r.deny !== undefined) return r
+      if ('isError' in r && r.isError) return r
+      const resRec = record(r.result)
+      if (resRec?.isError === true) return r
+      const started = parsePreviewStart(r.result)
+      if (started && !started.reused) {
+        pushUnique(s.turnPreviewIds, started.id)
+        $.ui.invalidate('ui.render')
+      }
+    } catch {}
+    return r
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', { tool: 'mcp__Claude_Browser__preview_stop' }, async ($, e, next) => {
+    const gen = s.clearGen
+    const r = await next(e)
+    if (s.clearGen !== gen) return r
+    try {
+      if ('deny' in r && r.deny !== undefined) return r
+      if ('isError' in r && r.isError) return r
+      const resRec = record(r.result)
+      if (resRec?.isError === true) return r
+      const input = record(e)
+      const sid = typeof input?.serverId === 'string' ? input.serverId : ''
+      if (sid && s.turnPreviewIds.includes(sid)) {
+        s.turnPreviewIds = s.turnPreviewIds.filter(id => id !== sid)
+        $.ui.invalidate('ui.render')
       }
     } catch {}
     return r

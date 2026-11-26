@@ -1378,8 +1378,8 @@ describe('the band above the prompt', () => {
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    // Right actions take 21 cells (with gap: 1) + 2 gap = 23; 27 left cells leave 8 for names (4 each).
-    const edge = await bandOf($, { columns: 50 })
+    // Right actions take 25 cells (with gap: 1) + 2 gap = 27; 27 left cells leave 8 for names (4 each).
+    const edge = await bandOf($, { columns: 54 })
     expect(envShown(edge)).toEqual(['📁  a-v…', '  ·  ', 'fea…'])
   })
 
@@ -1388,7 +1388,7 @@ describe('the band above the prompt', () => {
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const under = await bandOf($, { columns: 49 })
+    const under = await bandOf($, { columns: 53 })
     expect(envShown(under)).toEqual(['📁  a-very-long-proje…'])
     expect(envButtons(under).map(b => b.key)).toEqual(['env-folder'])
   })
@@ -1398,7 +1398,7 @@ describe('the band above the prompt', () => {
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const narrow = await bandOf($, { columns: 37 })
+    const narrow = await bandOf($, { columns: 41 })
     expect(envShown(narrow)).toEqual(['📁  a-ver…'])
     expect(envRowOf(narrow)).toMatchObject({ type: 'Box', props: { flexDirection: 'row', flexWrap: 'nowrap' } })
     expect(envButtons(narrow).map(b => b.key)).toEqual(['env-folder'])
@@ -2374,13 +2374,13 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     const diffNode = findByKey(wide?.tree, 'env-diff')
     expect(textElements(diffNode).map(shownText).join('')).toBe('+1083 −109')
     const bgBtn = wide?.buttons.find(b => b.key === 'env-bg')
-    expect(bgBtn?.label).toBe(' 2 | 0 ')
+    expect(bgBtn?.label).toBe(' 2/2 | 0/0 ')
     expect(bgBtn?.props).toMatchObject({ variant: 'secondary' })
     expect(bgBtn?.props?.plain).toBeUndefined()
     const bgNode = findByKey(wide?.tree, 'env-bg')
     expect(textElements(bgNode).map(shownText).join('')).toBe('20')
     expect(textElements(bgNode).every(el => el.props?.weight === 'bold')).toBe(true)
-    expect(JSON.stringify(bgNode)).toContain('" | "')
+    expect(JSON.stringify(bgNode)).toContain('"/2 | "')
     const cacheBtn = wide?.buttons.find(b => b.key === 'band-cache')
     expect(cacheBtn?.props).toMatchObject({ variant: 'secondary' })
     expect(cacheBtn?.props?.plain).toBeUndefined()
@@ -2434,13 +2434,13 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     await $.session.start(bandSession)
     await $.tool.call({ tool: 'Bash', command: 'npm run watch', description: 'Watch tests' })
     await $.tool.call({ tool: 'Monitor', command: 'tail -f app.log', description: 'Tail log', timeout_ms: 60000 })
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 2 ')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0/0 | 2/2 ')
 
     // Denied TaskStop leaves bash-1 running; allowed TaskStop removes mon-1.
     await $.tool.call({ tool: 'TaskStop', task_id: 'bash-1' })
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 2 ')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0/0 | 2/2 ')
     await $.tool.call({ tool: 'TaskStop', task_id: 'mon-1' })
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 1 ')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0/0 | 1/2 ')
 
     // Quoted <task-notification> XML inside user prose must NOT remove bash-1.
     messages.push({
@@ -2449,34 +2449,34 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
       toolUses: [],
     })
     await $.turn.complete(turn())
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 1 ')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0/0 | 1/2 ')
 
-    // task-notification via prompt.submit removes bash-1 without hooking session.append.
+    // task-notification via prompt.submit removes bash-1 without hooking session.append or resetting turn totals.
     await $.prompt.submit({
       text: '<task-notification><task-id>bash-1</task-id><status>completed</status></task-notification>',
       wait: false,
       origin: { kind: 'task-notification' },
     })
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 0 ')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0/0 | 0/2 ')
     expect(w.invalidations.length).toBeGreaterThan(0)
 
     // Re-add and verify turn.complete reconciles well-formed task-notification rows via $.session.messages.
     await $.tool.call({ tool: 'Bash', command: 'npm run watch', description: 'Watch tests' })
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 1 ')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0/0 | 1/3 ')
     messages.push({
       role: 'user',
       text: '<task-notification><task-id>bash-1</task-id><status>completed</status></task-notification>',
       toolUses: [],
     })
     await $.turn.complete(turn())
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 0 ')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0/0 | 0/3 ')
 
-    // Re-add and verify /clear resets tracked background tasks.
+    // Re-add and verify /clear resets tracked background tasks and turn totals.
     messages.length = 0
     await $.tool.call({ tool: 'Bash', command: 'npm run watch', description: 'Watch tests' })
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 1 ')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0/0 | 1/4 ')
     await $.session.end({ reason: 'clear', sessionId: 'S1', resume: {} as any })
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 0 ')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0/0 | 0/0 ')
   })
 
   test('terminal surface keeps leaf branch icon without Svg', async ($, on) => {
@@ -2769,7 +2769,7 @@ describe('interactive panes (T9)', () => {
     await pane.unmount()
 
     const widget = await paneOf($, 'ttw-background', { placement: 'widget' })
-    expect(widget.text).toContain('Background 1|1')
+    expect(widget.text).toContain('Background 1/1 | 1/1')
     await widget.unmount()
   })
 
@@ -2842,7 +2842,7 @@ describe('interactive panes (T9)', () => {
     await $.session.end({ reason: 'clear', sessionId: 'S2', resume: {} as any })
     releasePreClear()
     await preClearCall
-    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0 | 0 ')
+    expect((await bandOf($))?.buttons.find(b => b.key === 'env-bg')?.label).toBe(' 0/0 | 0/0 ')
   })
 
   test('zero-input turn.step preserves live context via refreshWindow instead of wiping fill to zero, and usage-less turn.complete preserves last measured cache snapshot', async ($, on) => {
@@ -3509,7 +3509,7 @@ describe('Stage B correctness races', () => {
     await spawning
     await settle()
 
-    expect(await bgLabel($)).toBe(' 0 | 0 ')
+    expect(await bgLabel($)).toBe(' 0/0 | 0/0 ')
   })
 
   test('a branch read answered after /clear cannot overwrite the reset environment', async ($, on) => {
@@ -3777,5 +3777,86 @@ describe('Stage B correctness races', () => {
       await tick(10)
       expect(w.invalidations.length).toBe(settled)
     })
+  })
+
+  // 7. Split live/turn [ X/T | Y/T ] counts and preview_start/preview_stop --------
+
+  test('tracks live foreground Bash, Agent, and preview_start/preview_stop in [ X/T | Y/T ] and resets turn totals on next prompt', async ($, on) => {
+    mock.clock(on, { now: START })
+    let releaseBash!: () => void
+    let holdBash = false
+    let activeAgents: AgentInfo[] = []
+    on('agent.spawn', () => ({ model: MODEL, agentId: 'ag-1' }))
+    on('agent.report', ($, e) => ({ text: e.text }))
+    on('tool.call', { tool: 'Agent' }, () => ({
+      result: { status: 'async_launched', agentId: 'ag-1', description: 'Audit', prompt: 'p', outputFile: '/tmp/ag-1.out' },
+    }))
+    on('tool.call', { tool: 'Bash' }, async ($, e) => {
+      const cmd = String((e as { command?: string }).command ?? '')
+      if (cmd.includes('bg-watch')) return { result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bg-1' } }
+      if (holdBash) await new Promise<void>(resolve => { releaseBash = resolve })
+      return { result: { stdout: 'ok', stderr: '', interrupted: false } }
+    })
+    on('tool.call', { tool: 'mcp__Claude_Browser__preview_start' }, ($, e) => {
+      const name = String((e as { name?: string }).name ?? '')
+      if (name === 'reused-srv') {
+        return { result: { content: [{ type: 'text', text: JSON.stringify({ serverId: 'srv-old', reused: true }) }], isError: false } }
+      }
+      if (name === 'new-srv') {
+        return { result: { content: [{ type: 'text', text: JSON.stringify({ serverId: 'srv-1', reused: false }) }], isError: false } }
+      }
+      return { result: { content: [{ type: 'text', text: 'Opened tab' }], isError: false } }
+    })
+    on('tool.call', { tool: 'mcp__Claude_Browser__preview_stop' }, () => ({
+      result: { content: [{ type: 'text', text: 'Stopped' }], isError: false },
+    }))
+    world(on, { ...envWorld, agents: () => activeAgents })
+    await $.session.start(bandSession)
+    expect(await bgLabel($)).toBe(' 0/0 | 0/0 ')
+
+    // Foreground Bash lights up live Y while running, then drops live Y to 0 while keeping turn Y = 1.
+    holdBash = true
+    const fgCall = $.tool.call({ tool: 'Bash', command: 'npm test', description: 'Run tests' })
+    await flush()
+    expect(await bgLabel($)).toBe(' 0/0 | 1/1 ')
+    holdBash = false
+    releaseBash()
+    await fgCall
+    await flush()
+    expect(await bgLabel($)).toBe(' 0/0 | 0/1 ')
+
+    // Second foreground Bash increments turn Y to 2; preview_start (non-reused) increments turn Y to 3 without changing live Y.
+    await $.tool.call({ tool: 'Bash', command: 'git status', description: 'Status' })
+    await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', name: 'new-srv' } as any)
+    await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', name: 'reused-srv' } as any)
+    await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', url: 'https://example.com' } as any)
+    expect(await bgLabel($)).toBe(' 0/0 | 0/3 ')
+
+    // Same-turn preview_stop decrements turn Y back to 2; stopping an earlier-turn server does not decrement below 2.
+    await $.tool.call({ tool: 'mcp__Claude_Browser__preview_stop', serverId: 'srv-old' } as any)
+    expect(await bgLabel($)).toBe(' 0/0 | 0/3 ')
+    await $.tool.call({ tool: 'mcp__Claude_Browser__preview_stop', serverId: 'srv-1' } as any)
+    expect(await bgLabel($)).toBe(' 0/0 | 0/2 ')
+
+    // Re-start preview server and launch an async Agent + background Bash.
+    await $.tool.call({ tool: 'mcp__Claude_Browser__preview_start', name: 'new-srv' } as any)
+    activeAgents = [agentRow('ag-1', 'running')]
+    await $.agent.spawn({ prompt: 'audit' } as any)
+    await $.tool.call({ tool: 'Agent', description: 'Audit', subagent_type: 'judge', prompt: 'p' } as any)
+    await $.tool.call({ tool: 'Bash', command: 'bg-watch', description: 'Watch' })
+    expect(await bgLabel($)).toBe(' 1/1 | 1/4 ')
+
+    // Agent finishes -> live X drops to 0 while turn X stays 1.
+    activeAgents = []
+    await $.agent.report({ agentId: 'ag-1', subagentType: 'judge', provider: { kind: 'model' }, status: 'completed', text: 'done' } as any)
+    expect(await bgLabel($)).toBe(' 0/1 | 1/4 ')
+
+    // Next user prompt clears turn totals (including preview_start), while still-running bg-1 keeps 1/1.
+    await $.prompt.submit(prompt('next turn'))
+    expect(await bgLabel($)).toBe(' 0/0 | 1/1 ')
+
+    // Stopping srv-1 in the new turn does not affect turn Y (already cleared).
+    await $.tool.call({ tool: 'mcp__Claude_Browser__preview_stop', serverId: 'srv-1' } as any)
+    expect(await bgLabel($)).toBe(' 0/0 | 1/1 ')
   })
 })
