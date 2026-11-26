@@ -168,9 +168,9 @@ macOS from the same marketplace (`gelwuyl/token-tax-weather`):
 - Update `preview/stage-native.mjs` to read the version dynamically from
   `token-tax-weather/.claude-plugin/plugin.json`, preserve `userConfig`, and
   disable warming in both `/preview-ttw-keepwarm` and the `[Cache]` pane.
-- Keep `C:\Users\gelwu\OneDrive\Desktop\script\token-tax-weather\.claude\probe-waterline`
-  until all waterline primitives are built and verified inside
-  `token-tax-weather/`, then remove it (with user permission if needed).
+- Scratch probe `C:\Users\gelwu\OneDrive\Desktop\script\token-tax-weather\.claude\probe-waterline`
+  was kept until all waterline primitives were built and verified inside
+  `token-tax-weather/`, then removed with user confirmation.
 
 ## Testing Decisions
 

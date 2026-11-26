@@ -3676,6 +3676,22 @@ describe('Stage B correctness races', () => {
     }
   })
 
+  test('live async_launched Agent tool.call without run_in_background is not recorded as Finished before completion', async ($, on) => {
+    mock.clock(on, { now: START })
+    on('tool.call', { tool: 'Agent' }, () => ({
+      result: { status: 'async_launched', agentId: 'ag-live-async', description: 'Live async audit', prompt: 'p', outputFile: '/tmp/ag.out' },
+    }))
+    world(on, { ...envWorld })
+    await $.session.start(bandSession)
+    await $.tool.call({ tool: 'Agent', description: 'Live async audit', subagent_type: 'judge', prompt: 'p' } as any)
+    await flush()
+
+    await (await bandOf($))?.press('env-bg')
+    const pane = await paneOf($, 'ttw-background')
+    expect(pane.text).not.toContain('Live async audit')
+    await pane.unmount()
+  })
+
   // 6. The live elapsed clock -------------------------------------------------------
 
   describe('Background elapsed ticker', () => {

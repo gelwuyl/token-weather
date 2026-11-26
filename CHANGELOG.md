@@ -14,7 +14,7 @@ All notable changes to `token-tax-weather` are documented in this file.
 - **Turn-only band telemetry & cumulative session footer:** Right-aligned `<n> calls / cache <tokens> / <hit>% · <speed> tok/s` on Row 2, `<toGo> (<share>%) to go` headroom wording, and cumulative session totals paired in the footer as `unarmed · session <tokens>, <hit>% hit` (working even when model rates are unconfigured).
 
 ### Verification record
-- `182 pass, 0 fail` on bundled `2.1.330` engine tests (plus generated native preview validation), strict `tsc --noEmit`, and `claude plugin validate` clean (pre-existing directory-only license/icon findings noted).
+- `183 pass, 0 fail` on bundled `2.1.330` engine tests (plus generated native preview validation), strict `tsc --noEmit`, and `claude plugin validate` clean (pre-existing directory-only license/icon findings noted).
 - Native Desktop `0.6.0` preview refreshed in `dev-mods` for Stage B `judge` re-audit.
 
 ## [0.5.0] — 2026-11-24 (feat/env-band milestone)

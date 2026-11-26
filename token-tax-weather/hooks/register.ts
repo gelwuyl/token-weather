@@ -610,6 +610,7 @@ export function resetForClear(s: State) {
   s.accumStepsOut = 0
   s.accumStepsDurationMs = 0
   s.percent = 0
+  s.windowSource = null
   s.free = 0
   s.compactAt = null
   s.history = []
@@ -1184,9 +1185,10 @@ function cacheButton(
 }
 
 /**
- * Row 1 (Environment & actions): folder + branch on the left; optional diff
- * counts, bold `Background x|y`, and `Cache` on the right. Null when hidden
- * (macOS / `environmentRow: 'hide'`) or when the host reports no project root.
+ * Row 1 (Environment & actions): folder + branch on the left; bold `[ x | y ]`
+ * and `Cache` left-aligned after branch; optional right-aligned diff counts.
+ * Null when hidden (macOS / `environmentRow: 'hide'`) or when the host reports
+ * no project root.
  */
 function envRow(
   Box: ElementConstructor<BoxProps>,
@@ -4018,7 +4020,7 @@ export const register: Register = (on, options) => {
       if (s.clearGen !== gen) return r
       if (!('deny' in r && r.deny !== undefined)) {
         const res = record(r.result)
-        const isBg = input?.run_in_background === true
+        const isBg = input?.run_in_background === true || res?.status === 'async_launched' || res?.status === 'remote_launched'
         const agentId = typeof res?.agentId === 'string' ? res.agentId : ''
         const rawModel = (agentId ? s.agentModels[agentId] : '') || (typeof input?.model === 'string' ? input.model.trim() : '')
         if (agentId && rawModel) s.agentModels[agentId] = rawModel
