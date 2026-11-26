@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Tax Weather — Composer Band Design &amp; Spacing Guide</title>
+<title>token-weather — Composer Band Design &amp; Spacing Guide</title>
 <style>
   .viz-root {
     color-scheme: light;
@@ -690,7 +690,7 @@
   <div class="shell">
     <div class="topbar">
       <div>
-        <h1>Token Tax Weather — Composer Band Design &amp; Spacing Guide</h1>
+        <h1>token-weather — Composer Band Design &amp; Spacing Guide</h1>
         <p>Unified interactive reference combining the composer band design study (Row 1 layout, <code>[ X/T | Y/T ]</code> color options, waterline motion, panes, and footer) with the live <code>register.ts</code> layer &amp; spacing anatomy.</p>
       </div>
       <div class="controls">
@@ -1329,9 +1329,9 @@ waterline-track-wrap: { bottom: ${state.trackBottom}, left: ${state.bleedInset},
   cacheBtn.addEventListener('click', () => {
     openPane('Cache', `
       <p style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Read the current cache report or check its pricing sources. Opening Cache does not arm warming.</p>
-      <div class="cache-row"><div><strong>View cache report</strong><code>/ttw-cache-tax</code></div><button class="pill" id="pReport" type="button">View report</button></div>
-      <div class="cache-row"><div><strong>Check pricing sources</strong><code>/ttw-cache-tax-diagnostic</code></div><button class="pill" id="pDiag" type="button">Run diagnostic</button></div>
-      <div class="cache-row"><div><strong>Keep the cache warm</strong><code>/ttw-keepwarm</code></div><div class="cache-options"><label>Window <select class="ctrl-select" id="pWin"><option value="90m">90m</option><option value="6h">6h</option></select></label><button class="pill" id="pWarm" type="button">Review warming</button></div></div>
+      <div class="cache-row"><div><strong>View cache report</strong><code>/tw-cache-tax</code></div><button class="pill" id="pReport" type="button">View report</button></div>
+      <div class="cache-row"><div><strong>Check pricing sources</strong><code>/tw-cache-tax-diagnostic</code></div><button class="pill" id="pDiag" type="button">Run diagnostic</button></div>
+      <div class="cache-row"><div><strong>Keep the cache warm</strong><code>/tw-keepwarm</code></div><div class="cache-options"><label>Window <select class="ctrl-select" id="pWin"><option value="90m">90m</option><option value="6h">6h</option></select></label><button class="pill" id="pWarm" type="button">Review warming</button></div></div>
       <div class="cache-row"><div><strong>Band layout</strong><span class="sub" id="pLayoutSub"></span></div><div class="cache-options"><label>Layout <select class="ctrl-select" id="pLayout"><option value="auto">Auto</option><option value="show">Windows</option><option value="hide">macOS</option></select></label></div></div>
     `);
     document.getElementById('pWin').value = state.warmWindow;
@@ -1347,7 +1347,7 @@ waterline-track-wrap: { bottom: ${state.trackBottom}, left: ${state.bleedInset},
     document.getElementById('pReport').onclick = () => { paneMsg.textContent = 'Sample report: 4 calls / cache 1.5M / 97% · session 4.7M, 96% hit.'; };
     document.getElementById('pDiag').onclick = () => { paneMsg.textContent = 'Diagnostic: read-only pricing provenance check (no inference).'; };
     document.getElementById('pWin').onchange = e => { state.warmWindow = e.target.value; };
-    document.getElementById('pWarm').onclick = () => { paneMsg.textContent = `Two-step confirmation required before arming /ttw-keepwarm ${state.warmWindow} (disabled in preview).`; };
+    document.getElementById('pWarm').onclick = () => { paneMsg.textContent = `Two-step confirmation required before arming /tw-keepwarm ${state.warmWindow} (disabled in preview).`; };
     document.getElementById('pLayout').onchange = e => {
       state.layoutOverride = e.target.value;
       syncSub();

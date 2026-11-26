@@ -1,17 +1,17 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
-  "name": "token-tax-weather",
+  "name": "token-weather",
   "description": "Context weather and cache volume above the prompt, with warming and pricing on the status line, for Claude Code.",
   "owner": {
     "name": "gelwu"
   },
   "plugins": [
     {
-      "name": "token-tax-weather",
-      "description": "Context weather, waterline, turn cache telemetry, and generation speed in the band; warming state and cumulative session cache hit rate on the status line. Includes /ttw-keepwarm, a warn-only guard, no automatic warming, and user-supplied rates.",
-      "version": "0.6.1",
+      "name": "token-weather",
+      "description": "Context weather, waterline, turn cache telemetry, and generation speed in the band; warming state and cumulative session cache hit rate on the status line. Includes /tw-keepwarm, a warn-only guard, no automatic warming, and user-supplied rates.",
+      "version": "0.7.0",
       "category": "productivity",
-      "source": "./token-tax-weather"
+      "source": "./token-weather"
     }
   ]
 }

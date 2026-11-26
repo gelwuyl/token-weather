@@ -2,20 +2,20 @@
 
 The acceptance preview runs inside the **actual Desktop composer**, not in a
 Browser reconstruction. It is a separate session-local development plugin;
-the installed `token-tax-weather` marketplace copy is not updated.
+the installed `token-weather` marketplace copy is not updated.
 
 ## Staging
 
 `stage-native.mjs` reads the candidate hooks module and writes a new preview
 plugin folder. Pass the current plugin-authoring skill's absolute session folder
-plus `token-tax-weather-preview` as its argument. It refuses an existing target
+plus `token-weather-preview` as its argument. It refuses an existing target
 rather than silently overwriting another preview. Validate the generated plugin
 with the matching engine before ending the turn that stages it.
 
 The preview preserves the candidate's renderer, real project readings, refresh
 and clipboard handlers. The generator makes only development-safety adaptations:
 
-- Separate plugin name and `/preview-ttw-…` command names avoid installed command
+- Separate plugin name and `/preview-tw-…` command names avoid installed command
   ownership conflicts and isolate persistent store values.
 - The warming command and the `Cache` pane's arming action both refuse to arm,
   and the paid fork call is removed as a second safeguard. No preview model
@@ -27,7 +27,7 @@ and clipboard handlers. The generator makes only development-safety adaptations:
 - A load toast identifies the development preview, not a completed native test.
 
 The preview manifest reads the version and `userConfig` dynamically from
-`token-tax-weather/.claude-plugin/plugin.json` and records the candidate source
+`token-weather/.claude-plugin/plugin.json` and records the candidate source
 hash for reproducibility. None of these preview-only adaptations is made to the
 release module.
 

@@ -6,5 +6,5 @@ node_modules/
 
 # `plugin test` compiles each .ts beside it. Those siblings are build output,
 # rewritten on every run, and never the source of truth.
-token-tax-weather/hooks/*.js
-token-tax-weather/tests/*.js
+token-weather/hooks/*.js
+token-weather/tests/*.js

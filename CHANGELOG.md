@@ -1,6 +1,12 @@
 # Changelog
 
-All notable changes to `token-tax-weather` are documented in this file.
+All notable changes to `token-weather` (formerly `token-tax-weather`) are documented in this file.
+
+## [0.7.0] — 2026-11-26 (Rename to `token-weather`)
+
+### Changed
+- **Plugin, marketplace, repository, and folder rename:** Renamed the plugin, marketplace, GitHub repository (`gelwuyl/token-weather`), and plugin directory (`token-weather/`) from `token-tax-weather` to `token-weather` (updating the host footer label to `token-weather`).
+- **Slash commands, pane/SVG IDs, and store keys:** Renamed `/ttw-keepwarm`, `/ttw-cache-tax`, and `/ttw-cache-tax-diagnostic` to `/tw-keepwarm`, `/tw-cache-tax`, and `/tw-cache-tax-diagnostic`, pane/SVG IDs from `ttw-*` to `tw-*`, `$.store` keys from `token-tax-weather:*` to `token-weather:*`, and native preview staging (`preview/stage-native.mjs`) to `token-weather-preview` / `/preview-tw-*`.
 
 ## [0.6.1] — 2026-11-26 (Layout polish & live Cache Layout switcher)
 

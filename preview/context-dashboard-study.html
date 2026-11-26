@@ -337,7 +337,7 @@
   <div class="shell">
     <header>
       <h1>Context &amp; Compaction — Sparkline &amp; Trend Relocation Proposals</h1>
-      <p>Design study comparing two ways to move <code>sparkline</code> (expanded from 3 bars to all 12 stored turns in <code>s.history</code>) and <code>trend</code> out of Row 2 and into the <strong>Context and compaction</strong> pane (<code>ttw-context</code>), using only existing <code>Box</code>, <code>Text</code>, and <code>Svg</code> primitives.</p>
+      <p>Design study comparing two ways to move <code>sparkline</code> (expanded from 3 bars to all 12 stored turns in <code>s.history</code>) and <code>trend</code> out of Row 2 and into the <strong>Context and compaction</strong> pane (<code>tw-context</code>), using only existing <code>Box</code>, <code>Text</code>, and <code>Svg</code> primitives.</p>
     </header>
 
     <div class="toolbar" role="region" aria-label="Proposal controls">
@@ -407,7 +407,7 @@
           <h3>Why 12 turns matters</h3>
           <ul>
             <li><code>register.ts</code> already retains <code>HISTORY = 12</code> completed turn readings in <code>s.history</code>, but Row 2 sliced <code>.slice(-3)</code> to fit narrow widths.</li>
-            <li>With 12 bars inside <code>ttw-context</code>, a compaction drop (sawtooth reset) and multi-turn acceleration are immediately visible instead of disappearing after 3 turns.</li>
+            <li>With 12 bars inside <code>tw-context</code>, a compaction drop (sawtooth reset) and multi-turn acceleration are immediately visible instead of disappearing after 3 turns.</li>
             <li>Removing <code>sparkline</code> and <code>trend</code> from Row 2 frees ~18–22 cells on the composer band, eliminating narrow-pane wrapping while keeping <code>&lt;toGo&gt;</code> clickable to open this pane.</li>
           </ul>
         </div>

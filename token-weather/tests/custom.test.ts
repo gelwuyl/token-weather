@@ -22,7 +22,7 @@ const MODEL = 'claude-fable-5'
 const UNCONFIGURED = 'claude-no-such-model'
 const WARM_PROMPT = 'Reply with the single word: warm'
 // The namespace the Custom Mod owns; the Original Mod's bare keys must be ignored.
-const DEADLINE_KEY = 'token-tax-weather:deadline:S1'
+const DEADLINE_KEY = 'token-weather:deadline:S1'
 // The idle footer: what the status line shows while nothing is armed. Before
 // the first turn the engine has told this mod no context, and the line says so.
 const NO_MODEL_FOOTER = 'unarmed · no context yet'
@@ -369,7 +369,7 @@ let nextBandId = 0
 async function bandOf($: Engine, over: { surface?: RenderSurface; hasSurvey?: boolean; isCollapsed?: boolean; isWorking?: boolean; columns?: number } = {}) {
   const surface = over.surface ?? 'desktop'
   const ui = await $.ui.mount({
-    plugin: 'token-tax-weather',
+    plugin: 'token-weather',
     surface,
     component: 'AbovePrompt',
     requestId: `band-${++nextBandId}`,
@@ -455,21 +455,21 @@ describe('warming', () => {
 
   test('session start paints nothing when neither primary command can be claimed', async ($, on) => {
     mock.clock(on, { now: START })
-    const w = world(on, { commands: ['ttw-keepwarm', 'ttw-cache-tax'] })
+    const w = world(on, { commands: ['tw-keepwarm', 'tw-cache-tax'] })
     await $.session.start(session)
     expect(w.status).toEqual([])
   })
 
   test('occupied commands neither paint telemetry nor arm warming', async ($, on) => {
     const clock = mock.clock(on, { now: START })
-    const occupied = ['ttw-keepwarm', 'ttw-cache-tax', 'ttw-cache-tax-diagnostic']
+    const occupied = ['tw-keepwarm', 'tw-cache-tax', 'tw-cache-tax-diagnostic']
     const w = world(on, { commands: occupied })
     on('command.run', ($, e) => ({ text: `Handled by the owner of ${e.command}` }))
     await $.session.start(session)
     await $.prompt.submit(prompt('hi'))
     await $.turn.complete(turn())
     for (const command of occupied) {
-      const result = await $.command.run(run(command, command === 'ttw-keepwarm' ? '6h' : ''))
+      const result = await $.command.run(run(command, command === 'tw-keepwarm' ? '6h' : ''))
       expect(result.text).toBe(`Handled by the owner of ${command}`)
     }
     await clock.advance(2 * HOUR)
@@ -502,7 +502,7 @@ describe('warming', () => {
     await $.session.start(session)
     await $.turn.complete(turn({ usage: usage({ model: UNCONFIGURED }) }))
     expect(w.status.at(-1)).toBe('unarmed · ctx 200.5k · 1 call / cache 200k / 99% · session 200k, 99% hit')
-    const card = await $.command.run(run('ttw-cache-tax', ''))
+    const card = await $.command.run(run('tw-cache-tax', ''))
     expect(card.text).toMatch(/cost        none configured for this model, so no cost can be shown \(n\/a\)/)
   })
 
@@ -519,7 +519,7 @@ describe('warming', () => {
     const w = world(on, { forks: ['unanswered'] })
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('ttw-keepwarm', '6h'))
+    await $.command.run(run('tw-keepwarm', '6h'))
     await clock.advance(50 * MIN + 1)
     await flush()
     expect(w.status.at(-1)).toMatch(/^stopped: /)
@@ -532,7 +532,7 @@ describe('warming', () => {
     const w = world(on, {})
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('ttw-keepwarm', '6h'))
+    await $.command.run(run('tw-keepwarm', '6h'))
     expect(w.status.at(-1)).toBe('ends 7:00pm · ping at 1:50pm · ctx 200.5k · 1 call / cache 200k / 99% · session 200k, 99% hit')
   })
 
@@ -541,7 +541,7 @@ describe('warming', () => {
     const w = world(on, { model: UNCONFIGURED })
     await $.session.start(session)
     await $.turn.complete(turn({ usage: usage({ model: UNCONFIGURED }) }))
-    await $.command.run(run('ttw-keepwarm', '6h'))
+    await $.command.run(run('tw-keepwarm', '6h'))
     expect(w.status.at(-1)).toBe('ends 7:00pm · ping at 1:50pm · ctx 200.5k · 1 call / cache 200k / 99% · session 200k, 99% hit')
   })
 
@@ -553,10 +553,10 @@ describe('warming', () => {
     expect(w.status.at(-1)).toBe('unarmed · no context yet')
     await $.turn.complete(turn())
     expect(w.status.at(-1)).toBe(IDLE_FOOTER)
-    await $.command.run(run('ttw-keepwarm', '6h'))
+    await $.command.run(run('tw-keepwarm', '6h'))
     expect(w.status.at(-1)).toBe('ends 7:00pm · ping at 1:50pm · ctx 200.5k · 1 call / cache 200k / 99% · session 200k, 99% hit')
     await clock.advance(60 * MIN)
-    await $.command.run(run('ttw-keepwarm', 'off'))
+    await $.command.run(run('tw-keepwarm', 'off'))
     expect(w.status.at(-1)).toBe(IDLE_FOOTER)
   })
 
@@ -583,7 +583,7 @@ describe('warming', () => {
     expect(w.forks).toEqual([])
     expect(w.sets.filter(k => k.includes('deadline'))).toEqual([])
     // The pricing label is informational; no warming status may be painted.
-    expect(w.status.join('|')).not.toMatch(/ttw-keepwarm/)
+    expect(w.status.join('|')).not.toMatch(/tw-keepwarm/)
     await clock.advance(12 * HOUR)
     await flush()
     expect(w.forks).toEqual([])
@@ -595,25 +595,25 @@ describe('command registration', () => {
     mock.clock(on, { now: START })
     const w = world(on, { commands: ['keepwarm', 'cache-tax', 'cache-tax-diagnostic'] })
     await $.session.start(session)
-    expect(w.commands.map(c => c.name)).toEqual(['ttw-keepwarm', 'ttw-cache-tax', 'ttw-cache-tax-diagnostic'])
+    expect(w.commands.map(c => c.name)).toEqual(['tw-keepwarm', 'tw-cache-tax', 'tw-cache-tax-diagnostic'])
   })
 
   test('a taken keepwarm name is skipped with an explanation', async ($, on) => {
     mock.clock(on, { now: START })
-    const w = world(on, { commands: ['ttw-keepwarm'] })
+    const w = world(on, { commands: ['tw-keepwarm'] })
     await $.session.start(session)
-    expect(w.commands.map(c => c.name)).toEqual(['ttw-cache-tax', 'ttw-cache-tax-diagnostic'])
-    expect(w.logs.join('\n')).toMatch(/\/ttw-keepwarm is already registered/)
+    expect(w.commands.map(c => c.name)).toEqual(['tw-cache-tax', 'tw-cache-tax-diagnostic'])
+    expect(w.logs.join('\n')).toMatch(/\/tw-keepwarm is already registered/)
   })
 })
 
-describe('/ttw-keepwarm', () => {
+describe('/tw-keepwarm', () => {
   test('bare arms a six-hour window', async ($, on) => {
     mock.clock(on, { now: START })
     const store = new Map<string, unknown>()
     world(on, { store })
     await $.session.start(session)
-    const result = await $.command.run(run('ttw-keepwarm', ''))
+    const result = await $.command.run(run('tw-keepwarm', ''))
     expect(result.text).toMatch(/^keepwarm on for 6h00m, a ping 50m after each idle stretch/)
     expect(store.has(DEADLINE_KEY)).toBe(true)
   })
@@ -622,7 +622,7 @@ describe('/ttw-keepwarm', () => {
     mock.clock(on, { now: START })
     world(on, {})
     await $.session.start(session)
-    const result = await $.command.run(run('ttw-keepwarm', '90m'))
+    const result = await $.command.run(run('tw-keepwarm', '90m'))
     expect(result.text).toMatch(/on for 1h30m/)
   })
 
@@ -630,7 +630,7 @@ describe('/ttw-keepwarm', () => {
     mock.clock(on, { now: START })
     world(on, {})
     await $.session.start(session)
-    const result = await $.command.run(run('ttw-keepwarm', '2h30m'))
+    const result = await $.command.run(run('tw-keepwarm', '2h30m'))
     expect(result.text).toMatch(/keepwarm on for 2h30m/)
   })
 
@@ -638,7 +638,7 @@ describe('/ttw-keepwarm', () => {
     mock.clock(on, { now: START })
     world(on, {})
     await $.session.start(session)
-    const result = await $.command.run(run('ttw-keepwarm', 'soon'))
+    const result = await $.command.run(run('tw-keepwarm', 'soon'))
     expect(result.text).toBe('keepwarm takes a window such as 6h or 90m, or always, off, or status')
   })
 
@@ -646,7 +646,7 @@ describe('/ttw-keepwarm', () => {
     mock.clock(on, { now: START })
     world(on, {})
     await $.session.start(session)
-    const result = await $.command.run(run('ttw-keepwarm', '6h every 2m'))
+    const result = await $.command.run(run('tw-keepwarm', '6h every 2m'))
     expect(result.text).toMatch(/a ping 2m after each idle stretch/)
   })
 
@@ -654,7 +654,7 @@ describe('/ttw-keepwarm', () => {
     mock.clock(on, { now: START })
     world(on, {})
     await $.session.start(session)
-    const result = await $.command.run(run('ttw-keepwarm', '6h every 30s'))
+    const result = await $.command.run(run('tw-keepwarm', '6h every 30s'))
     expect(result.text).toBe('every takes a period of at least 1m')
   })
 
@@ -663,9 +663,9 @@ describe('/ttw-keepwarm', () => {
     const store = new Map<string, unknown>()
     world(on, { store })
     await $.session.start(session)
-    await $.command.run(run('ttw-keepwarm', ''))
+    await $.command.run(run('tw-keepwarm', ''))
     expect(store.has(DEADLINE_KEY)).toBe(true)
-    const result = await $.command.run(run('ttw-keepwarm', 'off'))
+    const result = await $.command.run(run('tw-keepwarm', 'off'))
     expect(result.text).toBe('keepwarm is off')
     expect(store.has(DEADLINE_KEY)).toBe(false)
   })
@@ -674,7 +674,7 @@ describe('/ttw-keepwarm', () => {
     mock.clock(on, { now: START })
     world(on, {})
     await $.session.start(session)
-    const result = await $.command.run(run('ttw-keepwarm', 'status'))
+    const result = await $.command.run(run('tw-keepwarm', 'status'))
     expect(result.text).toBe('keepwarm is off')
   })
 })
@@ -685,7 +685,7 @@ describe('pinging', () => {
     const w = world(on, { forks: [{ read: 200000, write: 0 }] })
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('ttw-keepwarm', '6h'))
+    await $.command.run(run('tw-keepwarm', '6h'))
     await clock.advance(50 * MIN + 1)
     await flush()
     expect(w.forks).toEqual([WARM_PROMPT])
@@ -699,10 +699,10 @@ describe('pinging', () => {
     world(on, { forks: [{ read: 200000, write: 0 }] })
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('ttw-keepwarm', '6h'))
+    await $.command.run(run('tw-keepwarm', '6h'))
     await clock.advance(50 * MIN + 1)
     await flush()
-    const card = await $.command.run(run('ttw-cache-tax', ''))
+    const card = await $.command.run(run('tw-cache-tax', ''))
     expect(card.text).toMatch(/last ping   read 200k from cache, wrote 0, \$0\.0060 \(warm after 50m idle, so the provider's TTL is at least that\)/)
   })
 
@@ -711,14 +711,14 @@ describe('pinging', () => {
     const w = world(on, { forks: [{ read: 0, write: 102800 }] })
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('ttw-keepwarm', '6h'))
+    await $.command.run(run('tw-keepwarm', '6h'))
     await clock.advance(50 * MIN + 1)
     await flush()
     // The ceiling is now 50m and the floor is still nothing, so the midpoint is
     // half of it — and the window is still armed, because the rewrite the ping
     // just paid for has already been paid.
     expect(w.status.at(-1)).toBe('ends 7:00pm · ping at 2:15pm (went at 50m) · ctx 200.5k · 1 call / cache 200k / 99% · session 200k, 99% hit')
-    const card = await $.command.run(run('ttw-cache-tax', ''))
+    const card = await $.command.run(run('tw-cache-tax', ''))
     expect(card.text).toMatch(/last ping   read 0 from cache, wrote 102\.8k, \$0\.0000 \(the cache was gone after 50m idle, so the provider's TTL is under that\)/)
   })
 
@@ -732,7 +732,7 @@ describe('pinging', () => {
     })
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('ttw-keepwarm', '6h'))
+    await $.command.run(run('tw-keepwarm', '6h'))
     await clock.advance(50 * MIN + 1)
     await flush()
     expect(w.status.at(-1)).toContain('ping at 2:15pm (went at 50m)')
@@ -750,7 +750,7 @@ describe('pinging', () => {
     const w = world(on, { forks: [{ read: 0, write: 0 }] })
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('ttw-keepwarm', '6h'))
+    await $.command.run(run('tw-keepwarm', '6h'))
     await clock.advance(50 * MIN + 1)
     await flush()
     // Neither read nor written: this is not a cold cache but an absent one, so
@@ -763,7 +763,7 @@ describe('pinging', () => {
     const w = world(on, { forks: [{ read: 0, write: 102800 }] })
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('ttw-keepwarm', '6h every 1m'))
+    await $.command.run(run('tw-keepwarm', '6h every 1m'))
     await clock.advance(MIN + 1)
     await flush()
     expect(w.status.at(-1)).toMatch(/^stopped: ping read 0, wrote 102\.8k \(\$0\.0000\): the cache was gone after 1m idle, and 1m is the shortest interval, so there is nothing here to keep warm/)
@@ -774,7 +774,7 @@ describe('pinging', () => {
     const w = world(on, { forks: [{ read: 200000, write: 0 }] })
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('ttw-keepwarm', '6h'))
+    await $.command.run(run('tw-keepwarm', '6h'))
     // Before any ping has run there is nothing proved, so the slot is only a time.
     expect(w.status.at(-1)).toContain('ping at 1:50pm ·')
     expect(w.status.at(-1)).not.toContain('held')
@@ -788,7 +788,7 @@ describe('pinging', () => {
     const w = world(on, { forks: ['unanswered'] })
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('ttw-keepwarm', '6h'))
+    await $.command.run(run('tw-keepwarm', '6h'))
     await clock.advance(50 * MIN + 1)
     await flush()
     expect(w.status.at(-1)).toBe('stopped: ping not sent (nothing-to-fork) · ctx 200.5k · 1 call / cache 200k / 99% · session 200k, 99% hit · unarmed')
@@ -883,7 +883,7 @@ describe('the clock the row names', () => {
     const w = world(on, {})
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('ttw-keepwarm', '6h'))
+    await $.command.run(run('tw-keepwarm', '6h'))
     const painted = w.status.at(-1)
     // Ten minutes of idle with the ping still forty minutes out: nothing repaints.
     await clock.advance(10 * MIN)
@@ -899,7 +899,7 @@ describe('the clock the row names', () => {
     const w = world(on, {})
     await $.session.start(session)
     await $.turn.complete(turn())
-    await $.command.run(run('ttw-keepwarm', '6h'))
+    await $.command.run(run('tw-keepwarm', '6h'))
     expect(w.status.at(-1)).toContain('ping at 1:50pm')
     // A turn at 1:20pm re-arms the ping from itself, fifty minutes on.
     await clock.advance(20 * MIN)
@@ -915,7 +915,7 @@ describe('the clock the row names', () => {
     await $.session.start(session)
     await $.turn.complete(turn())
     // Armed at 1:00pm for twelve hours, so it ends at 1:00am the next morning.
-    await $.command.run(run('ttw-keepwarm', '12h'))
+    await $.command.run(run('tw-keepwarm', '12h'))
     expect(w.status.at(-1)).toContain('ends Tue 1:00am')
   })
 })
@@ -929,12 +929,12 @@ describe('user-supplied rates', () => {
     expect(ratesFor(MODEL)).toEqual(RATES[MODEL])
   })
 
-  test('/ttw-cache-tax on a configured model shows all four rates, labeled user-supplied', async ($, on) => {
+  test('/tw-cache-tax on a configured model shows all four rates, labeled user-supplied', async ($, on) => {
     mock.clock(on, { now: START })
     world(on, { model: MODEL })
     await $.session.start(session)
     await $.turn.complete(turn())
-    const result = await $.command.run(run('ttw-cache-tax', ''))
+    const result = await $.command.run(run('tw-cache-tax', ''))
     // The comparison is shown as costs for the context in hand, each against the
     // uncached price, so no per-million rate appears in the card at all.
     expect(result.text).toMatch(/cost        for 200\.5k tokens   no cache \$0\.09 = 100%/)
@@ -958,7 +958,7 @@ describe('user-supplied rates', () => {
     world(on, { model: 'claude-opus-5-5' })
     await $.session.start(session)
     await $.turn.complete(turn({ usage: usage({ model: 'claude-opus-5-5' }) }))
-    const result = await $.command.run(run('ttw-cache-tax', ''))
+    const result = await $.command.run(run('tw-cache-tax', ''))
     expect(result.text).toMatch(/cost        for 200\.5k tokens   no cache \$0\.0070 = 100%/)
     // The Opus read rate is about a seventh of its input rate, which the share
     // makes plain: the cache is a saving here, and the figure says so without a
@@ -971,13 +971,13 @@ describe('user-supplied rates', () => {
     expect(result.text).not.toMatch(/USD\/MTok/)
   })
 
-  test('/ttw-cache-tax on an unconfigured model shows no cost line', async ($, on) => {
+  test('/tw-cache-tax on an unconfigured model shows no cost line', async ($, on) => {
     mock.clock(on, { now: START })
     world(on, { model: UNCONFIGURED })
     await $.session.start(session)
     // The turn's own usage carries the model, so it must be the unconfigured one.
     await $.turn.complete(turn({ usage: usage({ model: UNCONFIGURED }) }))
-    const result = await $.command.run(run('ttw-cache-tax', ''))
+    const result = await $.command.run(run('tw-cache-tax', ''))
     expect(result.text).toMatch(/cost        none configured for this model/)
     expect(result.text).not.toMatch(/cache effect/)
   })
@@ -992,7 +992,7 @@ describe('user-supplied rates', () => {
     const warning = w.status.at(-1) ?? ''
     expect(warning).toMatch(/n\/a/)
     expect(warning).not.toMatch(/NaN|Infinity/)
-    const card = (await $.command.run(run('ttw-cache-tax', ''))).text
+    const card = (await $.command.run(run('tw-cache-tax', ''))).text
     expect(card).not.toMatch(/NaN|Infinity/)
   })
 
@@ -1002,7 +1002,7 @@ describe('user-supplied rates', () => {
       policy: { modelPricing: { multiplier: 1, overrides: {} }, env: { SYNTHETIC_SECRET: 'never-display-this' } },
     } })
     await $.session.start(session)
-    const result = await $.command.run(run('ttw-cache-tax-diagnostic', ''))
+    const result = await $.command.run(run('tw-cache-tax-diagnostic', ''))
     expect(result.text).not.toMatch(/never-display-this|SYNTHETIC_SECRET/)
   })
 })
@@ -1080,7 +1080,7 @@ describe('the band above the prompt', () => {
     world(on, { live: { tokens: 282800 }, rawMax: 512000, categories: liveRows, breakdownTotalTokens: 214610 })
     await $.session.start(session)
     await $.turn.complete(turn())
-    const card = (await $.command.run(run('ttw-cache-tax', ''))).text ?? ''
+    const card = (await $.command.run(run('tw-cache-tax', ''))).text ?? ''
     // 190.7k + 6.4k + 4.8k + 4.5k + 3.9k + 3.3k + 722 + 305 = 214,627 by the rows.
     expect(card).toContain('rows        214,627 tokens by the breakdown\'s own rows (41.9%)')
     expect(card).toContain('context     282,800 tokens')
@@ -1142,7 +1142,7 @@ describe('the band above the prompt', () => {
 
   test('the band is not drawn when both primary command names are occupied', async ($, on) => {
     mock.clock(on, { now: START })
-    world(on, { live: { tokens: 200000 }, rawMax: 362000, commands: ['ttw-keepwarm', 'ttw-cache-tax'] })
+    world(on, { live: { tokens: 200000 }, rawMax: 362000, commands: ['tw-keepwarm', 'tw-cache-tax'] })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
     expect(await bandOf($)).toBe(null)
@@ -1540,7 +1540,7 @@ describe('the band above the prompt', () => {
     // Use the mutable environment answers on each lifecycle event.
     await $.session.start({ ...bandSession, cwd: '/first/alpha' })
     expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  alpha', 'one'])
-    await $.command.run(run('ttw-keepwarm', '6h'))
+    await $.command.run(run('tw-keepwarm', '6h'))
     const beforeTurn = w.invalidations.length
     env.root = '/second/beta'
     env.vcs = gitCopy('/second/beta', 'two')
@@ -1714,7 +1714,7 @@ describe('the cache read is a per-turn quantity, not a size held', () => {
     const band = await bandOf($)
     // The count is what stops `2.2M` reading as a miscount beside a 155.2k context.
     expect(band?.weatherRight).toContain('14 calls / cache 2.2M / 99%')
-    const text = (await $.command.run(run('ttw-cache-tax', ''))).text
+    const text = (await $.command.run(run('tw-cache-tax', ''))).text
     expect(text).toMatch(/cache       2,200,000 tokens served from cache this turn over 14 calls — 99% of the turn's prompt, ≈14 × the 155\.2k context/)
     // The old line claimed a share of context and capped it at 100%; that claim is gone.
     expect(text).not.toMatch(/% of context/)
@@ -1735,7 +1735,7 @@ describe('the cache read is a per-turn quantity, not a size held', () => {
     world(on, { live: { tokens: 200000 } })
     await $.session.start(session)
     await $.turn.complete(turn())
-    const text = (await $.command.run(run('ttw-cache-tax', ''))).text
+    const text = (await $.command.run(run('tw-cache-tax', ''))).text
     expect(text).toMatch(/cache       200,000 tokens served from cache this turn over 1 call — 99% of the turn's prompt\n/)
     // A multiple is only named when the call count explains it; one call cannot.
     expect(text).not.toMatch(/≈1 ×/)
@@ -1748,7 +1748,7 @@ describe('the card reports both surfaces', () => {
     mock.clock(on, { now: START })
     world(on, { live: { tokens: 200000 }, surfaces: ['desktop', 'vscode'] })
     await $.session.start(session)
-    const text = (await $.command.run(run('ttw-cache-tax', ''))).text
+    const text = (await $.command.run(run('tw-cache-tax', ''))).text
     expect(text).toMatch(/surfaces    captured vscode · live desktop, vscode/)
   })
 
@@ -1756,7 +1756,7 @@ describe('the card reports both surfaces', () => {
     mock.clock(on, { now: START })
     world(on, { live: { tokens: 200000 }, surfaces: [] })
     await $.session.start({ ...session, surface: null })
-    const text = (await $.command.run(run('ttw-cache-tax', ''))).text
+    const text = (await $.command.run(run('tw-cache-tax', ''))).text
     expect(text).toMatch(/surfaces    captured \(none\) · live \(none\)/)
   })
 })
@@ -1874,10 +1874,10 @@ describe('status-line notices', () => {
 
   test('the command-name clash stays a transcript line, never a status notice', async ($, on) => {
     mock.clock(on, { now: START })
-    const w = world(on, { commands: ['ttw-keepwarm'] })
+    const w = world(on, { commands: ['tw-keepwarm'] })
     await $.session.start(session)
     // The setup diagnostic is read back later, so it keeps to the transcript.
-    expect(w.logs.join('\n')).toMatch(/\/ttw-keepwarm is already registered/)
+    expect(w.logs.join('\n')).toMatch(/\/tw-keepwarm is already registered/)
     expect(w.status.join('\n')).not.toMatch(/already registered/)
   })
 })
@@ -1900,7 +1900,7 @@ describe('the line the band frees', () => {
     const w = world(on, { live: { tokens: 200000 }, rawMax: 362000 })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    await $.command.run(run('ttw-keepwarm', '6h'))
+    await $.command.run(run('tw-keepwarm', '6h'))
     expect(w.status.at(-1)).toBe('on · ends 7:00pm · ping at 1:50pm · session 200k, 99% hit')
   })
 
@@ -1909,7 +1909,7 @@ describe('the line the band frees', () => {
     const w = world(on, { live: { tokens: 200000 }, rawMax: 362000 })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    await $.command.run(run('ttw-keepwarm', '6h'))
+    await $.command.run(run('tw-keepwarm', '6h'))
     await clock.advance(51 * MIN)
     await flush()
     expect(w.status.at(-1)).toBe(
@@ -1938,7 +1938,7 @@ describe('the session read total', () => {
     await $.session.start(session)
     await $.turn.complete(turn())
     await $.turn.complete(turn())
-    const card = await $.command.run(run('ttw-cache-tax', ''))
+    const card = await $.command.run(run('tw-cache-tax', ''))
     // Two turns of the fixture's 200k read each.
     expect(card.text).toMatch(/usage       400,000 tokens served from cache over 2 turns since \/clear/)
   })
@@ -1948,7 +1948,7 @@ describe('the session read total', () => {
     world(on, { live: { tokens: 200000 } })
     await $.session.start(session)
     await $.turn.complete(turn())
-    const card = await $.command.run(run('ttw-cache-tax', ''))
+    const card = await $.command.run(run('tw-cache-tax', ''))
     expect(card.text).toMatch(/over 1 turn since \/clear/)
   })
 
@@ -1993,7 +1993,7 @@ describe('the session read total', () => {
     await $.session.start(session)
     await $.turn.complete(turn())
     await $.session.end({ reason: 'clear', sessionId: 'S1', resume: {} as any })
-    const card = await $.command.run(run('ttw-cache-tax', ''))
+    const card = await $.command.run(run('tw-cache-tax', ''))
     expect(card.text).not.toMatch(/usage/)
     expect(card.text).not.toMatch(/session read/)
   })
@@ -2013,13 +2013,13 @@ describe('approved band and status split', () => {
     expect(band?.weatherLeft).toBe('☂  Showers  200k / 362k (55%)  ·  142k (39.2%) to go')
     expect(band?.weatherRight).toBe('1 call / cache 200k / 99%')
     // No warming state, ping, money, sparkline, trend, or hints in band
-    expect(band?.text).not.toMatch(/ttw-keepwarm|ping|left|\$|\/ttw-keepwarm|\/ttw-cache-tax|steady|[▁▂▃▄▅▆▇█]/)
+    expect(band?.text).not.toMatch(/tw-keepwarm|ping|left|\$|\/tw-keepwarm|\/tw-cache-tax|steady|[▁▂▃▄▅▆▇█]/)
 
     // 2. Status unarmed: unarmed · session <tokens>, <hit>% hit
     expect(w.status.at(-1)).toBe('unarmed · session 400k, 99% hit')
 
     // 3. Status armed: on · ends <clock> · [ping] · session <tokens>, <hit>% hit
-    await $.command.run(run('ttw-keepwarm', '6h'))
+    await $.command.run(run('tw-keepwarm', '6h'))
     expect(w.status.at(-1)).toBe('on · ends 7:00pm · ping at 1:50pm · session 400k, 99% hit')
     // Separate state and time with middot not comma
     expect(w.status.at(-1)).not.toContain('keepwarm on,')
@@ -2037,7 +2037,7 @@ describe('approved band and status split', () => {
     await $.turn.complete(turn())
     const band = await bandOf($, { columns: 120 })
     expect(band?.text).not.toContain('▲ +55.1k')
-    const pane = await paneOf($, 'ttw-context')
+    const pane = await paneOf($, 'tw-context')
     const traj = findByKey(pane.tree, 'ctx-traj')
     expect(pane.text).toContain('▲ +55.1k')
     expect(pane.text).toContain('avg +55.1k/turn')
@@ -2055,7 +2055,7 @@ describe('approved band and status split', () => {
     await $.turn.complete(turn())
     const band = await bandOf($, { columns: 120 })
     expect(band?.text).not.toContain('▼ 55.1k')
-    const pane = await paneOf($, 'ttw-context')
+    const pane = await paneOf($, 'tw-context')
     const traj = findByKey(pane.tree, 'ctx-traj')
     expect(pane.text).toContain('▼ 55.1k')
     expect(textElements(traj).map(el => ({ text: shownText(el), color: el.props?.color }))).toContainEqual({ text: '▼ 55.1k', color: '#ace0b6' })
@@ -2073,7 +2073,7 @@ describe('approved band and status split', () => {
     await $.turn.complete(turn())
     const band = await bandOf($, { columns: 120 })
     expect(band?.text).not.toContain('▲ +5k')
-    const pane = await paneOf($, 'ttw-context')
+    const pane = await paneOf($, 'tw-context')
     const traj = findByKey(pane.tree, 'ctx-traj')
     expect(pane.text).toContain('▲ +5k')
     expect(textElements(traj).map(el => ({ text: shownText(el), color: el.props?.color }))).toContainEqual({ text: '▲ +5k', color: '#f4a8b0' })
@@ -2090,7 +2090,7 @@ describe('approved band and status split', () => {
     await $.turn.complete(turn())
     const band = await bandOf($, { columns: 120 })
     expect(band?.text).not.toContain('steady')
-    const pane = await paneOf($, 'ttw-context')
+    const pane = await paneOf($, 'tw-context')
     const traj = findByKey(pane.tree, 'ctx-traj')
     expect(pane.text).toContain('steady')
     expect(textElements(traj).filter(el => el.props?.color).map(shownText)).not.toContain('steady')
@@ -2110,14 +2110,14 @@ describe('approved band and status split', () => {
     const band = await bandOf($, { columns: 120 })
     expect(band?.text).not.toMatch(/[▁▂▃▄▅▆▇█]/)
 
-    const desktopPane = await paneOf($, 'ttw-context', { surface: 'desktop' })
+    const desktopPane = await paneOf($, 'tw-context', { surface: 'desktop' })
     expect(desktopPane.text).toContain('Trajectory (12/12 turns)')
     expect(desktopPane.text).toContain('▲ +15k')
     expect(desktopPane.text).toContain('avg +15k/turn')
     expect(JSON.stringify(findByKey(desktopPane.tree, 'ctx-traj'))).toContain('viewBox=\\"0 0 1000 34\\"')
     await desktopPane.unmount()
 
-    const termPane = await paneOf($, 'ttw-context', { surface: 'terminal' })
+    const termPane = await paneOf($, 'tw-context', { surface: 'terminal' })
     const termTraj = findByKey(termPane.tree, 'ctx-traj')
     expect(textElements(termTraj).map(shownText).some(t => /^[▁▂▃▄▅▆▇█]{12}$/.test(t))).toBe(true)
     expect(textElements(termTraj).map(el => ({ text: shownText(el), color: el.props?.color }))).toContainEqual({ text: '▲ +15k', color: 'yellow' })
@@ -2136,7 +2136,7 @@ describe('approved band and status split', () => {
     // The distance follows the history, so the fill is no longer beside it.
     expect(band?.text).toContain('142k (39.2%) to go')
     expect(band?.text).not.toContain('136.6k')
-    const card = (await $.command.run(run('ttw-cache-tax', ''))).text
+    const card = (await $.command.run(run('tw-cache-tax', ''))).text
     expect(card).toMatch(/free        136,600 tokens left in the window \(37\.7%\)/)
   })
 
@@ -2188,7 +2188,7 @@ describe('approved band and status split', () => {
     expect(band?.text).not.toMatch(/[-+]\$/)
     expect(w.status.at(-1)).toBe('unarmed · session 200k, 99% hit')
 
-    await $.command.run(run('ttw-keepwarm', '6h'))
+    await $.command.run(run('tw-keepwarm', '6h'))
     expect(w.status.at(-1)).toBe('on · ends 7:00pm · ping at 1:50pm · session 200k, 99% hit')
   })
 
@@ -2241,7 +2241,7 @@ describe('approved band and status split', () => {
     expect(band?.text).toBe('☀  Clear  0 / 362k (0%)')
     expect(band?.text).not.toContain('cache')
     expect(band?.text).not.toContain('usage')
-    expect(band?.text).not.toMatch(/ttw-keepwarm|ping|left|\$|\/ttw-keepwarm|\/ttw-cache-tax/)
+    expect(band?.text).not.toMatch(/tw-keepwarm|ping|left|\$|\/tw-keepwarm|\/tw-cache-tax/)
     // Effect is omitted when ctx is 0
     expect(w.status.at(-1)).toBe(NO_CONTEXT_HINT_FOOTER)
   })
@@ -2259,7 +2259,7 @@ describe('approved band and status split', () => {
     // The session total is on the status line, not the band.
     expect(band?.text).not.toContain('session')
 
-    const card = await $.command.run(run('ttw-cache-tax', ''))
+    const card = await $.command.run(run('tw-cache-tax', ''))
     expect(card.text).toMatch(/cache       none served from cache over 1 call — the last turn reported nothing/)
   })
 })
@@ -2316,7 +2316,7 @@ describe('waterline and mid-turn step updates (T7)', () => {
     await callStep($, 0)
     await $.turn.complete(turn({ usage: usage({ cache_read_input_tokens: 0, cache_creation_input_tokens: 50000 }) }))
     expect(w.status.at(-1)).not.toContain('cold write')
-    const card = (await $.command.run(run('ttw-cache-tax', ''))).text ?? ''
+    const card = (await $.command.run(run('tw-cache-tax', ''))).text ?? ''
     expect(card).toContain('0 cold writes paid')
   })
 
@@ -2345,9 +2345,9 @@ describe('waterline and mid-turn step updates (T7)', () => {
     const workingSvg = String(working?.svgs[0]?.source ?? '')
     expect(workingSvg).toContain('@keyframes sweep')
     expect(workingSvg).toContain('@keyframes pulse')
-    expect(workingSvg).toContain('<linearGradient id="ttw-sweep"')
-    expect(workingSvg).toContain('<g clip-path="url(#ttw-fill)"><rect class="s"')
-    expect(workingSvg).toContain('fill="url(#ttw-sweep)"')
+    expect(workingSvg).toContain('<linearGradient id="tw-sweep"')
+    expect(workingSvg).toContain('<g clip-path="url(#tw-fill)"><rect class="s"')
+    expect(workingSvg).toContain('fill="url(#tw-sweep)"')
   })
 
   test('terminal surface falls back to Box/Text waterline without Svg or hex background washes', async ($, on) => {
@@ -2671,11 +2671,11 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
 
 async function paneOf(
   $: Engine,
-  id: 'ttw-context' | 'ttw-background' | 'ttw-cache',
+  id: 'tw-context' | 'tw-background' | 'tw-cache',
   over: { surface?: RenderSurface; placement?: 'dock' | 'inline' | 'widget'; columns?: number } = {},
 ) {
   const ui = await $.ui.mount({
-    plugin: 'token-tax-weather',
+    plugin: 'token-weather',
     surface: over.surface ?? 'desktop',
     component: 'Pane',
     requestId: id,
@@ -2737,9 +2737,9 @@ describe('interactive panes (T9)', () => {
 
     const band = await bandOf($)
     await band?.press('weather-headroom')
-    expect(w.openedPanes).toEqual([{ id: 'ttw-context', title: 'Context and compaction' }])
+    expect(w.openedPanes).toEqual([{ id: 'tw-context', title: 'Context and compaction' }])
 
-    const pane = await paneOf($, 'ttw-context')
+    const pane = await paneOf($, 'tw-context')
     expect(pane.text).toContain('428.9k / 512k (84%)')
     expect(pane.text).toContain('63.1k (12.3%) to auto-compact')
     expect(pane.text).toContain('Cycle #1 · since load')
@@ -2757,7 +2757,7 @@ describe('interactive panes (T9)', () => {
     expect(pane.text).toContain('never runs /compact')
     // Single stacked proportional bar renders one segmented Svg plus legend rows in left-to-right bar order.
     const treeJson = JSON.stringify(pane.tree)
-    expect(treeJson).toContain('ttw-cycle-clip')
+    expect(treeJson).toContain('tw-cycle-clip')
     expect(treeJson).toContain('#3987e5')
     expect(treeJson).toContain('#d95926')
     expect(treeJson.indexOf('#3987e5')).toBeLessThan(treeJson.indexOf('#d95926'))
@@ -2780,22 +2780,22 @@ describe('interactive panes (T9)', () => {
     expect(afterCompact.text).toContain('400k')
 
     await pane.press('ctx-close')
-    expect(w.closedPanes).toEqual(['ttw-context'])
+    expect(w.closedPanes).toEqual(['tw-context'])
     await pane.unmount()
 
     // Terminal surface renders cleanly without Svg.
-    const termPane = await paneOf($, 'ttw-context', { surface: 'terminal' })
+    const termPane = await paneOf($, 'tw-context', { surface: 'terminal' })
     expect(termPane.text).toContain('222.9k / 512k (44%)')
     expect(termPane.text).toContain('Session token breakdown')
     await termPane.unmount()
 
-    const widget = await paneOf($, 'ttw-context', { placement: 'widget' })
+    const widget = await paneOf($, 'tw-context', { placement: 'widget' })
     expect(widget.text).toContain('222.9k / 512k (44%)')
     await widget.unmount()
 
     // /clear resets both cycle and session token totals.
     await $.session.end({ reason: 'clear', sessionId: 'S1', resume: {} as any })
-    const cleared = await paneOf($, 'ttw-context')
+    const cleared = await paneOf($, 'tw-context')
     expect(cleared.text).toContain('Cycle #1 · since load')
     expect(cleared.text).toContain('0 observed main turns')
     await cleared.unmount()
@@ -2856,9 +2856,9 @@ describe('interactive panes (T9)', () => {
 
     const band = await bandOf($)
     await band?.press('env-bg')
-    expect(w.openedPanes).toEqual([{ id: 'ttw-background', title: 'Background tasks' }])
+    expect(w.openedPanes).toEqual([{ id: 'tw-background', title: 'Background tasks' }])
 
-    const pane = await paneOf($, 'ttw-background')
+    const pane = await paneOf($, 'tw-background')
     expect(pane.text).toContain('Running 2')
     expect(pane.text).toContain('Inspect hooks')
     expect(pane.text).toContain('judge · Opus 5 · running')
@@ -2881,10 +2881,10 @@ describe('interactive panes (T9)', () => {
     expect(collapsed).not.toContain('Stage B judge audit against PLAN.md')
 
     await pane.press('bg-close')
-    expect(w.closedPanes).toEqual(['ttw-background'])
+    expect(w.closedPanes).toEqual(['tw-background'])
     await pane.unmount()
 
-    const widget = await paneOf($, 'ttw-background', { placement: 'widget' })
+    const widget = await paneOf($, 'tw-background', { placement: 'widget' })
     expect(widget.text).toContain('Background 1/1 | 1/1')
     await widget.unmount()
   })
@@ -2927,7 +2927,7 @@ describe('interactive panes (T9)', () => {
 
     const band = await bandOf($)
     await band?.press('env-bg')
-    const pane = await paneOf($, 'ttw-background')
+    const pane = await paneOf($, 'tw-background')
     expect(pane.text).toContain('Running 2')
     expect(pane.text).toContain('Run plugin tests')
     expect(pane.text).toContain('6s')
@@ -3001,19 +3001,19 @@ describe('interactive panes (T9)', () => {
 
     const band = await bandOf($)
     await band?.press('band-cache')
-    expect(w.openedPanes).toEqual([{ id: 'ttw-cache', title: 'Cache' }])
+    expect(w.openedPanes).toEqual([{ id: 'tw-cache', title: 'Cache' }])
     expect(w.forks).toEqual([])
     expect(w.status.at(-1)).toBe('unarmed · session 200k, 99% hit')
 
     // Live context and last-turn cache summary appear immediately on open, with 3 structured rows.
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     expect(pane.text).toContain('Context: 200k / 512k (39%) · 1 call / cache 200k / 99%')
     expect(pane.text).toContain('View cache report')
-    expect(pane.text).toContain('/ttw-cache-tax')
+    expect(pane.text).toContain('/tw-cache-tax')
     expect(pane.text).toContain('Check pricing sources')
-    expect(pane.text).toContain('/ttw-cache-tax-diagnostic')
+    expect(pane.text).toContain('/tw-cache-tax-diagnostic')
     expect(pane.text).toContain('Keep the cache warm')
-    expect(pane.text).toContain('/ttw-keepwarm')
+    expect(pane.text).toContain('/tw-keepwarm')
 
     await pane.press('cache-report')
     expect((await pane.read()).text).toContain('200,000 tokens served from cache this turn')
@@ -3043,7 +3043,7 @@ describe('interactive panes (T9)', () => {
     await pane.press('cache-close')
     await pane.unmount()
     await band?.press('band-cache')
-    const afterClose = await paneOf($, 'ttw-cache')
+    const afterClose = await paneOf($, 'tw-cache')
     expect(afterClose.buttons.map(b => b.key)).not.toContain('cache-warm-confirm')
 
     // Review warming -> Confirm arm arms the selected 90m window, then Turn off disarms.
@@ -3057,19 +3057,19 @@ describe('interactive panes (T9)', () => {
     await afterClose.press('cache-close')
     await afterClose.unmount()
 
-    const widget = await paneOf($, 'ttw-cache', { placement: 'widget' })
+    const widget = await paneOf($, 'tw-cache', { placement: 'widget' })
     expect(widget.text).toContain('Unarmed · session 200k, 99% hit')
     await widget.unmount()
 
     // Reopening Cache clears stale output and confirmation state.
     await band?.press('band-cache')
-    const reopened = await paneOf($, 'ttw-cache')
+    const reopened = await paneOf($, 'tw-cache')
     expect(reopened.text).not.toContain('keepwarm is off')
     await reopened.press('cache-close')
     await reopened.unmount()
 
     // Terminal surface renders the same 3-row Cache pane without Svg.
-    const termPane = await paneOf($, 'ttw-cache', { surface: 'terminal' })
+    const termPane = await paneOf($, 'tw-cache', { surface: 'terminal' })
     expect(termPane.text).toContain('View cache report')
     expect(termPane.text).toContain('Keep the cache warm')
     await termPane.unmount()
@@ -3107,9 +3107,9 @@ describe('interactive panes (T9)', () => {
         close: async () => {},
       },
     }
-    const cacheHook = hooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'ttw-cache')
+    const cacheHook = hooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'tw-cache')
     expect(cacheHook).toBeDefined()
-    const renderCache = () => cacheHook!.fn(fake$, { surface: 'desktop', component: 'Pane', requestId: 'ttw-cache', props: { placement: 'dock' } })
+    const renderCache = () => cacheHook!.fn(fake$, { surface: 'desktop', component: 'Pane', requestId: 'tw-cache', props: { placement: 'dock' } })
     const findEl = (node: any, type: string, key: string): any => {
       if (!node || typeof node !== 'object') return undefined
       if (node.type === type && node.props?.key === key) return node
@@ -3189,9 +3189,9 @@ describe('interactive panes (T9)', () => {
       },
       ui: { resolve: () => fakeUi, status: () => {}, invalidate: () => {}, close: async () => {} },
     }
-    const asyncCacheHook = asyncHooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'ttw-cache')!
+    const asyncCacheHook = asyncHooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'tw-cache')!
     const asyncClearHook = asyncHooks.find(h => h.event === 'session.end')!
-    const renderAsyncCache = () => asyncCacheHook.fn(async$, { surface: 'desktop', component: 'Pane', requestId: 'ttw-cache', props: { placement: 'dock' } })
+    const renderAsyncCache = () => asyncCacheHook.fn(async$, { surface: 'desktop', component: 'Pane', requestId: 'tw-cache', props: { placement: 'dock' } })
     await findEl(renderAsyncCache(), 'Button', 'cache-warm-review').props.onPress()
     const pendingConfirm = findEl(renderAsyncCache(), 'Button', 'cache-warm-confirm').props.onPress()
     sid = 'S2'
@@ -3207,7 +3207,7 @@ describe('interactive panes (T9)', () => {
     await findEl(renderAsyncCache(), 'Select', 'cache-win-select').props.onSelect('90m')
     releaseClock()
     await pending6hConfirm
-    expect(asyncWrites).toEqual([{ key: 'token-tax-weather:deadline:S2', value: START + 6 * HOUR }])
+    expect(asyncWrites).toEqual([{ key: 'token-weather:deadline:S2', value: START + 6 * HOUR }])
   })
 
   test('headroom button is underlined, /compact refreshes context immediately, and prompt.submit catches out-of-band compaction', async ($, on) => {
@@ -3277,7 +3277,7 @@ describe('interactive panes (T9)', () => {
 
     // CommandOutput for compact upgrades the cycle label to manual without double-incrementing Cycle #2.
     const cmdOut = await $.ui.mount({
-      plugin: 'token-tax-weather',
+      plugin: 'token-weather',
       surface: 'desktop',
       component: 'CommandOutput',
       requestId: 'cmd-compact-1',
@@ -3288,7 +3288,7 @@ describe('interactive panes (T9)', () => {
     await cmdOut.unmount()
 
     await (await bandOf($))?.press('weather-headroom')
-    const paneAfterMeasure = await paneOf($, 'ttw-context')
+    const paneAfterMeasure = await paneOf($, 'tw-context')
     expect(paneAfterMeasure.text).toContain('82.2k / 512k (16%)')
     expect(paneAfterMeasure.text).toContain('Cycle #2 · manual /compact (-420.5k)')
     expect(paneAfterMeasure.text).toContain('Counter reset after compaction')
@@ -3304,7 +3304,7 @@ describe('interactive panes (T9)', () => {
     await (await bandOf($))?.press('weather-headroom')
     const syncedBand = await bandOf($)
     expect(syncedBand?.text).toContain('150k / 512k (29%)')
-    const syncedPane = await paneOf($, 'ttw-context')
+    const syncedPane = await paneOf($, 'tw-context')
     expect(syncedPane.text).toContain('150k / 512k (29%)')
     expect(syncedPane.text).toContain('Cycle #3')
     await syncedPane.press('ctx-close')
@@ -3351,23 +3351,23 @@ describe('interactive panes (T9)', () => {
     // First click opens each pane; second click while shown closes it; clicking a hidden tab brings it to front.
     const band = await bandOf($)
     await band?.press('weather-headroom')
-    expect(w.openedPanes.at(-1)?.id).toBe('ttw-context')
+    expect(w.openedPanes.at(-1)?.id).toBe('tw-context')
     await band?.press('weather-headroom')
-    expect(w.closedPanes.at(-1)).toBe('ttw-context')
+    expect(w.closedPanes.at(-1)).toBe('tw-context')
 
     await band?.press('env-bg')
-    expect(w.openedPanes.at(-1)?.id).toBe('ttw-background')
+    expect(w.openedPanes.at(-1)?.id).toBe('tw-background')
     await band?.press('band-cache')
-    expect(w.openedPanes.at(-1)?.id).toBe('ttw-cache')
+    expect(w.openedPanes.at(-1)?.id).toBe('tw-cache')
     // Background is now a hidden tab behind Cache -> clicking Background brings it to front instead of closing it.
     await band?.press('env-bg')
-    expect(w.openedPanes.at(-1)?.id).toBe('ttw-background')
+    expect(w.openedPanes.at(-1)?.id).toBe('tw-background')
     // Clicking Background again while shown closes it.
     await band?.press('env-bg')
-    expect(w.closedPanes.at(-1)).toBe('ttw-background')
+    expect(w.closedPanes.at(-1)).toBe('tw-background')
     // Cache is now shown again -> clicking Cache closes it.
     await band?.press('band-cache')
-    expect(w.closedPanes.at(-1)).toBe('ttw-cache')
+    expect(w.closedPanes.at(-1)).toBe('tw-cache')
 
     // When $.session.usage().context.tokens updates mid-turn, turn.step uses it instead of inflated stepCtx.
     live.tokens = 180000
@@ -3460,7 +3460,7 @@ describe('interactive panes (T9)', () => {
     await $.turn.complete(turn({ usage: usage({ input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 120 }) }))
     expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(fullCallsBeforeStep + 1)
     expect((await bandOf($))?.weatherLeft).toContain('218k / 512k (43%)')
-    const pane = await paneOf($, 'ttw-context')
+    const pane = await paneOf($, 'tw-context')
     await pane.press('ctx-toggle-turns')
     expect((await pane.read()).text).toContain('T1 · +4.5k')
     await pane.unmount()
@@ -3503,7 +3503,7 @@ describe('Stage B correctness races', () => {
 
   // 1. Warming lifecycle ---------------------------------------------------------
 
-  test('/ttw-keepwarm off during an arm whose deadline write is still pending leaves nothing armed or persisted', async ($, on) => {
+  test('/tw-keepwarm off during an arm whose deadline write is still pending leaves nothing armed or persisted', async ($, on) => {
     const clock = mock.clock(on, { now: START })
     const store = new Map<string, unknown>()
     const held = heldDeadlineWrite()
@@ -3512,9 +3512,9 @@ describe('Stage B correctness races', () => {
     await $.turn.complete(turn())
 
     held.hold.on = true
-    const arming = $.command.run(run('ttw-keepwarm', '6h'))
+    const arming = $.command.run(run('tw-keepwarm', '6h'))
     await flush()
-    const off = await $.command.run(run('ttw-keepwarm', 'off'))
+    const off = await $.command.run(run('tw-keepwarm', 'off'))
     expect(off).toEqual({ text: 'keepwarm is off' })
     held.hold.on = false
     held.open()
@@ -3539,7 +3539,7 @@ describe('Stage B correctness races', () => {
     await $.turn.complete(turn())
 
     held.hold.on = true
-    const arming = $.command.run(run('ttw-keepwarm', '6h'))
+    const arming = $.command.run(run('tw-keepwarm', '6h'))
     await flush()
     await $.session.end({ reason: 'logout', sessionId: 'S1', resume: {} as any })
     held.hold.on = false
@@ -3553,21 +3553,21 @@ describe('Stage B correctness races', () => {
     expect(w.forks).toEqual([])
   })
 
-  test('/ttw-keepwarm off during a confirmed Cache pane arm cannot be overtaken by it', async ($, on) => {
+  test('/tw-keepwarm off during a confirmed Cache pane arm cannot be overtaken by it', async ($, on) => {
     const clock = mock.clock(on, { now: START })
     const store = new Map<string, unknown>()
     const held = heldDeadlineWrite()
     const w = world(on, { store, ...envWorld, beforeStoreSet: held.beforeStoreSet })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     await pane.select('cache-win-select', '90m')
     await pane.press('cache-warm-review')
 
     held.hold.on = true
     const confirming = pane.press('cache-warm-confirm')
     await settle()
-    await $.command.run(run('ttw-keepwarm', 'off'))
+    await $.command.run(run('tw-keepwarm', 'off'))
     held.hold.on = false
     held.open()
     await confirming
@@ -3586,16 +3586,16 @@ describe('Stage B correctness races', () => {
     await $.session.start(bandSession)
     await $.turn.complete(turn())
     await (await bandOf($))?.press('band-cache')
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     await pane.press('cache-warm-review')
     expect((await pane.read()).buttons.map(b => b.key)).toContain('cache-warm-confirm')
 
     // Neither the pane's own Close nor a duration change: the band's second click closes it.
     await (await bandOf($))?.press('band-cache')
-    expect(w.closedPanes).toEqual(['ttw-cache'])
+    expect(w.closedPanes).toEqual(['tw-cache'])
     await pane.unmount()
     // Drawn afresh from what the mod holds, with no reopen to clear it.
-    const redrawn = await paneOf($, 'ttw-cache')
+    const redrawn = await paneOf($, 'tw-cache')
     expect(redrawn.buttons.map(b => b.key)).not.toContain('cache-warm-confirm')
     await redrawn.unmount()
   })
@@ -3686,7 +3686,7 @@ describe('Stage B correctness races', () => {
     await opening
     await settle()
 
-    const pane = await paneOf($, 'ttw-background')
+    const pane = await paneOf($, 'tw-background')
     expect(pane.text).not.toContain('Old conversation test run')
   })
 
@@ -3710,7 +3710,7 @@ describe('Stage B correctness races', () => {
     expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(fullsBefore + 1)
     expect((await bandOf($))?.weatherLeft).toContain('218k / 512k (43%)')
     expect((await bandOf($))?.weatherLeft).not.toContain('600k')
-    const pane = await paneOf($, 'ttw-context')
+    const pane = await paneOf($, 'tw-context')
     await pane.press('ctx-toggle-turns')
     const text = (await pane.read()).text
     expect(text).toContain('T1 · +4.5k')
@@ -3738,7 +3738,7 @@ describe('Stage B correctness races', () => {
     await $.prompt.submit(prompt('keep going'))
     expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(1)
     expect((await bandOf($))?.weatherLeft).toContain('213.5k / 512k (42%)')
-    const pane = await paneOf($, 'ttw-context')
+    const pane = await paneOf($, 'tw-context')
     expect((await pane.read()).text).toContain('Cycle #1 · since load')
 
     // The summary itself halving is genuine shrink evidence, and still needs no full call.
@@ -3784,7 +3784,7 @@ describe('Stage B correctness races', () => {
     const band = await bandOf($)
     await band?.press('env-bg')
 
-    const pane = await paneOf($, 'ttw-background')
+    const pane = await paneOf($, 'tw-background')
     const lines = pane.text.split('\n')
     expect(pane.text).toContain('▾ Finished 5')
     expect(pane.text).not.toContain('Launch unreported')
@@ -3809,7 +3809,7 @@ describe('Stage B correctness races', () => {
     await flush()
 
     await (await bandOf($))?.press('env-bg')
-    const pane = await paneOf($, 'ttw-background')
+    const pane = await paneOf($, 'tw-background')
     expect(pane.text).not.toContain('Live async audit')
     await pane.unmount()
   })
@@ -3837,7 +3837,7 @@ describe('Stage B correctness races', () => {
 
     test('keeps ticking past 300 ticks while the pane is up and work is running', async ($, on) => {
       const { w, tick } = await runningBash($, on)
-      const pane = await paneOf($, 'ttw-background')
+      const pane = await paneOf($, 'tw-background')
       await tick(300)
       const at300 = w.invalidations.length
       await tick(5)
@@ -3865,8 +3865,8 @@ describe('Stage B correctness races', () => {
       expect(w.invalidations.length).toBe(settled)
 
       // Host switches back to the Background tab without pressing the band button.
-      w.showPane('ttw-background')
-      const pane = await paneOf($, 'ttw-background')
+      w.showPane('tw-background')
+      const pane = await paneOf($, 'tw-background')
       await tick(3)
       expect(w.invalidations.length - settled).toBeGreaterThanOrEqual(3)
       expect((await pane.read()).text).toContain('13s')
@@ -3877,7 +3877,7 @@ describe('Stage B correctness races', () => {
       const { w, tick } = await runningBash($, on)
       await tick(3)
       await (await bandOf($))?.press('env-bg')
-      expect(w.closedPanes).toEqual(['ttw-background'])
+      expect(w.closedPanes).toEqual(['tw-background'])
       const settled = w.invalidations.length
       await tick(10)
       expect(w.invalidations.length).toBe(settled)
@@ -3978,7 +3978,7 @@ describe('Stage B correctness races', () => {
 })
 
 describe('live Layout switcher in the Cache pane (T11)', () => {
-  const LAYOUT_KEY = 'token-tax-weather:layout:S1'
+  const LAYOUT_KEY = 'token-weather:layout:S1'
   const envWorld = {
     live: { tokens: 200000 },
     rawMax: 512000,
@@ -4004,7 +4004,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     const w = world(on, { ...envWorld, platform: 'windows' })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
 
     // The Select offers exactly the three agreed options and starts on Auto.
     expect(layoutProps(pane)).toMatchObject({
@@ -4043,7 +4043,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     world(on, { ...envWorld, platform: 'macos' })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     expect(keysOf(await bandOf($))).toEqual(MACOS_ROW2)
 
     await pane.select('cache-layout-select', 'show')
@@ -4061,7 +4061,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     world(on, { ...envWorld, platform: 'windows' })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     expect(rowText(pane)).toContain('Auto · windows -> Row 1 + Row 2')
     const node = textElements(findByKey(pane.tree, 'cache-row-layout')).find(t => shownText(t).startsWith('Auto'))
     expect(node?.props).toMatchObject({ dimColor: true, size: 'footnote' })
@@ -4076,7 +4076,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     await settle()
     expect(rowText(await pane.read())).toContain('Override: Windows (Row 1 + Row 2)')
     // The existing rows keep their mono command subtitles.
-    const report = textElements(findByKey(hidden.tree, 'cache-row-report')).find(t => shownText(t) === '/ttw-cache-tax')
+    const report = textElements(findByKey(hidden.tree, 'cache-row-report')).find(t => shownText(t) === '/tw-cache-tax')
     expect(report?.props).toMatchObject({ mono: true, color: 'suggestion' })
     await pane.unmount()
   })
@@ -4086,7 +4086,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     world(on, { ...envWorld, platform: 'macos' })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     expect(rowText(pane)).toContain('Auto · macOS (Row 2 + Cache)')
     await pane.unmount()
   })
@@ -4096,7 +4096,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     world(on, { ...envWorld, platform: 'windows' })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     expect(rowText(pane)).toContain('Auto · config hide (Row 2 + Cache)')
     expect(keysOf(await bandOf($))).toEqual(MACOS_ROW2)
 
@@ -4116,7 +4116,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     world(on, { ...envWorld, platform: 'macos' })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     expect(rowText(pane)).toContain('Auto · config show (Row 1 + Row 2)')
     expect(keysOf(await bandOf($))).toEqual(WINDOWS_ROW1)
 
@@ -4136,7 +4136,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     const w = world(on, { ...envWorld, platform: 'windows', store })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
 
     await pane.select('cache-layout-select', 'hide')
     await settle()
@@ -4163,7 +4163,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     const band = await bandOf($)
     expect(keysOf(band)).toEqual(MACOS_ROW2)
     expect(findByKey(band?.tree, 'env-row')).toBeUndefined()
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     expect(layoutProps(pane)).toMatchObject({ value: 'hide' })
     await pane.unmount()
   })
@@ -4186,14 +4186,14 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     await $.session.start(bandSession)
     await $.turn.complete(turn())
     expect(keysOf(await bandOf($))).toEqual(WINDOWS_ROW1)
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     expect(layoutProps(pane)).toMatchObject({ value: 'auto' })
     await pane.unmount()
   })
 
   test('another session\'s stored choice does not apply', async ($, on) => {
     mock.clock(on, { now: START })
-    world(on, { ...envWorld, platform: 'windows', store: new Map<string, unknown>([['token-tax-weather:layout:OTHER', 'hide']]) })
+    world(on, { ...envWorld, platform: 'windows', store: new Map<string, unknown>([['token-weather:layout:OTHER', 'hide']]) })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
     expect(keysOf(await bandOf($))).toEqual(WINDOWS_ROW1)
@@ -4205,7 +4205,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     const w = world(on, { ...envWorld, platform: 'windows', store })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     await pane.select('cache-layout-select', 'hide')
     await settle()
     expect(keysOf(await bandOf($))).toEqual(MACOS_ROW2)
@@ -4228,7 +4228,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     world(on, { ...envWorld, platform: 'windows', store })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     await pane.select('cache-layout-select', 'hide')
     await settle()
     await $.session.end({ reason: 'logout', sessionId: 'S1', resume: {} as any })
@@ -4241,7 +4241,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     const w = world(on, { ...envWorld, platform: 'macos' })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     expect(w.detects).toEqual([])
     expect(w.diffs).toEqual([])
     expect(findByKey((await bandOf($))?.tree, 'env-row')).toBeUndefined()
@@ -4268,7 +4268,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     const w = world(on, { ...envWorld, platform: 'windows' })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     expect(w.detects).toEqual([])
     await pane.select('cache-layout-select', 'show')
     await settle()
@@ -4288,7 +4288,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     hold = true
     const before = w.invalidations.filter(e => e === 'ui.render').length
     const selecting = pane.select('cache-layout-select', 'show')
@@ -4318,7 +4318,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
 
     hold.on = true
     const selecting = pane.select('cache-layout-select', 'hide')
@@ -4388,8 +4388,8 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     }
     const startHook = hooks.find(h => h.event === 'session.start')!
     await startHook.fn(fake$, bandSession, async () => ({ cwd: '/work' }))
-    const hook = hooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'ttw-cache')!
-    const render = () => hook.fn(fake$, { surface: 'desktop', component: 'Pane', requestId: 'ttw-cache', props: { placement: 'dock' } })
+    const hook = hooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'tw-cache')!
+    const render = () => hook.fn(fake$, { surface: 'desktop', component: 'Pane', requestId: 'tw-cache', props: { placement: 'dock' } })
     const select = (value: string) => (findByKey(render(), 'cache-layout-select')!.props!.onSelect as (value: string) => Promise<void>)(value)
 
     const first = select('hide')
@@ -4430,7 +4430,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     world(on, { ...envWorld, platform: 'windows', store })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     await pane.select('cache-layout-select', 'hide')
     await settle()
     expect(store.get(LAYOUT_KEY)).toBe('hide')
@@ -4474,8 +4474,8 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     const bandHook = hooks.find(h => h.event === 'ui.render' && (h.matcher as { component?: string })?.component === 'AbovePrompt')!
     const bandTree = bandHook.fn(reload$, { surface: 'desktop', component: 'AbovePrompt', props: { bodyColumns: 120, hasSurvey: false, isWorking: false } }, () => null)
     expect(findByKey(bandTree, 'env-row')).toBeUndefined()
-    const cacheHook = hooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'ttw-cache')!
-    const cacheTree = cacheHook.fn(reload$, { surface: 'desktop', component: 'Pane', requestId: 'ttw-cache', props: { placement: 'dock' } })
+    const cacheHook = hooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'tw-cache')!
+    const cacheTree = cacheHook.fn(reload$, { surface: 'desktop', component: 'Pane', requestId: 'tw-cache', props: { placement: 'dock' } })
     expect(layoutProps({ tree: cacheTree })).toMatchObject({ value: 'hide' })
   })
 
@@ -4484,7 +4484,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     const w = world(on, { ...envWorld, platform: 'windows' })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     await pane.select('cache-win-select', '90m')
     await pane.press('cache-warm-review')
     expect((await pane.read()).buttons.map(b => b.key)).toContain('cache-warm-confirm')
@@ -4508,12 +4508,12 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     world(on, { ...envWorld, platform: 'windows' })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const widget = await paneOf($, 'ttw-cache', { placement: 'widget' })
+    const widget = await paneOf($, 'tw-cache', { placement: 'widget' })
     expect(widget.text).not.toContain('Band layout')
     expect(findByKey(widget.tree, 'cache-layout-select')).toBeUndefined()
     await widget.unmount()
 
-    const term = await paneOf($, 'ttw-cache', { surface: 'terminal' })
+    const term = await paneOf($, 'tw-cache', { surface: 'terminal' })
     expect(layoutProps(term)).toMatchObject({ value: 'auto' })
     await term.select('cache-layout-select', 'hide')
     await settle()
@@ -4528,7 +4528,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
         fn: typeof matcherOrFn === 'function' ? matcherOrFn : maybeFn })
       return { catch: () => {} }
     }) as unknown as On, {})
-    const store = new Map<string, unknown>([['token-tax-weather:layout:S1', 'show']])
+    const store = new Map<string, unknown>([['token-weather:layout:S1', 'show']])
     const { gate, open } = latch()
     let sid = 'S1'
     let holdDelete = false
@@ -4550,7 +4550,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
         get: async (k: string) => store.get(k),
         set: async (k: string, v: unknown) => { store.set(k, v) },
         delete: async (k: string) => {
-          if (holdDelete && k === 'token-tax-weather:layout:S1') await gate
+          if (holdDelete && k === 'token-weather:layout:S1') await gate
           store.delete(k)
         },
       },
@@ -4563,7 +4563,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     }
     const startHook = hooks.find(h => h.event === 'session.start')!
     const endHook = hooks.find(h => h.event === 'session.end')!
-    const cacheHook = hooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'ttw-cache')!
+    const cacheHook = hooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'tw-cache')!
     await startHook.fn(fake$, bandSession, async () => ({ cwd: '/work' }))
 
     // Start /clear (S1 -> S2) and pause while deleting S1's layout key.
@@ -4573,15 +4573,15 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     await flush()
 
     // User picks macOS during the /clear transition: must bind to S2, never resurrect S1.
-    const cacheTree = cacheHook.fn(fake$, { surface: 'desktop', component: 'Pane', requestId: 'ttw-cache', props: { placement: 'dock' } })
+    const cacheTree = cacheHook.fn(fake$, { surface: 'desktop', component: 'Pane', requestId: 'tw-cache', props: { placement: 'dock' } })
     const selecting = (findByKey(cacheTree, 'cache-layout-select')!.props!.onSelect as (v: string) => Promise<void>)('hide')
     await flush()
     holdDelete = false
     open()
     await Promise.all([clearing, selecting])
 
-    expect(store.has('token-tax-weather:layout:S1')).toBe(false)
-    expect(store.get('token-tax-weather:layout:S2')).toBe('hide')
+    expect(store.has('token-weather:layout:S1')).toBe(false)
+    expect(store.get('token-weather:layout:S2')).toBe('hide')
   })
 
   test('an older slow refreshEnv cannot overwrite a newer Layout refresh branch', async ($, on) => {
@@ -4602,7 +4602,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
       },
     })
     await $.session.start(bandSession)
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
 
     // Start a slow turn.complete refresh (stale-branch) while Row 1 is shown.
     const slowTurn = $.turn.complete(turn())
@@ -4635,7 +4635,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     await $.session.start(bandSession)
     await $.turn.complete(turn())
     expect(w.detects).toEqual([])
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
 
     holdSet = true
     const p1 = pane.select('cache-layout-select', 'show')
@@ -4666,7 +4666,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
 
     holdVcs = true
     const p1 = pane.select('cache-layout-select', 'show')
@@ -4710,7 +4710,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     await settle()
 
     expect(findByKey((await bandOf($))?.tree, 'env-row')).toBeDefined()
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     expect(layoutProps(await pane.read())).toMatchObject({ value: 'auto' })
     await pane.unmount()
   })
@@ -4722,7 +4722,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
         fn: typeof matcherOrFn === 'function' ? matcherOrFn : maybeFn })
       return { catch: () => {} }
     }) as unknown as On, {})
-    const store = new Map<string, unknown>([['token-tax-weather:layout:S1', 'show']])
+    const store = new Map<string, unknown>([['token-weather:layout:S1', 'show']])
     const { gate, open } = latch()
     let failId = false
     let holdDelete = false
@@ -4744,7 +4744,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
         get: async (k: string) => store.get(k),
         set: async (k: string, v: unknown) => { store.set(k, v) },
         delete: async (k: string) => {
-          if (holdDelete && k === 'token-tax-weather:layout:S1') await gate
+          if (holdDelete && k === 'token-weather:layout:S1') await gate
           store.delete(k)
         },
       },
@@ -4757,22 +4757,22 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     }
     const startHook = hooks.find(h => h.event === 'session.start')!
     const endHook = hooks.find(h => h.event === 'session.end')!
-    const cacheHook = hooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'ttw-cache')!
+    const cacheHook = hooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'tw-cache')!
     await startHook.fn(fake$, bandSession, async () => ({ cwd: '/work' }))
 
     holdDelete = true
     failId = true
     const clearing = endHook.fn(fake$, { reason: 'clear', sessionId: 'S1', resume: {} }, async () => ({}))
     await flush()
-    const cacheTree = cacheHook.fn(fake$, { surface: 'desktop', component: 'Pane', requestId: 'ttw-cache', props: { placement: 'dock' } })
+    const cacheTree = cacheHook.fn(fake$, { surface: 'desktop', component: 'Pane', requestId: 'tw-cache', props: { placement: 'dock' } })
     const selecting = (findByKey(cacheTree, 'cache-layout-select')!.props!.onSelect as (v: string) => Promise<void>)('hide')
     await flush()
     holdDelete = false
     open()
     await Promise.all([clearing, selecting])
 
-    expect(store.has('token-tax-weather:layout:')).toBe(false)
-    expect(store.has('token-tax-weather:layout:S1')).toBe(false)
+    expect(store.has('token-weather:layout:')).toBe(false)
+    expect(store.has('token-weather:layout:S1')).toBe(false)
   })
 
   test('a store.set rejection does not reject selectLayout or suppress Row 1 branch refresh and repaint', async ($, on) => {
@@ -4786,7 +4786,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const pane = await paneOf($, 'ttw-cache')
+    const pane = await paneOf($, 'tw-cache')
     const before = w.invalidations.filter(e => e === 'ui.render').length
 
     await pane.select('cache-layout-select', 'show')

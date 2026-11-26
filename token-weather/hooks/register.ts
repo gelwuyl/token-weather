@@ -17,7 +17,7 @@ import type {
   VcsDetectResult,
 } from 'claude-code'
 
-// token-tax-weather — supersedes the Original Mod (cache-tax 2.1.3).
+// token-weather — supersedes the Original Mod (cache-tax 2.1.3).
 //
 // Ported from the Original Mod with six deliberate changes:
 //   1. the hard-coded first-party PRICES table is replaced by user-supplied rates
@@ -46,10 +46,10 @@ const TUNE_MARGIN_MS = 2 * 60 * 1000
 // Namespaced so the Custom Mod never inherits the Original Mod's window, ping
 // period, or `always` flag — inheriting `always` would arm paid warming on its
 // own at session start.
-const KEY_DEADLINE = 'token-tax-weather:deadline'
-const KEY_EVERY = 'token-tax-weather:every'
-const KEY_LAYOUT = 'token-tax-weather:layout'
-const KEY_GUARD = 'token-tax-weather:guard'
+const KEY_DEADLINE = 'token-weather:deadline'
+const KEY_EVERY = 'token-weather:every'
+const KEY_LAYOUT = 'token-weather:layout'
+const KEY_GUARD = 'token-weather:guard'
 
 const rateKeys = ['input', 'cacheRead', 'cacheWrite', 'output'] as const
 type Rates = { input: number; cacheRead: number; cacheWrite: number; output: number }
@@ -221,13 +221,13 @@ export type State = {
   /**
    * Tokens the window has left, from the breakdown's `free` row. The band does not
    * draw it — it measures nearly the same thing as `compactAt` and so read as a
-   * near-duplicate — but `/ttw-cache-tax` reports it, because the card is where the
+   * near-duplicate — but `/tw-cache-tax` reports it, because the card is where the
    * complete set of figures belongs. Zero when the host reports no breakdown.
    */
   free: number
   /**
    * The token count auto-compaction fires at, as the engine reports it, or null
-   * when it is off or unreported. Kept so `/ttw-cache-tax` can show the engine's own
+   * when it is off or unreported. Kept so `/tw-cache-tax` can show the engine's own
    * threshold rather than a guess derived from the window.
    */
   compactAt: number | null
@@ -346,7 +346,7 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
  * measures forward decays the moment it is set: `6h00m left`, read forty minutes
  * later, is forty minutes wrong, and wrong in the direction that overstates what
  * is left. An absolute time says the same thing at every reading. It is the one
- * form that survives being held, which is why the row uses it and the `/ttw-cache-tax`
+ * form that survives being held, which is why the row uses it and the `/tw-cache-tax`
  * card — a printout read as it is written — keeps its durations.
  *
  * Null when the host cannot format a clock, which leaves the caller its duration.
@@ -489,7 +489,7 @@ export function fmtShare(usd: number | null, base: number | null): string {
  * cannot move is not a reading. Both replacements do move, and both read higher
  * as cheaper, which the cost ratio did not.
  *
- * The prices themselves are not lost: `/ttw-cache-tax` prints all three, each against
+ * The prices themselves are not lost: `/tw-cache-tax` prints all three, each against
  * the uncached baseline, where there is room to say what a sign means.
  */
 /** Formats generation speed in tokens per second, or empty string if not measured. */
@@ -550,7 +550,7 @@ function isCold(s: State, now: number): boolean {
 // One line, because the status line is one line in a slot the app fixes the
 // width of. What fits is how long the cache has been gone and what sending
 // anyway costs; the rates behind that figure, and what a warm turn would have
-// cost instead, are in /ttw-cache-tax, which has room for them.
+// cost instead, are in /tw-cache-tax, which has room for them.
 function guardText(s: State, now: number): string {
   return `cold ${fmtDuration(now - s.lastRequestAt - TTL_MS)} · re-write ≈${fmtUsd(coldUsd(s))}`
 }
@@ -664,7 +664,7 @@ export function seedFromResume(s: State, e: ResumeFields, now: number): string |
   const usd = typeof e.estimated_cache_write_usd === 'number' ? fmtUsd(e.estimated_cache_write_usd) : fmtUsd(coldUsd(s))
   // Same one-line budget as the guard. The advice that used to ride along here
   // -- /clear and paste a summary if you only need the conclusions -- is in the
-  // /ttw-cache-tax card, which is where there is room to read it.
+  // /tw-cache-tax card, which is where there is room to read it.
   return usd === 'n/a'
     ? 'cold resume · the next message re-writes the context'
     : `cold resume · first message ≈${usd}`
@@ -745,7 +745,7 @@ function nextPingText(s: State, now: number): string | null {
 //          wording that would explain it is what the card is for.
 //
 // The model itself is left out: the picker beside this line already names it, and
-// `/ttw-cache-tax` prints the exact ID the rates are keyed on. That model comes from
+// `/tw-cache-tax` prints the exact ID the rates are keyed on. That model comes from
 // the last turn's own usage and never from a session lookup — at session start
 // the host may not yet have chosen one, and a footer must not be left waiting.
 function statusText(s: State, now: number): string {
@@ -810,7 +810,7 @@ function scheduleBgTick($: EngineInterface, s: State, expectedGen = s.clearGen) 
     // The host's own record of the pane: a host that cannot answer is read as "still up".
     let pane: { isShown: boolean } | undefined
     try {
-      pane = (await $.ui.panes()).find(p => p.id === 'ttw-background')
+      pane = (await $.ui.panes()).find(p => p.id === 'tw-background')
     } catch { pane = { isShown: true } }
     if (!s.paneBgOpen || s.clearGen !== expectedGen) return
     if (!pane) { s.paneBgOpen = false; return }
@@ -850,11 +850,11 @@ function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: bo
     : null
   const sweepW = Math.min(240, Math.max(40, Math.round(usedW * 0.35)))
   const style = isWorking && usedW > 0
-    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="ttw-fill"><rect x="0" y="3" width="${usedW}" height="17"/></clipPath><linearGradient id="ttw-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>`
+    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="tw-fill"><rect x="0" y="3" width="${usedW}" height="17"/></clipPath><linearGradient id="tw-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>`
     : ''
   const fill = usedW > 0 ? `<rect x="0" y="3" width="${usedW}" height="17" fill="${f.mark}"/>` : ''
   const pending = isWorking && usedW > 0
-    ? `<g clip-path="url(#ttw-fill)"><rect class="s" x="0" y="3" width="${sweepW}" height="17" fill="url(#ttw-sweep)"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="3" width="${Math.min(7, usedW)}" height="17" fill="#ffffff"/>`
+    ? `<g clip-path="url(#tw-fill)"><rect class="s" x="0" y="3" width="${sweepW}" height="17" fill="url(#tw-sweep)"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="3" width="${Math.min(7, usedW)}" height="17" fill="#ffffff"/>`
     : ''
   const tick = limitX != null ? `<rect x="${limitX}" y="1" width="2" height="19" fill="#ffffff"/>` : ''
   const alt = s.compactAt != null && s.window > 0
@@ -1224,7 +1224,7 @@ function cacheButton(
     key: 'band-cache',
     label: 'Cache',
     variant: 'secondary',
-    onPress: press => openPane('ttw-cache', press),
+    onPress: press => openPane('tw-cache', press),
   })
 }
 
@@ -1368,7 +1368,7 @@ function envRow(
     Button({
       key: 'env-bg',
       variant: 'secondary',
-      onPress: press => openPane('ttw-background', press),
+      onPress: press => openPane('tw-background', press),
       children: [
         ' ',
         Text({ weight: 'bold', children: liveX }),
@@ -1440,7 +1440,7 @@ function band(
         label: text,
         plain: true,
         dimColor: f.color !== 'red',
-        onPress: press => openPane('ttw-context', press),
+        onPress: press => openPane('tw-context', press),
         children: [f.color === 'red' ? t({ color: 'red', underline: true }, text) : t({ dimColor: true, underline: true }, text)],
       }),
     )
@@ -1901,7 +1901,7 @@ function card(s: State, now: number, surfaces: readonly RenderSurface[] | null):
     // The three figures for one read of the context in hand, each as a share of
     // the uncached price. Providers publish rates per million tokens, but a
     // person reads a bill for the context they actually have, so the comparison
-    // is shown as costs and the rates stay in /ttw-cache-tax-diagnostic, which is
+    // is shown as costs and the rates stay in /tw-cache-tax-diagnostic, which is
     // the command whose subject they are.
     const uncached = uncachedUsd(s)
     const warm = warmUsd(s)
@@ -1918,8 +1918,8 @@ function card(s: State, now: number, surfaces: readonly RenderSurface[] | null):
   }
   // The line the shortened notices gave up. Said here, where there is room, and
   // only when it applies.
-  if (isCold(s, now)) lines.push('cold note   the next message re-writes the context at the write rate. /ttw-keepwarm holds it; /clear and paste a summary if you only need the conclusions.')
-  const armed = s.deadline ? `on, ${warmingText(s, now)}` : 'off (/ttw-keepwarm to arm it for 6h00m)'
+  if (isCold(s, now)) lines.push('cold note   the next message re-writes the context at the write rate. /tw-keepwarm holds it; /clear and paste a summary if you only need the conclusions.')
+  const armed = s.deadline ? `on, ${warmingText(s, now)}` : 'off (/tw-keepwarm to arm it for 6h00m)'
   lines.push(`keepwarm    ${s.stopped ? `stopped, ${s.stopped}` : armed}`)
   if (s.last) {
     // The outcome is a fact about the provider's expiry clock, which nothing in
@@ -2587,7 +2587,7 @@ function display(d: Diagnostic, model: string): string {
   }
   lines.push('Source snapshots (pricing fields only):', ...d.sources.map(source => `  ${source}`),
     'Matching: exact model ID only; canonical matching is unimplemented.',
-    'Behavior: nothing here warms or sends on its own — a model call happens only while a /ttw-keepwarm window is armed. No prompt is ever dropped, and no settings are written.',
+    'Behavior: nothing here warms or sends on its own — a model call happens only while a /tw-keepwarm window is armed. No prompt is ever dropped, and no settings are written.',
     'Prompt Cache / Response Cache observations: not exposed to a plugin by this engine build; the gateway-side response-cache controls are a separate ticket.')
   return lines.join('\n')
 }
@@ -2869,7 +2869,7 @@ function renderContextPane(
             }).join('')
             const stackedBar = Svg
               ? Svg({
-                source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 8" preserveAspectRatio="none"><defs><clipPath id="ttw-cycle-clip"><rect x="0" y="0" width="1000" height="8" rx="4"/></clipPath></defs><rect x="0" y="0" width="1000" height="8" rx="4" fill="rgba(128,128,128,0.18)"/><g clip-path="url(#ttw-cycle-clip)">${rects}</g></svg>`,
+                source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 8" preserveAspectRatio="none"><defs><clipPath id="tw-cycle-clip"><rect x="0" y="0" width="1000" height="8" rx="4"/></clipPath></defs><rect x="0" y="0" width="1000" height="8" rx="4" fill="rgba(128,128,128,0.18)"/><g clip-path="url(#tw-cycle-clip)">${rects}</g></svg>`,
                 alt: s.cycleDrivers.map(d => `${d.name} ${Math.round((d.tokens / totalTok) * 100)}%`).join(', '),
                 height: 8,
               })
@@ -3332,15 +3332,15 @@ function renderCachePane(
         ? `Auto · macOS (${layoutRows(false)})`
         : `Auto · ${s.platform || 'platform unknown'} -> ${layoutRows(true)}`
   const rows: RenderElement[] = [
-    actionRow('cache-row-report', 'View cache report', '/ttw-cache-tax', [
+    actionRow('cache-row-report', 'View cache report', '/tw-cache-tax', [
       Button({ key: 'cache-report', label: 'View report', onPress: actions.report }),
     ]),
     divider('cache-div-1'),
-    actionRow('cache-row-diag', 'Check pricing sources', '/ttw-cache-tax-diagnostic', [
+    actionRow('cache-row-diag', 'Check pricing sources', '/tw-cache-tax-diagnostic', [
       Button({ key: 'cache-diag', label: 'Run diagnostic', onPress: actions.diagnostic }),
     ]),
     divider('cache-div-2'),
-    actionRow('cache-row-warm', 'Keep the cache warm', '/ttw-keepwarm', [
+    actionRow('cache-row-warm', 'Keep the cache warm', '/tw-keepwarm', [
       Select({
         key: 'cache-win-select',
         label: 'Window',
@@ -3398,7 +3398,7 @@ function renderCachePane(
         alignItems: 'center',
         gap: 1,
         children: [
-          Text({ color: 'yellow', children: `/ttw-keepwarm ${fmtDuration(confirmToken.windowMs)} can send billable idle pings.` }),
+          Text({ color: 'yellow', children: `/tw-keepwarm ${fmtDuration(confirmToken.windowMs)} can send billable idle pings.` }),
           Button({ key: 'cache-warm-confirm', variant: 'primary', label: 'Confirm arm', onPress: () => actions.confirmWarm(confirmToken) }),
           Button({ key: 'cache-warm-cancel', label: 'Cancel', onPress: actions.cancelWarm }),
         ],
@@ -3485,24 +3485,24 @@ export const register: Register = (on, options) => {
     const taken = new Set((await $.command.list()).map(c => c.name))
     claimed.clear()
     const specs: CommandSpec[] = [
-      { name: 'ttw-keepwarm',
-        description: 'Keep the prompt cache warm: bare for 6h, a window such as 90m, always, off, or status (token-tax-weather)',
+      { name: 'tw-keepwarm',
+        description: 'Keep the prompt cache warm: bare for 6h, a window such as 90m, always, off, or status (token-weather)',
         argumentHint: '[6h | always | off | status]', immediate: true },
-      { name: 'ttw-cache-tax',
-        description: 'Prompt cache state, cold price and this session\'s cold writes (token-tax-weather)',
+      { name: 'tw-cache-tax',
+        description: 'Prompt cache state, cold price and this session\'s cold writes (token-weather)',
         argumentHint: '[status]', immediate: true },
-      { name: 'ttw-cache-tax-diagnostic',
+      { name: 'tw-cache-tax-diagnostic',
         description: 'Read-only pricing provenance diagnostic; no inference or warming.', immediate: true },
     ]
     for (const spec of specs) {
       if (taken.has(spec.name)) {
-        $.ui.log(`/token-tax-weather: /${spec.name} is already registered, so this mod did not claim it.`)
+        $.ui.log(`/token-weather: /${spec.name} is already registered, so this mod did not claim it.`)
         continue
       }
       await $.command.register(spec)
       claimed.add(spec.name)
     }
-    s.owns = claimed.has('ttw-keepwarm') || claimed.has('ttw-cache-tax')
+    s.owns = claimed.has('tw-keepwarm') || claimed.has('tw-cache-tax')
     if (s.clearGen !== startGen || s.sid !== startSid) return r
     // The window /autocompact measures against, so the band's percentage is the
     // one compaction will actually fire on rather than the model's raw limit.
@@ -3557,8 +3557,8 @@ export const register: Register = (on, options) => {
       $.ui.toast(message, { timeoutMs: 4000 })
     }
     const openPane = async (id: string, _press: UiPressArgument) => {
-      const title = id === 'ttw-cache' ? 'Cache'
-        : id === 'ttw-background' ? 'Background tasks'
+      const title = id === 'tw-cache' ? 'Cache'
+        : id === 'tw-background' ? 'Background tasks'
         : 'Context and compaction'
       const gen = s.clearGen
       try {
@@ -3569,11 +3569,11 @@ export const register: Register = (on, options) => {
           isShown = panes.some(p => p.id === id && p.isShown)
         } catch {}
         if (isShown) {
-          if (id === 'ttw-background') {
+          if (id === 'tw-background') {
             s.paneBgOpen = false
             stopBgTicker(s)
           }
-          if (id === 'ttw-cache') {
+          if (id === 'tw-cache') {
             s.paneWarmReviewSeq += 1
             s.paneWarmConfirm = null
           }
@@ -3583,20 +3583,20 @@ export const register: Register = (on, options) => {
         const now = await $.clock.now()
         if (s.clearGen !== gen) return
         s.now = now
-        if (id === 'ttw-cache') {
+        if (id === 'tw-cache') {
           s.paneWarmReviewSeq += 1
           s.paneWarmConfirm = null
           s.paneCacheOutput = null
           await syncContextAfterCompact($, s, syncQueue, 'auto', gen, false)
           if (s.clearGen !== gen) return
         }
-        if (id === 'ttw-context') {
+        if (id === 'tw-context') {
           s.paneCtxVisited = true
           await syncContextAfterCompact($, s, syncQueue, 'auto', gen, false)
           await refreshCycleDrivers($, s, gen)
           if (s.clearGen !== gen) return
         }
-        if (id === 'ttw-background') {
+        if (id === 'tw-background') {
           s.paneBgVisited = true
           s.paneBgOpen = true
           s.bgTickCount = 0
@@ -3615,7 +3615,7 @@ export const register: Register = (on, options) => {
     return band(ui.Box, ui.Text, ui.Button, Svg, e.props, s, showEnvRow(s, effectiveEnvPref(s, envPref)), copy, openPane)
   })
 
-  on('ui.close', { id: 'ttw-background' }, ($, e, next) => {
+  on('ui.close', { id: 'tw-background' }, ($, e, next) => {
     s.paneBgOpen = false
     stopBgTicker(s)
     return next(e)
@@ -3624,13 +3624,13 @@ export const register: Register = (on, options) => {
   // Every way the Cache pane closes (the band toggle, its own Close, the host)
   // raises this, and a review pending in it dies with the pane: a Confirm closure
   // kept from before cannot arm after it.
-  on('ui.close', { id: 'ttw-cache' }, ($, e, next) => {
+  on('ui.close', { id: 'tw-cache' }, ($, e, next) => {
     s.paneWarmReviewSeq += 1
     s.paneWarmConfirm = null
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  on('ui.render', { component: 'Pane', requestId: 'ttw-context' }, ($, e) => {
+  on('ui.render', { component: 'Pane', requestId: 'tw-context' }, ($, e) => {
     const ui = $.ui.resolve(e)
     const { Box, Text, Button } = ui
     const Svg = e.surface === 'desktop' && 'Svg' in ui ? ui.Svg : undefined
@@ -3640,11 +3640,11 @@ export const register: Register = (on, options) => {
         s.paneCtxShowTurns = !s.paneCtxShowTurns
         try { $.ui.invalidate('ui.render') } catch {}
       },
-      close: () => $.ui.close({ id: 'ttw-context' }),
+      close: () => $.ui.close({ id: 'tw-context' }),
     })
   })
 
-  on('ui.render', { component: 'Pane', requestId: 'ttw-background' }, ($, e) => {
+  on('ui.render', { component: 'Pane', requestId: 'tw-background' }, ($, e) => {
     if (s.paneBgOpen && !s.bgTicker) scheduleBgTick($, s, s.clearGen)
     const ui = $.ui.resolve(e)
     const { Box, Text, Button } = ui
@@ -3661,12 +3661,12 @@ export const register: Register = (on, options) => {
       close: () => {
         s.paneBgOpen = false
         stopBgTicker(s)
-        return $.ui.close({ id: 'ttw-background' })
+        return $.ui.close({ id: 'tw-background' })
       },
     })
   })
 
-  on('ui.render', { component: 'Pane', requestId: 'ttw-cache' }, ($, e) => {
+  on('ui.render', { component: 'Pane', requestId: 'tw-cache' }, ($, e) => {
     const ui = $.ui.resolve(e)
     const { Box, Text, Button, Select } = ui
     const Svg = 'Svg' in ui ? ui.Svg : undefined
@@ -3794,7 +3794,7 @@ export const register: Register = (on, options) => {
       close: () => {
         s.paneWarmReviewSeq += 1
         s.paneWarmConfirm = null
-        return $.ui.close({ id: 'ttw-cache' })
+        return $.ui.close({ id: 'tw-cache' })
       },
     })
   })
@@ -3833,7 +3833,7 @@ export const register: Register = (on, options) => {
     return r
   })
 
-  on('command.run', { command: 'ttw-keepwarm' }, async ($, e, next) => {
+  on('command.run', { command: 'tw-keepwarm' }, async ($, e, next) => {
     if (!claimed.has(e.command)) return next(e)
     const gen = s.clearGen
     const words = String(e.args ?? '').trim().split(/\s+/).filter(Boolean)
@@ -3848,7 +3848,7 @@ export const register: Register = (on, options) => {
       // Kept for parity with the Original Mod, but nothing arms itself here:
       // `always` only pre-arms this session, it is not remembered across them.
       const armed = await startWindow($, s, DEFAULT_WINDOW_MS, PING_AFTER_MS, gen)
-      return { text: armed ? `keepwarm on for ${fmtDuration(DEFAULT_WINDOW_MS)} this session. This mod never re-arms itself at session start, so run /ttw-keepwarm again in a new session.` : canceled() }
+      return { text: armed ? `keepwarm on for ${fmtDuration(DEFAULT_WINDOW_MS)} this session. This mod never re-arms itself at session start, so run /tw-keepwarm again in a new session.` : canceled() }
     }
     if (!words.length) {
       const armed = await startWindow($, s, DEFAULT_WINDOW_MS, PING_AFTER_MS, gen)
@@ -3869,7 +3869,7 @@ export const register: Register = (on, options) => {
     return { text: s.deadline || s.stopped ? statusText(s, now) : 'keepwarm is off' }
   })
 
-  on('command.run', { command: 'ttw-cache-tax' }, async ($, e, next) => {
+  on('command.run', { command: 'tw-cache-tax' }, async ($, e, next) => {
     if (!claimed.has(e.command)) return next(e)
     const words = String(e.args ?? '').trim().split(/\s+/).filter(Boolean)
     const now = await $.clock.now()
@@ -3879,7 +3879,7 @@ export const register: Register = (on, options) => {
     return { text: card(s, now, await liveSurfaces($)) }
   })
 
-  on('command.run', { command: 'ttw-cache-tax-diagnostic' }, async ($, e, next) => {
+  on('command.run', { command: 'tw-cache-tax-diagnostic' }, async ($, e, next) => {
     if (!claimed.has(e.command)) return next(e)
     return { text: await refresh($, s) }
   })
@@ -4169,7 +4169,7 @@ export const register: Register = (on, options) => {
         const usd = rates ? write * rates.cacheWrite / 1e6 : null
         s.misses.push({ at: now, tokens: write, usd })
         // No warming is armed here: a cold write is recorded and reported, never
-        // answered with spending. /ttw-keepwarm is the only thing that arms a window.
+        // answered with spending. /tw-keepwarm is the only thing that arms a window.
         notice = `cold write ${fmtTok(write)}${usd == null ? '' : ` · ${fmtUsd(usd)}`} · unarmed`
       }
     }
