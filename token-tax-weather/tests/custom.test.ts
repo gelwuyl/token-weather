@@ -3332,9 +3332,15 @@ describe('interactive panes (T9)', () => {
     expect((await bandOf($, { isWorking: true }))?.weatherLeft).toContain('213.5k / 512k (42%)')
     expect((await bandOf($, { isWorking: true }))?.weatherLeft).not.toContain('288.2k')
 
+    // When summary grows mid-turn on a zero-input gateway, turn.step advances the fill proportionally without calling full.
+    summaryTokens = 294000
+    await callStep($, 1)
+    expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(fullCallsBeforeStep)
+    expect((await bandOf($, { isWorking: true }))?.weatherLeft).toContain('217.8k / 512k (43%)')
+    expect((await bandOf($, { isWorking: true }))?.weatherLeft).not.toContain('294k')
+
     // Zero-input turn.complete refreshes via breakdown: 'full' once and records accurate deltaCtx in Recent turns.
     fullTokens = 218000
-    summaryTokens = 294000
     await $.turn.complete(turn({ usage: usage({ input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 120 }) }))
     expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(fullCallsBeforeStep + 1)
     expect((await bandOf($))?.weatherLeft).toContain('218k / 512k (43%)')

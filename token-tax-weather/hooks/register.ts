@@ -950,6 +950,7 @@ async function refreshWindow(
   preferBreakdown = false,
   allowFull = false,
   expectedGen = s.clearGen,
+  trackGrowth = false,
 ): Promise<{ liveTokens: number | null; bdTokens: number | null } | null> {
   try {
     const usage = await $.session.usage({ breakdown: 'summary' })
@@ -1017,6 +1018,13 @@ async function refreshWindow(
           s.ctx = bdTokens
           s.percent = Math.round(breakdown.percentage > 0 ? breakdown.percentage : (bdTokens / s.window) * 100)
           s.ctxSource = 'summary'
+          s.lastSummaryTokens = bdTokens
+        } else if (trackGrowth && s.lastSummaryTokens > 0 && bdTokens > s.lastSummaryTokens) {
+          // Mid-turn on a zero-input gateway: scale the last full reading by summary
+          // growth so the waterline fill advances live without jumping 1.34x to raw summary.
+          const nextCtx = Math.max(s.ctx, Math.round(bdTokens * (s.ctx / s.lastSummaryTokens)))
+          s.ctx = nextCtx
+          s.percent = s.window > 0 ? Math.round((nextCtx / s.window) * 100) : s.percent
           s.lastSummaryTokens = bdTokens
         }
       } else if (breakdown.percentage > 0) {
@@ -3778,7 +3786,7 @@ export const register: Register = (on, options) => {
           s.ctx = stepCtx
           s.percent = s.window > 0 ? Math.round((stepCtx / s.window) * 100) : 0
         } else {
-          await refreshWindow($, s, false, false, gen)
+          await refreshWindow($, s, false, false, gen, true)
           if (s.clearGen !== gen) return res
         }
         if (res.usage.model) s.lastModel = res.usage.model
