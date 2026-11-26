@@ -80,18 +80,18 @@ The search halts once the bracket narrows to a two-minute margin, locking into t
 
 ## The band
 
-### Environment row & platform layout (0.6.0)
+### Environment row & platform layout (0.6.1)
 
-One unified `0.6.0` plugin serves both Windows and macOS using `$.session.info().platform` and an optional `environmentRow` plugin setting (`"auto" | "show" | "hide"`, default `"auto"`):
+One unified `0.6.1` plugin serves both Windows and macOS using `$.session.info().platform`, an optional `environmentRow` plugin setting (`"auto" | "show" | "hide"`, default `"auto"`), and a live **Layout** (`Auto` / `Windows` / `macOS`) `Select` inside the **Cache** pane (persisted per session in `$.store` and applied immediately via `$.ui.invalidate('ui.render')` without restart):
 
-- **Windows / non-macOS (`"auto"` or `"show"`):** Row 1 sits above Row 2 (`paddingX: 0`, `gap: 'xs'`):
+- **Windows / non-macOS (`"auto"` or `"show"`, or `Layout: Windows`):** Row 1 sits above Row 2 (`paddingX: 0`, `gap: 'xs'`, `env-row` `justifyContent: 'space-between'` with `columnGap: 10`, Desktop `marginLeft: -1` on the folder button so `📁` aligns flush with `☁`):
 
 ```text
-📁  observatory  ·  <branch-svg> feat/env-band    2/2 | 1/4  Cache          +12 −3
+📁  observatory  ·  <branch-svg> feat/env-band                                2/2 | 1/4  Cache
 ☁  Cloudy  164.1k / 362k (45%)  ·  ▂▃▄  ·  ▲ +12k  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s
 ```
 
-- **macOS (`"auto"` on `platform === 'macos'`, or `"hide"`):** Row 1 is omitted and `[Cache]` moves to the end of Row 2 right after `<speed> tok/s`:
+- **macOS (`"auto"` on `platform === 'macos'`, `"hide"`, or `Layout: macOS`):** Row 1 is omitted and `[Cache]` moves to the end of Row 2 right after `<speed> tok/s`:
 
 ```text
 ☁  Cloudy  164.1k / 362k (45%)  ·  ▂▃▄  ·  ▲ +12k  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s  Cache
@@ -99,9 +99,8 @@ One unified `0.6.0` plugin serves both Windows and macOS using `$.session.info()
 
 On Row 1 (when shown):
 - **Folder & branch (left):** The folder is the last segment of the **session's project root**, including its own worktree, not the main checkout. Pressing it copies the full root path. The branch button (with an outline branch `Svg` on Desktop or `🌿` on terminal) copies the full branch name; detached Git HEAD is shown as `@1b1279d` and copies `1b1279d` without the decorative `@`. A folder outside a repository has no branch button or separator. If the host reports no root, Row 1 is omitted and `[Cache]` moves to Row 2.
-- **`[ X/T | Y/T ]` (left-aligned after branch, `env-actions` `gap: 1`):** Split live/turn counters: bold `X` counts currently active subagents/teammates (`pending`, `running`, `waiting`) from `$.agent.list()` and `T` counts unique subagents spawned/active this turn; bold `Y` counts currently running shells/monitors (both foreground in-flight `Bash`/`Monitor` calls and background `Bash`/`Monitor` tasks) and `T` counts main-loop `Bash`/`Monitor` calls plus non-reused `preview_start` servers started this turn (decremented on same-turn `preview_stop`). Turn totals reset on the next user prompt while still-running background tasks remain counted (pre-load shells, Terminal panel tabs, and Workflow workers are excluded). Pressing it toggles the read-only **Background tasks** pane showing `Running` tasks (active subagents with model name, running background shells/monitors, and main-loop in-flight calls with a live elapsed ticker) plus a collapsible `Finished` history reconstructed from `$.session.messages()` (with subagent child calls nested inside their parent agent card).
-- **`Cache` (after `[ X/T | Y/T ]`, or end of Row 2 on macOS):** Toggles the **Cache** pane with live context/cache summary, three structured action rows (`View report`, `Run diagnostic`, and `Window` `Select` + `Review warming`), and explicit two-step confirmation before arming `/ttw-keepwarm` (never auto-arms on open).
-- **Diff counts (right-aligned):** `+added −removed` from `$.vcs.diff` (`isStatOnly: true`), with a bounded `git diff --numstat HEAD` fallback when `$.vcs.detect` is unavailable (never after an authoritative no-repo answer). Hidden when both counts are zero or when the pane narrows below the Row 1 diff budget.
+- **`[ X/T | Y/T ]` & `Cache` (flushed right, `env-actions` `gap: 1`):** Split live/turn counters colored green/red (`#ace0b6` bold live count / `#f4a8b0` turn total): `X` counts currently active subagents/teammates (`pending`, `running`, `waiting`) from `$.agent.list()` and `T` counts unique subagents spawned/active this turn; `Y` counts currently running shells/monitors (both foreground in-flight `Bash`/`Monitor` calls and background `Bash`/`Monitor` tasks) and `T` counts main-loop `Bash`/`Monitor` calls plus non-reused `preview_start` servers started this turn (decremented on same-turn `preview_stop`). Turn totals reset on the next user prompt while still-running background tasks remain counted (pre-load shells, Terminal panel tabs, and Workflow workers are excluded). Pressing it toggles the read-only **Background tasks** pane showing `Running` tasks (active subagents with model name, running background shells/monitors, and main-loop in-flight calls with a live elapsed ticker) plus a collapsible `Finished` history reconstructed from `$.session.messages()` (with subagent child calls nested inside their parent agent card).
+- **`Cache` (right of `[ X/T | Y/T ]`, or end of Row 2 on macOS):** Toggles the **Cache** pane with live context/cache summary, three structured command rows (`View report`, `Run diagnostic`, and `Window` `Select` + `Review warming` with explicit two-step confirmation before arming `/ttw-keepwarm`), and a **Band layout** `Select` (`Auto` / `Windows` / `macOS`) for 1-click live layout switching without restart.
 
 Long labels shorten to keep Row 1 on one line; their accessible names and copy payloads remain complete. Environment readings refresh at start, after a completed main turn, and on `/clear`, including while warming is armed. A host directory move appears at the next refresh. A shell-only `cd` does not change the session project root.
 

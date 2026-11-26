@@ -1,328 +1,1461 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Tax Weather — Waterline lab</title>
+<title>Token Tax Weather — Composer Band Design &amp; Spacing Guide</title>
 <style>
-  :root { color-scheme:dark; --page:#191919; --band:#272726; --composer:#303030; --text:#eeeae4; --muted:#c6c1ba; --rule:#45433f; font:15px/1.5 'Segoe UI',system-ui,sans-serif; }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--page); color:var(--text); }
-  main { width:min(1065px,100% - 36px); margin:28px auto 56px; }
-  h1,h2,p,dl,dd { margin:0; }
-  h1 { font-size:clamp(25px,4vw,35px); line-height:1.2; letter-spacing:-.025em; }
-  h2 { font-size:17px; }
-  p, .hint, label { color:var(--muted); }
-  header p { margin-top:6px; max-width:74ch; }
-  button,select { font:inherit; color:var(--text); background:#333231; border:1px solid #53514d; border-radius:6px; min-height:29px; padding:3px 9px; cursor:pointer; }
-  button:hover,select:hover { background:#41403e; }
-  button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible { outline:2px solid #a4ceff; outline-offset:3px; }
-  button[aria-pressed="true"] { border-color:#a0bde0; background:#293b51; }
-  button:disabled { cursor:default; }
-  .options { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; margin:17px 0 11px; font-size:13px; }
-  .options label { display:inline-flex; align-items:center; gap:6px; }
-  .options select { max-width:100%; }
-  .scene { width:100%; margin-inline:auto; }
-  [data-room="tight"] .scene { max-width:610px; }
-  .band { position:relative; isolation:isolate; overflow:hidden; border:1px solid #353331; border-radius:12px; background:var(--band); padding:7px 11px 13px; font-variant-numeric:tabular-nums; }
-  .tint { position:absolute; z-index:-1; inset:0 auto 0 0; width:var(--used); background:var(--wash); pointer-events:none; transition:width 340ms ease-out,background-color 240ms ease-out; }
-  .env,.project,.actions,.weather,.telemetry,.reading { display:flex; align-items:center; }
-  .env { gap:8px; justify-content:space-between; }
-  .project { min-width:0; gap:5px; }
-  .project button { display:flex; align-items:center; gap:5px; min-width:0; background:transparent; border-color:transparent; padding:2px 4px; }
-  .project button:hover { background:#353332; }
-  .project span:not(.sep) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .icon { flex:none; width:15px; height:15px; color:var(--muted); }
-  .actions { flex:none; gap:5px; font-size:12px; }
-  .actions b { font-weight:700; color:var(--text); }
-  .actions .sep { color:var(--muted); font-weight:400; }
-  .changes { color:#ace0b6; white-space:nowrap; }
-  .changes span { color:#f4a8b0; }
-  .reading { justify-content:space-between; align-items:baseline; flex-wrap:wrap; column-gap:10px; row-gap:2px; margin-top:3px; }
-  .band[data-platform="macos"] .env { display:none; }
-  .band[data-platform="macos"] .reading { margin-top:0; }
-  .telemetry button { font-size:12px; min-height:24px; padding:1px 8px; }
-  .weather,.telemetry { align-items:baseline; gap:0 7px; min-width:0; font-size:13px; }
-  .weather { flex-wrap:wrap; }
-  .weather { color:var(--muted); }
-  .weather strong,.weather .quantity,.spark { color:var(--forecast); }
-  .weather strong,.weather .quantity,.telemetry span { white-space:nowrap; }
-  .sep,.telemetry { color:var(--muted); }
-  .trend { color:#edca8d; }
-  .trend.down { color:#ace0b6; }
-  .headroom { background:transparent; color:inherit; border-color:transparent; padding:0 2px; min-height:23px; text-decoration:underline dotted; text-underline-offset:3px; white-space:nowrap; }
-  .headroom:hover { background:#353332; }
-  .band[data-alert="true"] .headroom { color:var(--forecast); }
-  .band:has(.headroom:is(:hover,:focus-visible)) .threshold { height:13px; box-shadow:0 0 6px #fff8; }
-  [data-placement="right"] .telemetry { margin-left:auto; }
-  .track { position:absolute; inset:auto 0 0; height:4px; background:#464747; }
-  .filled { position:absolute; inset:0 auto 0 0; width:var(--used); overflow:hidden; background:var(--mark); transition:width 340ms ease-out,background-color 240ms ease-out; }
-  .threshold { position:absolute; bottom:0; left:var(--limit); width:2px; height:9px; background:#fff; box-shadow:0 0 0 1px #191919; transform:translateX(-50%); }
-  .pending-sweep { display:none; position:absolute; inset:0; overflow:hidden; }
-  .pending-sweep::after { content:''; position:absolute; inset:0 auto 0 -24%; width:24%; background:linear-gradient(90deg,transparent,#fff9,transparent); animation:sweep 1.65s linear infinite; }
-  .pulse { display:none; position:absolute; left:var(--used); top:0; width:7px; height:4px; background:#fff; transform:translateX(-100%); animation:pulse 1.8s ease-in-out infinite; }
-  .band[data-working="true"][data-motion="sweep"] .pending-sweep,.band[data-working="true"][data-motion="pulse"] .pulse,.band[data-working="true"][data-motion="both"] .pending-sweep,.band[data-working="true"][data-motion="both"] .pulse { display:block; }
-  @keyframes sweep { to { left:100%; } }
-  @keyframes pulse { 0%,100% { opacity:.2; } 50% { opacity:.9; } }
-  .composer { display:flex; align-items:center; gap:8px; height:41px; padding:0 12px; margin-top:7px; border:1px solid #53514d; border-radius:13px; background:var(--composer); color:var(--muted); }
-  .composer b { font-size:18px; font-weight:400; color:var(--text); }
-  .footer { display:flex; justify-content:flex-end; align-items:baseline; min-height:28px; gap:13px; font-size:12px; }
-  .footer .passive { min-width:0; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; color:var(--muted); }
-  .footer .host { flex:none; white-space:nowrap; }
-  .annotation { display:flex; justify-content:space-between; flex-wrap:wrap; gap:3px 15px; font-size:12px; }
-  .replay { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:14px; }
-  .replay p { flex-basis:100%; font-size:13px; }
-  .matrix { border-top:1px solid var(--rule); margin-top:22px; padding-top:13px; }
-  .matrix dl { display:grid; grid-template-columns:max-content 1fr; gap:5px 15px; font-size:13px; margin:7px 0 0; }
-  dt { font-weight:600; }
-  .matrix dd { color:var(--muted); min-width:0; overflow-wrap:anywhere; }
-  details { margin-top:12px; color:var(--muted); font-size:13px; }
-  summary { cursor:pointer; color:var(--text); }
-  dialog { width:min(460px,100% - 26px); border:1px solid #5d5953; border-radius:11px; padding:14px 16px 16px; background:#282726; color:var(--text); }
-  dialog::backdrop { background:#111b; }
-  .dialog-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:9px; }
-  .dialog-body { font-size:14px; }
-  .dialog-body dl { display:grid; grid-template-columns:1fr auto; gap:4px 14px; margin:8px 0; }
-  .dialog-body p+p { margin-top:6px; }
-  .cache-row { display:flex; flex-wrap:wrap; gap:5px 10px; justify-content:space-between; align-items:center; padding:7px 0; border-bottom:1px solid var(--rule); }
-  .cache-row code { display:block; font-size:12px; color:#caddf5; }
-  .cache-options { display:flex; flex-wrap:wrap; gap:7px; margin-top:10px; align-items:center; }
-  #message { margin-top:8px; }
-  @media (max-width:630px) { .short-hide { display:none; } .options { column-gap:8px; } }
-  [data-room="tight"] .short-hide { display:none; }
-  @media (max-width:440px) { main { width:calc(100% - 22px); } .actions button { padding-inline:5px; } .project { gap:0; } .matrix dl { grid-template-columns:1fr; gap:1px; } .matrix dd+dt { margin-top:5px; } }
-  @media (prefers-reduced-motion:reduce) { .tint,.filled,.pending-sweep::after,.pulse { animation:none; transition:none; } .pending-sweep,.pulse { visibility:hidden; } }
+  .viz-root {
+    color-scheme: light;
+    --page: #f3f2ef;
+    --surface-1: #fcfcfb;
+    --surface-2: #f2f1ed;
+    --surface-3: #e7e5df;
+    --border: #d8d5cd;
+    --border-strong: #b9b5ab;
+    --text-primary: #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted: #6e6c67;
+    --accent: #2a78d6;
+    --orange: #eb6834;
+    --aqua: #1baf7a;
+    --magenta: #e87ba4;
+    --yellow: #b26a00;
+    --card-bg: #ffffff;
+    --composer-bg: #f7f6f3;
+    --btn-bg: #efeeea;
+    --btn-hover: #e4e2dc;
+    --btn-border: #d0cdc4;
+    --wash: rgba(42, 120, 214, 0.10);
+    --track-bg: rgba(128, 128, 128, 0.22);
+    --diff-add: #18794e;
+    --diff-del: #c93b3b;
+    --warn-bg: rgba(201, 59, 59, 0.12);
+    --warn-border: #c93b3b;
+    --ok-bg: rgba(24, 121, 78, 0.12);
+    --ok-border: #18794e;
+    --forecast: #2a78d6;
+    --mark: #2a78d6;
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --page: #141413;
+    --surface-1: #1a1a19;
+    --surface-2: #232321;
+    --surface-3: #2c2c29;
+    --border: #363532;
+    --border-strong: #4d4b46;
+    --text-primary: #f0efec;
+    --text-secondary: #c3c2b7;
+    --text-muted: #96948b;
+    --accent: #3987e5;
+    --orange: #d95926;
+    --aqua: #199e70;
+    --magenta: #d55181;
+    --yellow: #e5a93b;
+    --card-bg: #222220;
+    --composer-bg: #2b2b29;
+    --btn-bg: #2f2f2c;
+    --btn-hover: #3b3b37;
+    --btn-border: #45443f;
+    --wash: rgba(57, 135, 229, 0.12);
+    --track-bg: rgba(128, 128, 128, 0.25);
+    --diff-add: #ace0b6;
+    --diff-del: #f4a8b0;
+    --warn-bg: rgba(244, 168, 176, 0.14);
+    --warn-border: #f4a8b0;
+    --ok-bg: rgba(172, 224, 182, 0.12);
+    --ok-border: #199e70;
+    --forecast: #a5dbe8;
+    --mark: #78bccd;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 14px/1.5 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: var(--page);
+    color: var(--text-primary);
+  }
+  .viz-root {
+    min-height: 100vh;
+    padding: 24px 20px 56px;
+    background: var(--page);
+    color: var(--text-primary);
+  }
+  .shell { max-width: 1120px; margin: 0 auto; }
+  h1, h2, h3, p, dl, dd { margin: 0; }
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .topbar h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+  .topbar p { color: var(--text-secondary); margin-top: 4px; max-width: 78ch; }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  button.pill, select.ctrl-select {
+    appearance: none;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text-primary);
+    border-radius: 8px;
+    padding: 5px 11px;
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  select.ctrl-select {
+    appearance: auto;
+    padding: 5px 8px;
+  }
+  button.pill:hover, select.ctrl-select:hover { border-color: var(--accent); }
+  button.pill[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: rgba(57, 135, 229, 0.16);
+    font-weight: 600;
+  }
+  .panel {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 18px;
+  }
+  .panel-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .panel h2 { font-size: 15px; font-weight: 600; }
+  .status-badge {
+    font-size: 12px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--ok-border);
+    background: var(--ok-bg);
+    color: var(--text-primary);
+  }
+  .status-badge.warn {
+    border-color: var(--warn-border);
+    background: var(--warn-bg);
+  }
+  .options-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+  }
+  .options-bar label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+  }
+  .legend-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-bottom: 14px;
+  }
+  .layer-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text-primary);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .layer-chip[aria-pressed="true"] {
+    border-color: var(--chip-color, var(--accent));
+    box-shadow: 0 0 0 1px var(--chip-color, var(--accent));
+  }
+  .swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    display: inline-block;
+  }
+
+  /* Visual anatomy stage — mirrors register.ts DOM order & positioning */
+  .stage {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 28px 22px 18px;
+    position: relative;
+  }
+  .scene {
+    width: 100%;
+    margin-inline: auto;
+    transition: max-width 160ms ease;
+  }
+  [data-room="tight"] .scene { max-width: 560px; }
+  .host-card {
+    position: relative;
+    background: var(--card-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    padding: 6px 8px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.12);
+  }
+  .host-tag {
+    position: absolute;
+    top: -20px;
+    left: 8px;
+    font-size: 11px;
+    color: var(--text-muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .band-root {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    border-radius: 8px;
+    font-variant-numeric: tabular-nums;
+  }
+  .band-sizer {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    pointer-events: none;
+  }
+  .sizer-line-1 { height: 28px; }
+  .sizer-line-2 { height: 24px; }
+  .band-root[data-weather-rows="2"] .sizer-line-2 { height: 46px; }
+  .band-root[data-weather-rows="3"] .sizer-line-2 { height: 68px; }
+  .band-root[data-platform="macos"] .sizer-line-1 { display: none; }
+  .waterline-bleed {
+    position: absolute;
+    border-radius: 11px;
+    overflow: hidden;
+    display: flex;
+    pointer-events: none;
+  }
+  .waterline-tint {
+    background: var(--wash);
+    transition: width 240ms ease-out, background-color 200ms ease-out;
+  }
+  .waterline-track-wrap {
+    position: absolute;
+    height: 20px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    pointer-events: none;
+  }
+  .track-bar {
+    width: 100%;
+    height: 4px;
+    background: var(--track-bg);
+    border-radius: 0 0 10px 10px;
+    position: relative;
+    overflow: hidden;
+  }
+  .track-fill {
+    height: 100%;
+    background: var(--mark);
+    position: relative;
+    overflow: hidden;
+    transition: width 240ms ease-out, background-color 200ms ease-out;
+  }
+  .pending-sweep {
+    display: none;
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+  .pending-sweep::after {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 -24%;
+    width: 24%;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.65), transparent);
+    animation: sweep 1.65s linear infinite;
+  }
+  .pulse {
+    display: none;
+    position: absolute;
+    top: 0;
+    width: 7px;
+    height: 4px;
+    background: #ffffff;
+    transform: translateX(-100%);
+    animation: pulse 1.8s ease-in-out infinite;
+  }
+  .band-root[data-working="true"][data-motion="sweep"] .pending-sweep,
+  .band-root[data-working="true"][data-motion="pulse"] .pulse,
+  .band-root[data-working="true"][data-motion="both"] .pending-sweep,
+  .band-root[data-working="true"][data-motion="both"] .pulse { display: block; }
+  @keyframes sweep { to { left: 100%; } }
+  @keyframes pulse { 0%, 100% { opacity: 0.2; } 50% { opacity: 0.9; } }
+  .track-tick {
+    position: absolute;
+    left: 93.5%;
+    top: 0;
+    width: 2px;
+    height: 100%;
+    background: #ffffff;
+  }
+  .band-content {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+  }
+  .env-row {
+    display: flex;
+    justify-content: flex-start;
+    align-items: center;
+    min-height: 28px;
+    min-width: 0;
+  }
+  .env-row.flush-right {
+    justify-content: space-between;
+  }
+  .band-root[data-platform="macos"] .env-row { display: none; }
+  .env-left {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-secondary);
+    font-size: 13px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .plain-btn {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    padding: 2px 4px;
+    border-radius: 5px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .plain-btn:hover { background: var(--surface-3); color: var(--text-primary); }
+  .folder-btn { margin-left: -4px; }
+  .branch-svg { width: 14px; height: 14px; flex: none; color: var(--text-muted); }
+  .env-actions {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+  }
+  .env-diff-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+  .env-diff-wrap.hidden { display: none; }
+  .native-btn {
+    appearance: none;
+    background: var(--btn-bg);
+    border: 1px solid var(--btn-border);
+    border-radius: 6px;
+    padding: 2px 9px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-primary);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .native-btn:hover { background: var(--btn-hover); }
+  .bg-live { font-weight: 700; }
+  .bg-den { color: var(--text-muted); font-weight: 400; }
+  .bg-sep { color: var(--text-muted); font-weight: 400; }
+  .bg-green { color: var(--diff-add); font-weight: 700; }
+  .bg-red { color: var(--diff-del); font-weight: 500; }
+  .weather-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    min-height: 24px;
+  }
+  .weather-left {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 7px;
+    font-size: 13px;
+    min-width: 0;
+  }
+  .weather-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-muted);
+    margin-left: auto;
+  }
+  .headroom {
+    appearance: none;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: var(--text-muted);
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+    cursor: pointer;
+    padding: 0 2px;
+  }
+  .headroom:hover { color: var(--text-primary); }
+  .composer-mock {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 40px;
+    padding: 0 12px;
+    margin-top: 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    background: var(--composer-bg);
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+  .footer-mock {
+    display: flex;
+    justify-content: flex-end;
+    align-items: baseline;
+    gap: 14px;
+    margin-top: 6px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+  .footer-mock .host { color: var(--text-secondary); white-space: nowrap; }
+
+  /* Highlight overlays */
+  .hl-box {
+    outline: 2px dashed transparent;
+    outline-offset: 1px;
+    transition: outline-color 120ms ease, background-color 120ms ease;
+  }
+  [data-focus="band-root"] .band-root { outline-color: var(--accent); background: rgba(57, 135, 229, 0.08); }
+  [data-focus="band-sizer"] .band-sizer { outline: 2px dashed var(--yellow); background: rgba(229, 169, 59, 0.14); }
+  [data-focus="band-content"] .band-content { outline-color: var(--aqua); background: rgba(25, 158, 112, 0.08); }
+  [data-focus="env-row"] .env-row { outline-color: var(--orange); background: rgba(217, 89, 38, 0.10); }
+  [data-focus="env-left"] .env-left { outline: 2px dashed var(--aqua); background: rgba(25, 158, 112, 0.12); border-radius: 6px; }
+  [data-focus="env-actions"] .env-actions { outline: 2px dashed var(--orange); background: rgba(217, 89, 38, 0.14); border-radius: 6px; }
+  [data-focus="env-bg"] #bgBtn { outline: 2px solid var(--yellow); outline-offset: 2px; }
+  [data-focus="weather-row"] .weather-row { outline-color: var(--yellow); background: rgba(229, 169, 59, 0.10); }
+  [data-focus="waterline-bleed"] .waterline-bleed { outline: 2px dashed var(--magenta); }
+  [data-focus="waterline-track-wrap"] .waterline-track-wrap { outline: 2px dashed var(--accent); background: rgba(57, 135, 229, 0.12); }
+
+  .inspector-card {
+    margin-top: 14px;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    display: grid;
+    grid-template-columns: 280px 1fr;
+    gap: 12px;
+    align-items: start;
+  }
+  .inspector-card code, .code-preview code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    background: var(--surface-3);
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+  .replay-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .replay-status {
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    margin-left: 4px;
+  }
+
+  /* Comparison strip for [ X/T | Y/T ] color options */
+  .compare-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+    margin-top: 10px;
+  }
+  .compare-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    cursor: pointer;
+  }
+  .compare-card.active {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .compare-card h3 { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .compare-card p { font-size: 12px; color: var(--text-muted); margin-top: 6px; }
+
+  /* Interactive stepper grid */
+  .tuner-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 10px;
+  }
+  .tuner-card {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+  }
+  .tuner-card.active {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .tuner-meta { min-width: 0; }
+  .tuner-title {
+    font-size: 12px;
+    font-weight: 600;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .tuner-sub {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+  .stepper {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .step-btn {
+    appearance: none;
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-1);
+    color: var(--text-primary);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .step-btn:disabled { opacity: 0.38; cursor: not-allowed; }
+  .step-val {
+    min-width: 58px;
+    text-align: center;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--surface-3);
+  }
+  .step-val.changed {
+    outline: 1px solid var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .code-preview {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    white-space: pre-wrap;
+    color: var(--text-secondary);
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  th, td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th { color: var(--text-secondary); font-weight: 600; }
+  td code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    background: var(--surface-2);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 14px;
+  }
+  .note-box {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+  .note-box h3 { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .note-box p { font-size: 13px; color: var(--text-secondary); }
+  .footer-dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 6px 16px;
+    font-size: 13px;
+    margin-top: 10px;
+  }
+  .footer-dl dt { font-weight: 600; }
+  .footer-dl dd { color: var(--text-secondary); }
+
+  dialog {
+    width: min(500px, 100% - 26px);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    padding: 16px 18px;
+    background: var(--surface-1);
+    color: var(--text-primary);
+  }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+  .dialog-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .dialog-body { font-size: 13.5px; color: var(--text-secondary); }
+  .cache-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    justify-content: space-between;
+    align-items: center;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .cache-row strong { color: var(--text-primary); display: block; }
+  .cache-row code { font-size: 12px; color: var(--accent); }
+  .cache-row .sub { font-size: 12px; color: var(--text-muted); }
+  .cache-options { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  #paneMsg { margin-top: 10px; font-size: 12.5px; color: var(--text-primary); }
+
+  @media (max-width: 680px) {
+    .inspector-card { grid-template-columns: 1fr; }
+    .footer-dl { grid-template-columns: 1fr; }
+  }
 </style>
 </head>
 <body>
-<main id="lab" data-room="medium">
-  <header><h1>Context waterline</h1><p>Compare the composer layouts and replay a turn with sample usage. This is a local design study: no model requests, real compaction, warming, or settings changes.</p></header>
-  <div class="options" aria-label="Design controls">
-    <label>Platform <select id="platform"><option value="windows">Windows (Row 1 + Row 2)</option><option value="macos">macOS (Row 2 + Cache)</option></select></label>
-    <label>Right telemetry <select id="stats-format"><option value="turn-only">4 calls / cache 1.5M / 97% · 40 tok/s (session in footer)</option><option value="user">4 calls / cache 1.5M / 97% · session 4.7M · 40 tok/s</option></select></label>
-    <label>While waiting <select id="motion"><option value="both">Edge pulse + sweep</option><option value="pulse">Edge pulse</option><option value="sweep">Track sweep</option><option value="still">Still</option></select></label>
-    <label>Footer metric <select id="footer-metric"><option value="session-hit">Cumulative session hit % (session 4.7M, 96% hit)</option><option value="warming-only">Warming only</option><option value="rate-discount">Static rate discount (93% saved)</option></select></label>
-    <label>Tint <select id="tint"><option value="forecast">Follow forecast</option><option value="blue">Fixed blue</option></select></label>
-    <button type="button" id="narrow" aria-pressed="false">Less room</button>
-  </div>
-  <div class="scene">
-    <div id="band" class="band" data-platform="windows" data-placement="right" data-motion="both" data-working="false">
-      <div class="tint" aria-hidden="true"></div>
-      <div class="env">
-        <div class="project">
-          <button id="folder" type="button" title="Project folder"><svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 4h4l1.5 1.5H14V13H2z"/></svg><span>feat-env-band</span></button>
-          <span class="sep" aria-hidden="true">·</span>
-          <button id="branch" type="button" title="Git branch"><svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="M4 11V5m0 5c0-3 7 0 7-5"/><circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="11" cy="3.5" r="1.5"/></svg><span>feat/env-band</span></button>
-        </div>
-        <div class="actions" id="env-actions"><span class="changes short-hide">+1083 <span>−109</span></span><button id="agents" type="button" aria-label="Background: 2 subagents, 1 shell">Background <b>2</b><span class="sep">|</span><b>1</b></button><button id="cache" type="button">Cache</button></div>
+<div class="viz-root" id="root" data-focus="env-row" data-room="medium">
+  <div class="shell">
+    <div class="topbar">
+      <div>
+        <h1>Token Tax Weather — Composer Band Design &amp; Spacing Guide</h1>
+        <p>Unified interactive reference combining the composer band design study (Row 1 layout, <code>[ X/T | Y/T ]</code> color options, waterline motion, panes, and footer) with the live <code>register.ts</code> layer &amp; spacing anatomy.</p>
       </div>
-      <div class="reading">
-        <div class="weather" aria-label="Context weather">
-          <strong id="forecast"></strong><span class="quantity" id="quantity"></span>
-          <span class="sep history" aria-hidden="true">·</span><span class="spark history" id="spark" aria-label="Last three completed context readings"></span>
-          <span class="sep history" aria-hidden="true">·</span><span class="trend history" id="trend"></span>
-          <span class="sep" aria-hidden="true">·</span><button class="headroom" type="button" id="headroom" aria-haspopup="dialog"></button>
-        </div>
-        <div class="telemetry" id="band-stats"></div>
-      </div>
-      <div class="track" id="track" role="meter" aria-label="Main context used" aria-valuemin="0" aria-valuemax="512000">
-        <div class="filled"><div class="pending-sweep"></div></div><div class="pulse"></div><div class="threshold" title="Auto-compaction threshold: 479k of 512k"></div>
+      <div class="controls">
+        <button class="pill" id="proposedBtn" type="button">Proposed Row 1 (No diff, flush right)</button>
+        <button class="pill" id="currentBtn" type="button">Current 0.6.1 Preview</button>
+        <button class="pill" id="themeBtn" type="button">Switch to Light</button>
       </div>
     </div>
-    <div class="composer" aria-hidden="true"><b>+</b> Type / for commands</div>
-    <div class="footer"><span class="passive" id="footer"></span><span class="host">Fable 5&nbsp; Extra&nbsp; Auto</span></div>
-    <div class="annotation"><p>White tick: auto-compact at 479k / 512k (93.6%).</p><p id="foot-length"></p></div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>1. Live Composer Card Preview &amp; Layer Inspector</h2>
+        <span class="status-badge" id="fitBadge">Proposed Row 1 · content fits</span>
+      </div>
+
+      <div class="options-bar" aria-label="Design controls">
+        <label>Platform
+          <select class="ctrl-select" id="platform">
+            <option value="windows">Windows (Row 1 + Row 2)</option>
+            <option value="macos">macOS (Row 2 + Cache)</option>
+          </select>
+        </label>
+        <label>Row 1 layout
+          <select class="ctrl-select" id="row1Mode">
+            <option value="flush-right">Proposed: No diff, env-actions flushed right</option>
+            <option value="current">Current 0.6.1: env-actions left + env-diff right</option>
+          </select>
+        </label>
+        <label>[ X/T | Y/T ] color
+          <select class="ctrl-select" id="bgColorMode">
+            <option value="green-red">Green / Red | Green / Red (#ace0b6 / #f4a8b0)</option>
+            <option value="active-green">Active green (&gt;0) / Muted total</option>
+            <option value="bright-dim">Bright / Dim (current 0.6.1)</option>
+          </select>
+        </label>
+        <label>Sample counts
+          <select class="ctrl-select" id="bgCounts">
+            <option value="0/1|1/1">0/1 | 1/1</option>
+            <option value="0/0|0/0">0/0 | 0/0</option>
+            <option value="2/2|1/4">2/2 | 1/4</option>
+          </select>
+        </label>
+        <label>While waiting
+          <select class="ctrl-select" id="motion">
+            <option value="both">Edge pulse + sweep</option>
+            <option value="pulse">Edge pulse</option>
+            <option value="sweep">Track sweep</option>
+            <option value="still">Still</option>
+          </select>
+        </label>
+        <label>Tint
+          <select class="ctrl-select" id="tint">
+            <option value="forecast">Follow forecast</option>
+            <option value="blue">Fixed blue</option>
+          </select>
+        </label>
+        <button class="pill" id="narrowBtn" type="button" aria-pressed="false">Less room</button>
+      </div>
+
+      <div class="legend-bar" id="chips">
+        <button class="layer-chip" type="button" data-layer="band-root" aria-pressed="false" style="--chip-color: var(--accent)"><span class="swatch" style="background: var(--accent)"></span>band-root</button>
+        <button class="layer-chip" type="button" data-layer="band-sizer" aria-pressed="false" style="--chip-color: var(--yellow)"><span class="swatch" style="background: var(--yellow)"></span>band-sizer</button>
+        <button class="layer-chip" type="button" data-layer="band-content" aria-pressed="false" style="--chip-color: var(--aqua)"><span class="swatch" style="background: var(--aqua)"></span>band-content</button>
+        <button class="layer-chip" type="button" data-layer="env-row" aria-pressed="true" style="--chip-color: var(--orange)"><span class="swatch" style="background: var(--orange)"></span>env-row (Row 1)</button>
+        <button class="layer-chip" type="button" data-layer="env-left" aria-pressed="false" style="--chip-color: var(--aqua)"><span class="swatch" style="background: var(--aqua)"></span>env-left</button>
+        <button class="layer-chip" type="button" data-layer="env-actions" aria-pressed="false" style="--chip-color: var(--orange)"><span class="swatch" style="background: var(--orange)"></span>env-actions</button>
+        <button class="layer-chip" type="button" data-layer="env-bg" aria-pressed="false" style="--chip-color: var(--yellow)"><span class="swatch" style="background: var(--yellow)"></span>env-bg ([ X/T | Y/T ])</button>
+        <button class="layer-chip" type="button" data-layer="weather-row" aria-pressed="false" style="--chip-color: var(--yellow)"><span class="swatch" style="background: var(--yellow)"></span>weather-row (Row 2)</button>
+        <button class="layer-chip" type="button" data-layer="waterline-bleed" aria-pressed="false" style="--chip-color: var(--magenta)"><span class="swatch" style="background: var(--magenta)"></span>waterline-bleed</button>
+        <button class="layer-chip" type="button" data-layer="waterline-track-wrap" aria-pressed="false" style="--chip-color: var(--accent)"><span class="swatch" style="background: var(--accent)"></span>waterline-track-wrap</button>
+      </div>
+
+      <div class="stage">
+        <div class="scene">
+          <div class="host-card">
+            <span class="host-tag">Desktop outer card (click folder, branch, [ X/T | Y/T ], Cache, or headroom to preview panes)</span>
+            <div class="band-root hl-box" id="bandRoot" data-platform="windows" data-working="false" data-motion="both">
+              <div class="band-sizer" id="bandSizer">
+                <div class="sizer-line-1"></div>
+                <div class="sizer-line-2"></div>
+              </div>
+              <div class="waterline-bleed" id="waterlineBleed">
+                <div class="waterline-tint" id="waterlineTint"></div>
+              </div>
+              <div class="waterline-track-wrap" id="waterlineTrackWrap">
+                <div class="track-bar">
+                  <div class="track-fill" id="trackFill"><div class="pending-sweep"></div></div>
+                  <div class="pulse" id="trackPulse"></div>
+                  <div class="track-tick" title="Auto-compact threshold: 479k / 512k"></div>
+                </div>
+              </div>
+              <div class="band-content hl-box" id="bandContent">
+                <div class="env-row hl-box flush-right" id="envRow">
+                  <div class="env-left hl-box" id="envLeft">
+                    <button class="plain-btn folder-btn" id="folderBtn" type="button" title="Copy full project root path">📁&nbsp;&nbsp;feat-layout-polish</button>
+                    <span style="color: var(--text-muted);">·</span>
+                    <button class="plain-btn" id="branchBtn" type="button" title="Copy full branch name">
+                      <svg class="branch-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M4 11V5m0 5c0-3 7 0 7-5"/><circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="11" cy="3.5" r="1.5"/></svg>
+                      <span>feat/layout-polish</span>
+                    </button>
+                  </div>
+                  <div class="env-actions hl-box" id="envActions">
+                    <button class="native-btn" id="bgBtn" type="button" title="Open Background tasks pane"></button>
+                    <button class="native-btn" id="cacheBtn" type="button" title="Open Cache pane (includes Band layout Select)">Cache</button>
+                  </div>
+                  <div class="env-diff-wrap hidden" id="envDiffWrap">
+                    <span style="color: var(--diff-add); font-size: 12px;">+1284</span>
+                    <span style="color: var(--diff-del); font-size: 12px;">−91</span>
+                  </div>
+                </div>
+                <div class="weather-row hl-box" id="weatherRow">
+                  <div class="weather-left">
+                    <span id="forecastLabel" style="font-weight: 600;">☁&nbsp;&nbsp;Cloudy</span>
+                    <span id="quantityLabel">146.5k / 512k (29%)</span>
+                    <span id="sparkLabel" style="color: var(--text-muted);">·</span>
+                    <span id="sparkGlyphs">▂▃▄</span>
+                    <span id="trendSep" style="color: var(--text-muted);">·</span>
+                    <span id="trendLabel" style="color: var(--yellow);">▲ +13.5k</span>
+                    <span style="color: var(--text-muted);">·</span>
+                    <button class="headroom" id="headroomBtn" type="button">332.5k (64.9%) to go</button>
+                  </div>
+                  <div class="weather-right" id="weatherRight">
+                    <span id="telemetryText">4 calls / cache 1.5M / 97% · 40 tok/s</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="composer-mock" aria-hidden="true">
+            <span>+ &nbsp;Type / for commands</span>
+            <span>↵</span>
+          </div>
+          <div class="footer-mock">
+            <span id="footerPreview">unarmed · session 4.7M, 96% hit</span>
+            <span class="host">Fable 5 &nbsp;Extra &nbsp;Bypass permissions</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="replay-bar">
+        <button class="pill" id="simulateBtn" type="button">Play sample steps</button>
+        <button class="pill" id="advanceBtn" type="button">Next reading</button>
+        <button class="pill" id="resetReplayBtn" type="button">Reset replay</button>
+        <label style="font-size: 12.5px; color: var(--text-secondary);">Sample
+          <select class="ctrl-select" id="sampleSelect">
+            <option value="0">Cloudy (146.5k / 512k)</option>
+            <option value="1">Showers (280k / 512k)</option>
+            <option value="2">Storm (428.9k / 512k)</option>
+            <option value="3">Compact soon (473.2k / 512k)</option>
+            <option value="4">Past threshold (481.2k / 512k)</option>
+          </select>
+        </label>
+        <span class="replay-status" id="replayStatus">Last completed turn shown.</span>
+      </div>
+
+      <div class="inspector-card" id="inspector">
+        <div>
+          <strong id="insName">env-row (Row 1)</strong><br>
+          <code id="insProps"></code>
+        </div>
+        <div id="insDesc"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>2. Side-by-Side Comparison: <code>[ X/T | Y/T ]</code> Color Options (Click to Apply Above)</h2>
+        <span style="font-size: 12px; color: var(--text-muted);">Desktop's secondary button renders <code>weight: 'bold'</code> at nearly the same stroke width as regular text, so color contrast carries the distinction.</span>
+      </div>
+      <div class="compare-grid" id="compareGrid">
+        <div class="compare-card active" data-bg-mode="green-red">
+          <h3>Option A — Green / Red | Green / Red</h3>
+          <div>
+            <button class="native-btn" type="button">&nbsp;<span class="bg-green">0</span><span class="bg-red">/1</span><span class="bg-sep"> | </span><span class="bg-green">1</span><span class="bg-red">/1</span>&nbsp;</button>
+            &nbsp;
+            <button class="native-btn" type="button">&nbsp;<span class="bg-green">2</span><span class="bg-red">/2</span><span class="bg-sep"> | </span><span class="bg-green">1</span><span class="bg-red">/4</span>&nbsp;</button>
+          </div>
+          <p>Uses <code>#ace0b6</code> (green) for live counts and <code>#f4a8b0</code> (red) for turn totals, matching the palette previously used by diff counts.</p>
+        </div>
+        <div class="compare-card" data-bg-mode="active-green">
+          <h3>Option B — Active Green (&gt;0) / Muted Total</h3>
+          <div>
+            <button class="native-btn" type="button">&nbsp;<span class="bg-live">0</span><span class="bg-den">/1</span><span class="bg-sep"> | </span><span class="bg-green">1</span><span class="bg-den">/1</span>&nbsp;</button>
+            &nbsp;
+            <button class="native-btn" type="button">&nbsp;<span class="bg-green">2</span><span class="bg-den">/2</span><span class="bg-sep"> | </span><span class="bg-green">1</span><span class="bg-den">/4</span>&nbsp;</button>
+          </div>
+          <p>Live count turns <code>#ace0b6</code> green only when <code>&gt; 0</code> (active work running), stays neutral white at <code>0</code>, and keeps <code>/T</code> dimmed.</p>
+        </div>
+        <div class="compare-card" data-bg-mode="bright-dim">
+          <h3>Option C — Bright / Dim (Current 0.6.1)</h3>
+          <div>
+            <button class="native-btn" type="button">&nbsp;<span class="bg-live">0</span><span class="bg-den">/1</span><span class="bg-sep"> | </span><span class="bg-live">1</span><span class="bg-den">/1</span>&nbsp;</button>
+            &nbsp;
+            <button class="native-btn" type="button">&nbsp;<span class="bg-live">2</span><span class="bg-den">/2</span><span class="bg-sep"> | </span><span class="bg-live">1</span><span class="bg-den">/4</span>&nbsp;</button>
+          </div>
+          <p>Current <code>0.6.1</code> preview: live counts in bright primary text, <code>/T</code> denominators in <code>dimColor: true, weight: 'regular'</code>.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>3. Interactive Spacing Controls (<code>−</code> / <code>+</code>) &amp; Live <code>register.ts</code> Props</h2>
+        <span style="font-size: 12px; color: var(--text-muted);">Adjusting any control highlights its layer above and updates the live JSX props below.</span>
+      </div>
+      <div class="tuner-grid" id="tunerGrid"></div>
+      <div class="code-preview" id="codePreview"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>4. Layer Reference, <code>Space</code> Rules &amp; Footer States</h2>
+      </div>
+      <div class="grid-2" style="margin-bottom: 14px;">
+        <div class="note-box">
+          <h3>Allowed <code>Space</code> values (<code>claude-code.d.ts</code>)</h3>
+          <p><code>type Space = number | 'xs' | 'sm' | 'md' | 'lg' | 'xl'</code><br>There is <strong>no <code>'xxs'</code></strong>. Passing any string outside those five fails tree validation and causes Desktop to drop the entire band.</p>
+        </div>
+        <div class="note-box">
+          <h3>Why <code>'xs'</code> looks bigger in Desktop than Terminal</h3>
+          <p>In Terminal, <code>'xs'</code> rounds down to <code>0</code> rows. In Desktop, <code>'xs'</code> maps to Desktop's smallest CSS spacing step (~6–8px). Using <code>0</code> (or omitting <code>gap</code> / <code>paddingTop</code> / <code>paddingBottom</code>) removes that step completely.</p>
+        </div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Layer / Key</th>
+            <th>Role</th>
+            <th>Props (Current 0.6.1 vs Proposed)</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>band-root</code></td>
+            <td>Outer plugin container</td>
+            <td><code>position: 'relative'</code>, <code>flexDirection: 'column'</code></td>
+            <td>Anchors the absolute bleed, track, and content layers.</td>
+          </tr>
+          <tr>
+            <td><code>band-sizer</code></td>
+            <td>Flow height reservation</td>
+            <td><code>paddingX: 0</code>, <code>paddingBottom: 0</code>, <code>gap: 'xs'</code></td>
+            <td>Uses <code>desktopCells</code> proportional width estimation so <code>▲ +13.5k</code> does not reserve a phantom 2nd weather line.</td>
+          </tr>
+          <tr>
+            <td><code>band-content</code></td>
+            <td>Interactive Row 1 + Row 2</td>
+            <td><code>position: 'absolute'</code>, <code>top: 0, left: 0, right: 0</code>, <code>paddingX: 0</code>, <code>gap: 'xs'</code></td>
+            <td>Sits last in DOM order so buttons stay clickable above <code>waterline-bleed</code>.</td>
+          </tr>
+          <tr>
+            <td><code>env-row</code></td>
+            <td>Row 1 container</td>
+            <td>Current: <code>justifyContent: 'flex-start', columnGap: 10</code><br>Proposed: <code>justifyContent: 'space-between', columnGap: 10</code></td>
+            <td>Proposed removes <code>env-diff-wrap</code> and flushes <code>env-actions</code> to the right edge of Row 1.</td>
+          </tr>
+          <tr>
+            <td><code>env-folder</code></td>
+            <td>Folder copy button</td>
+            <td><code>plain: true, dimColor: true</code> inside <code>marginLeft: -1</code> (Desktop)</td>
+            <td>Compensates for Desktop plain button padding so <code>📁</code> aligns flush with <code>☁</code>.</td>
+          </tr>
+          <tr>
+            <td><code>env-actions</code></td>
+            <td><code>[ X/T | Y/T ]</code> + <code>Cache</code></td>
+            <td><code>gap: 1</code>, <code>alignItems: 'center'</code></td>
+            <td>Holds <code>env-bg</code> and <code>band-cache</code> (moves to end of Row 2 on macOS).</td>
+          </tr>
+          <tr>
+            <td><code>env-diff-wrap</code></td>
+            <td><code>+added −removed</code></td>
+            <td>Current: right-aligned diff counts<br>Proposed: <strong>removed</strong></td>
+            <td>Redundant with Claude Desktop's built-in diff indicator; removing it also eliminates <code>$.vcs.diff</code> / <code>git diff</code> calls.</td>
+          </tr>
+          <tr>
+            <td><code>weather-row</code></td>
+            <td>Row 2 (weather vs telemetry)</td>
+            <td><code>columnGap: 2</code>, <code>justifyContent: 'space-between'</code></td>
+            <td>Forecast/fill/spark/trend/headroom left; turn telemetry (+ <code>Cache</code> on macOS) right.</td>
+          </tr>
+          <tr>
+            <td><code>waterline-bleed</code></td>
+            <td>Full-bleed background tint</td>
+            <td><code>position: 'absolute'</code>, <code>top/bottom/left/right: -1</code></td>
+            <td>Negative 1-cell offsets reach past Desktop's outer card padding to the card border.</td>
+          </tr>
+          <tr>
+            <td><code>waterline-track-wrap</code></td>
+            <td>Bottom progress bar + tick</td>
+            <td><code>position: 'absolute'</code>, <code>bottom: -1, left: -1, right: -1</code>, <code>Svg height: 20</code></td>
+            <td>Pins the 4px progress bar and white compaction tick flush along the bottom border.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <div style="margin-top: 16px;">
+        <label style="font-size: 12.5px; color: var(--text-secondary);">Preview footer state:
+          <select class="ctrl-select" id="footerPick"></select>
+        </label>
+        <dl class="footer-dl" id="footerCases"></dl>
+      </div>
+    </div>
   </div>
-  <div class="replay">
-    <button type="button" id="simulate">Play sample steps</button><button type="button" id="advance">Next reading</button><button type="button" id="reset">Reset</button>
-    <label>Sample <select id="snapshot"><option value="0">Storm</option><option value="1">Storm, step 1</option><option value="2">Compact soon</option><option value="3">Past threshold</option><option value="4">After compaction</option></select></label>
-    <p id="phase" role="status">Last completed turn shown. Play a sample to compare motion.</p>
+</div>
+
+<dialog id="paneDialog" aria-labelledby="paneTitle">
+  <div class="dialog-head">
+    <h2 id="paneTitle" style="font-size: 16px;"></h2>
+    <form method="dialog"><button class="pill" type="submit">Close</button></form>
   </div>
-  <section class="matrix" aria-labelledby="footer-heading">
-    <h2 id="footer-heading">Footer states</h2>
-    <div class="options"><label>Preview state <select id="footer-pick"></select></label></div>
-    <dl id="foot-cases"></dl>
-    <details><summary>What changed, and what stays the same</summary><dl>
-      <dt>Right of weather</dt><dd>Context sits on the left; last completed turn cache and speed (<code>4 calls / cache 1.5M / 97% · 40 tok/s</code>) sit on the right. Cumulative session totals stay together in the footer.</dd>
-      <dt>Edge pulse + sweep</dt><dd>While waiting for the next model step, a subtle sweep travels inside the measured fill while the leading edge pulses. Neither fabricates unmeasured token growth.</dd>
-      <dt>Background 2|1</dt><dd><code>2</code> (subagents) comes directly from <code>$.agent.list()</code>. <code>1</code> (background shells/monitors) has no list API on <code>$</code>, so it can only be tracked from <code>tool.call</code> and completion notices while the mod is loaded.</dd>
-      <dt>Why “93% saved” changed to “96% hit”</dt><dd>In the current code, <code>savedPct</code> computes <code>1 − cacheRead / input</code> from the model’s configured rates (for <code>claude-fable-5</code>, <code>1 − 0.03 / 0.43 = 93%</code>), so it never moves during a session and shows <code>n/a</code> for unconfigured models. Replacing it with cumulative <code>session 4.7M, 96% hit</code> (<code>readSession / promptSession</code>) pairs both cumulative session metrics in the footer, while <code>97%</code> in the band stays the <em>last turn’s</em> hit rate.</dd>
-      <dt>Forecast tint</dt><dd>Length is measured occupancy. Color backs up the forecast icon and label; it does not carry meaning alone.</dd>
-    </dl></details>
-  </section>
-</main>
-<dialog id="panel" aria-labelledby="panel-title">
-  <div class="dialog-head"><h2 id="panel-title"></h2><form method="dialog"><button autofocus type="submit">Close</button></form></div>
-  <div class="dialog-body" id="panel-body"></div>
+  <div class="dialog-body" id="paneBody"></div>
+  <div id="paneMsg" role="status"></div>
 </dialog>
+
 <script>
-const get = id => document.getElementById(id);
-const windowTokens = 512000, compactAt = 479000;
-const palette = [
-  { max:25, icon:'☀', word:'Clear', ink:'#ecd074', wash:'#393323', mark:'#d0a943' },
-  { max:50, icon:'☁', word:'Cloudy', ink:'#a5dbe8', wash:'#24363b', mark:'#78bccd' },
-  { max:75, icon:'☂', word:'Showers', ink:'#abc9fa', wash:'#27354a', mark:'#7ca7e9' },
-  { max:90, icon:'☇', word:'Storm', ink:'#f0b0d4', wash:'#3b2c3a', mark:'#d587ba' },
-  { max:Infinity, icon:'↯', word:'Compact soon', ink:'#f6b2ad', wash:'#402e2e', mark:'#df8e86' },
-];
-const readings = [428900, 448000, 473200, 481200, 146000];
-const turn = { calls:4, read:1490000, hit:97, speed:39.6, sessionRead:4690000, sessionHit:96 };
-const nextTurn = { calls:5, read:1820000, hit:98, speed:41.2, sessionRead:6510000, sessionHit:97 };
-const band = get('band'), footer = get('footer'), panel = get('panel');
-let sample = 0, position = 0, working = false, timer = null;
-let history = [356000,392000,428900], last = turn;
-const fmt = n => n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${+(n / 1e3).toFixed(1)}k` : String(n);
-const cacheText = () => `${last.calls} ${last.calls === 1 ? 'call' : 'calls'} / cache ${fmt(last.read)} / ${last.hit}%`;
-const speedText = () => `${last.speed >= 10 ? Math.round(last.speed) : last.speed.toFixed(1)} tok/s`;
-const sessionText = () => `session ${fmt(last.sessionRead)}`;
-function telemetryParts() {
-  const mode = get('stats-format').value;
-  if (mode === 'turn-only') return [cacheText(), speedText()];
-  return [cacheText(), sessionText(), speedText()];
-}
-function footerCases() {
-  const inBand = get('stats-format').value !== 'turn-only';
-  const metric = get('footer-metric').value;
-  const tail = metric === 'session-hit'
-    ? (inBand ? `${last.sessionHit}% hit` : `${sessionText()}, ${last.sessionHit}% hit`)
-    : metric === 'rate-discount'
-      ? (inBand ? '93% rate discount' : `${sessionText()}, 93% saved`)
-      : (inBand ? '' : sessionText());
-  const join = (...parts) => parts.filter(Boolean).join(' · ');
-  return [
-    ['Off', join('unarmed', tail)],
-    ['Armed, scheduled', join('on · ends 7:00pm · ping at 1:50pm', tail)],
-    ['Armed, after a hit', join('on · ends 7:00pm · ping at 2:40pm (held 50m)', tail)],
-    ['Armed, first turn pending', 'on · ends 7:00pm · ping after first turn'],
-    ['Armed, cache cold', join('on · ends 7:00pm · ping after next turn', tail)],
-    ['Stopped, no request to reuse', join('stopped: no reusable request', tail, 'unarmed')],
+  const SPACE_STEPS = [0, 'xs', 'sm', 'md'];
+  const SPACE_PX = { 0: 0, xs: 8, sm: 12, md: 16 };
+  const CELL_X = 8;
+  const CELL_Y = 6;
+
+  const DEFAULTS = {
+    sizerPaddingTop: 0,
+    sizerPaddingBottom: 0,
+    sizerGap: 'xs',
+    contentPaddingTop: 0,
+    contentPaddingX: 0,
+    contentGap: 'xs',
+    envColumnGap: 10,
+    envActionsGap: 1,
+    weatherColumnGap: 2,
+    bleedInset: -1,
+    trackBottom: -1,
+    fillPct: 29,
+  };
+
+  const CONTROLS = [
+    { key: 'sizerPaddingTop', layer: 'band-sizer', label: 'band-sizer.paddingTop', sub: 'Top air reserved in flow', steps: SPACE_STEPS },
+    { key: 'sizerPaddingBottom', layer: 'band-sizer', label: 'band-sizer.paddingBottom', sub: 'Bottom clearance above track', steps: SPACE_STEPS },
+    { key: 'sizerGap', layer: 'band-sizer', label: 'band-sizer.gap', sub: 'Flow gap between row placeholders', steps: SPACE_STEPS },
+    { key: 'contentPaddingTop', layer: 'band-content', label: 'band-content.paddingTop', sub: 'Pushes Row 1 + Row 2 down inside card', steps: SPACE_STEPS },
+    { key: 'contentPaddingX', layer: 'band-content', label: 'band-content.paddingX', sub: 'Left/right inset in cells (1 cell ≈ 8px)', steps: [0, 1, 2, 3] },
+    { key: 'contentGap', layer: 'band-content', label: 'band-content.gap', sub: 'Vertical gap between Row 1 and Row 2', steps: SPACE_STEPS },
+    { key: 'envColumnGap', layer: 'env-row', label: 'env-row.columnGap', sub: 'Min gap between env-left and env-actions (cells)', steps: [0, 2, 4, 5, 6, 8, 10, 12] },
+    { key: 'envActionsGap', layer: 'env-actions', label: 'env-actions.gap', sub: 'Gap between [ X/T | Y/T ] and Cache (cells)', steps: [0, 1, 2, 3] },
+    { key: 'weatherColumnGap', layer: 'weather-row', label: 'weather-row.columnGap', sub: 'Min gap between weather and telemetry (cells)', steps: [0, 1, 2, 3, 4] },
+    { key: 'bleedInset', layer: 'waterline-bleed', label: 'waterline-bleed inset', sub: 'top/bottom/left/right offset in cells (-1 = card edge)', steps: [-2, -1, 0, 1] },
+    { key: 'trackBottom', layer: 'waterline-track-wrap', label: 'waterline-track-wrap.bottom', sub: 'Bottom offset in cells (-1 = flush on border)', steps: [-2, -1, 0, 1] },
+    { key: 'fillPct', layer: 'waterline-bleed', label: 'Context fill %', sub: 'Moves tint edge and bottom track together', steps: [0, 15, 29, 45, 60, 75, 90, 100] },
+  ];
+
+  const SAMPLES = [
+    { tokens: 146500, pct: 29, icon: '☁', word: 'Cloudy', ink: '#a5dbe8', wash: 'rgba(36, 54, 59, 0.55)', mark: '#78bccd', spark: '▂▃▄', trend: '▲ +13.5k', trendColor: '#edca8d', toGo: '332.5k (64.9%) to go' },
+    { tokens: 280000, pct: 55, icon: '☂', word: 'Showers', ink: '#abc9fa', wash: 'rgba(39, 53, 74, 0.55)', mark: '#7ca7e9', spark: '▃▄▅', trend: '▲ +24.1k', trendColor: '#edca8d', toGo: '199k (38.9%) to go' },
+    { tokens: 428900, pct: 84, icon: '☇', word: 'Storm', ink: '#f0b0d4', wash: 'rgba(59, 44, 58, 0.55)', mark: '#d587ba', spark: '▅▆▇', trend: '▲ +36.9k', trendColor: '#edca8d', toGo: '50.1k (9.8%) to go' },
+    { tokens: 473200, pct: 92, icon: '↯', word: 'Compact soon', ink: '#f6b2ad', wash: 'rgba(64, 46, 46, 0.55)', mark: '#df8e86', spark: '▆▇█', trend: '▲ +25.2k', trendColor: '#edca8d', toGo: '5.8k (1.1%) to go' },
+    { tokens: 481200, pct: 94, icon: '↯', word: 'Compact soon', ink: '#f6b2ad', wash: 'rgba(64, 46, 46, 0.55)', mark: '#df8e86', spark: '▇██', trend: '▲ +8.0k', trendColor: '#edca8d', toGo: 'compact due' },
+  ];
+
+  const FOOTER_CASES = [
+    ['Off (unarmed)', 'unarmed · session 4.7M, 96% hit'],
+    ['Armed, scheduled', 'on · ends 7:00pm · ping at 1:50pm · session 4.7M, 96% hit'],
+    ['Armed, after a hit', 'on · ends 7:00pm · ping at 2:40pm (held 50m) · session 4.7M, 96% hit'],
     ['Cold-write notice', 'cold write 200.5k · $0.00 · unarmed'],
-    ['No pricing rates', metric === 'rate-discount' ? 'unarmed · n/a' : join('unarmed', tail)],
     ['No context yet', 'unarmed · no context yet'],
   ];
-}
-function draw() {
-  const raw = readings[sample] / windowTokens * 100;
-  const percent = Math.round(raw), theme = palette.find(f => percent < f.max);
-  const left = compactAt - readings[sample], delta = history.at(-1) - history.at(-2);
-  band.dataset.alert = String(theme.word === 'Compact soon');
-  const wash = get('tint').value === 'blue' ? '#284361' : theme.wash;
-  const mark = get('tint').value === 'blue' ? '#7ca7e9' : theme.mark;
-  band.style.setProperty('--used', raw + '%');
-  band.style.setProperty('--limit', (compactAt / windowTokens * 100) + '%');
-  band.style.setProperty('--forecast', theme.ink);
-  band.style.setProperty('--wash', wash);
-  band.style.setProperty('--mark', mark);
-  band.dataset.working = String(working);
-  band.dataset.motion = get('motion').value;
-  get('forecast').textContent = `${theme.icon}  ${theme.word}`;
-  get('quantity').textContent = `${fmt(readings[sample])} / ${fmt(windowTokens)} (${percent}%)`;
-  get('spark').textContent = history.map(n => '▁▂▃▄▅▆▇█'[Math.min(7, Math.floor(n / windowTokens * 7))]).join('');
-  get('trend').textContent = delta === 0 ? 'steady' : delta > 0 ? `▲ +${fmt(delta)}` : `▼ ${fmt(-delta)}`;
-  get('trend').classList.toggle('down', delta < 0);
-  get('headroom').textContent = left > 0 ? `${fmt(left)} (${(left / windowTokens * 100).toFixed(1)}%) to go` : 'compact due';
-  get('headroom').title = 'Show context and compaction details';
-  const track = get('track');
-  track.setAttribute('aria-valuenow', String(readings[sample]));
-  track.setAttribute('aria-valuetext', `${fmt(readings[sample])} of ${fmt(windowTokens)} tokens. Auto-compaction threshold ${fmt(compactAt)}.`);
-  const platform = get('platform').value;
-  band.dataset.platform = platform;
-  const cacheBtn = get('cache');
-  const stats = get('band-stats');
-  stats.innerHTML = telemetryParts().map((part, i) => `${i ? '<span aria-hidden="true">·</span>' : ''}<span>${part}</span>`).join('');
-  if (platform === 'macos') stats.append(cacheBtn);
-  else get('env-actions').append(cacheBtn);
-  drawFooter();
-}
-function drawFooter() {
-  const cases = footerCases();
-  const index = Number(get('footer-pick').value), text = cases[index][1];
-  footer.textContent = text;
-  footer.title = text;
-  const wrapped = get('band-stats').offsetTop > get('forecast').offsetTop + 6;
-  get('foot-length').textContent = `${text.length} chars in footer · right telemetry ${wrapped ? 'wraps onto next line' : 'fits on one line'}.`;
-  [...get('foot-cases').querySelectorAll('dd')].forEach((dd,i) => dd.textContent = `${cases[i][1]} (${cases[i][1].length} chars)`);
-}
-footerCases().forEach(([label], i) => {
-  get('footer-pick').add(new Option(label, i));
-  const dt = document.createElement('dt'), dd = document.createElement('dd');
-  dt.textContent = label;
-  get('foot-cases').append(dt,dd);
-});
-get('footer-pick').value = '1';
-get('footer-pick').onchange = drawFooter;
-for (const id of ['platform','stats-format','footer-metric','tint','motion']) get(id).onchange = draw;
-get('narrow').onclick = () => {
-  const compact = get('lab').dataset.room !== 'tight';
-  get('lab').dataset.room = compact ? 'tight' : 'medium';
-  get('narrow').setAttribute('aria-pressed', String(compact));
-  drawFooter();
-};
-function cancelReplay() {
-  clearTimeout(timer); timer = null; working = false;
-  get('simulate').textContent = 'Play sample steps';
-}
-function reset() {
-  cancelReplay(); sample = position = 0; history = [356000,392000,428900]; last = turn;
-  get('snapshot').value = '0'; get('phase').textContent = 'Last completed turn shown. Play a sample to compare motion.';
-  draw();
-}
-function setSample(i) { sample = i; get('snapshot').value = String(i); }
-function complete(i) { history = [history.at(-2), history.at(-1), readings[i]]; last = nextTurn; }
-function advance() {
-  if (position === 4) { reset(); return; }
-  position += 1;
-  setSample(position);
-  if (position === 4) complete(position);
-  get('phase').textContent = position === 4
-    ? 'The next response after sample compaction is in. Context fell, and the completed-turn figures updated.'
-    : `Main model step ${position} reported ${fmt(readings[position])}. Waiting for the next reading; turn totals are still from the previous turn.`;
-  draw();
-}
-get('simulate').onclick = () => {
-  if (timer !== null) { cancelReplay(); get('phase').textContent = 'Replay paused at the last measured reading.'; draw(); return; }
-  reset(); working = true;
-  get('simulate').textContent = 'Pause replay';
-  get('phase').textContent = 'Waiting for step 1. The fill holds at the last known reading.';
-  draw();
-  const tick = () => {
-    advance();
-    if (position < 4) timer = setTimeout(tick, 2100);
-    else { cancelReplay(); draw(); }
+
+  const INFO = {
+    'band-root': { name: 'band-root', desc: 'Root container returned by AbovePrompt. Holds band-sizer in normal flow so Desktop knows how tall the card is, while anchoring the three absolute layers.' },
+    'band-sizer': { name: 'band-sizer', desc: "Normal-flow spacer box reserving card height. Uses desktopCells proportional width estimation so ▲ +13.5k does not reserve a phantom 2nd weather line." },
+    'band-content': { name: 'band-content', desc: "Absolute overlay holding Row 1 (env-row) and Row 2 (weather-row) with gap: 'xs'. Placed last in DOM order so pointer clicks hit buttons instead of waterline-bleed." },
+    'env-row': { name: 'env-row (Row 1)', desc: 'Top row inside band-content. Proposed layout removes env-diff-wrap and sets justifyContent: space-between so env-actions flushes cleanly to the right edge.' },
+    'env-left': { name: 'env-left', desc: 'Folder copy button (marginLeft: -1 on Desktop so 📁 aligns flush with ☁) + branch outline Svg + branch copy button.' },
+    'env-actions': { name: 'env-actions', desc: 'Action cluster holding [ X/T | Y/T ] (env-bg) and Cache (band-cache) with gap: 1. Flushed right in Proposed Row 1, or moved to end of Row 2 on macOS.' },
+    'env-bg': { name: 'env-bg ([ X/T | Y/T ])', desc: 'Split live/turn counter button opening Background tasks. Compare Green/Red | Green/Red vs Active green / Muted total vs Bright/Dim above.' },
+    'weather-row': { name: 'weather-row (Row 2)', desc: "Bottom text row inside band-content. Sits 'xs' below env-row, and wraps telemetry right-aligned when narrow." },
+    'waterline-bleed': { name: 'waterline-bleed', desc: "Full-bleed background tint layer. Negative 1-cell offsets extend across Desktop's outer card padding so the tint edge aligns pixel-for-pixel with the bottom track." },
+    'waterline-track-wrap': { name: 'waterline-track-wrap', desc: 'Bottom progress bar and white auto-compact threshold tick. Sits flush on the bottom border of Desktop’s outer card.' },
   };
-  timer = setTimeout(tick, 2100);
-};
-get('advance').onclick = () => { cancelReplay(); advance(); };
-get('reset').onclick = reset;
-get('snapshot').onchange = e => {
-  const i = Number(e.target.value); reset(); setSample(i); position = i;
-  if (i === 4) complete(i);
-  get('phase').textContent = i === 4 ? 'Sample after compaction; no command ran.' : 'Selected sample reading; no command ran.';
-  draw();
-};
-function showPanel(title, html) {
-  get('panel-title').textContent = title;
-  get('panel-body').innerHTML = html;
-  panel.showModal();
-}
-get('headroom').onclick = () => {
-  const remaining = compactAt - readings[sample];
-  showPanel('Context and compaction', `<dl><dt>Context used</dt><dd>${fmt(readings[sample])} / ${fmt(windowTokens)}</dd><dt>Auto-compact at</dt><dd>${fmt(compactAt)} (93.6%)</dd><dt>${remaining < 0 ? 'Past the threshold' : 'Room to auto-compact'}</dt><dd>${fmt(Math.abs(remaining))}</dd></dl><p>The tint is usage. The white tick is the compaction threshold, not the end of the full window.</p><p>This is read-only; opening these details never runs /compact.</p>`);
-};
-get('agents').onclick = () => showPanel('Background tasks', '<p><strong>Subagents (2 running · via $.agent.list())</strong></p><p>Explore — Review recent changes · Running</p><p>Builder — Implement the environment row · Running</p><p>Advisor — Check design assumptions · Completed</p><p><strong>Other background tasks (1 running · tracked since load)</strong></p><p>Shell — npm test watcher · Running</p><p>Note: subagents come from the engine roster; background shells/monitors have no list API and are tracked from tool calls while loaded. Opening this never starts tasks.</p>');
-for (const id of ['folder','branch']) get(id).onclick = () => showPanel(id === 'folder' ? 'Project folder' : 'Git branch', `<p>${id === 'folder' ? 'feat-env-band' : 'feat/env-band'}</p><p>In Desktop this control copies the complete value. The study leaves the clipboard alone.</p>`);
-get('cache').onclick = () => {
-  showPanel('Cache', '<p>Read the current cache report or check its pricing sources. Opening Cache does not arm warming.</p><div class="cache-row"><div>View cache report <code>/ttw-cache-tax</code></div><button type="button" id="report">View report</button></div><div class="cache-row"><div>Check pricing sources <code>/ttw-cache-tax-diagnostic</code></div><button type="button" id="pricing">Run diagnostic</button></div><div class="cache-row"><div>Keep the cache warm <code>/ttw-keepwarm</code></div><div class="cache-options"><label>Window <select id="duration"><option>90m</option><option>6h</option></select></label><button type="button" id="review">Review warming</button></div></div><div id="message" role="status"></div>');
-  get('report').onclick = () => get('message').textContent = `Sample last turn: ${cacheText()} · ${speedText()} · ${sessionText()} (${last.sessionHit}% session hit; configured rate discount 93%). No command ran.`;
-  get('pricing').onclick = () => get('message').textContent = 'The diagnostic describes where rates came from. The discount in this sample is a rate comparison, not a bill.';
-  get('review').onclick = () => {
-    get('message').innerHTML = `<p><code>/ttw-keepwarm ${get('duration').value}</code> can send billable idle pings. Explicit confirmation would be required.</p><div class="cache-options"><button type="button" id="confirm-arm">Confirm in demo</button><button type="button" id="cancel-arm">Cancel</button></div>`;
-    get('cancel-arm').focus();
-    get('cancel-arm').onclick = () => { get('message').textContent = 'Canceled. No command ran.'; get('review').focus(); };
-    get('confirm-arm').onclick = () => { get('message').textContent = 'Confirmation shown in the demo only. No warming was armed.'; get('review').focus(); };
+
+  const state = {
+    ...DEFAULTS,
+    platform: 'windows',
+    row1Mode: 'flush-right',
+    bgColorMode: 'green-red',
+    bgCounts: '0/1|1/1',
+    motion: 'both',
+    tint: 'forecast',
+    working: false,
+    sampleIdx: 0,
+    layoutOverride: 'auto',
+    warmWindow: '6h',
   };
-};
-draw();
+  let activeLayer = 'env-row';
+  let replayTimer = null;
+
+  const root = document.getElementById('root');
+  const bandRoot = document.getElementById('bandRoot');
+  const bandSizer = document.getElementById('bandSizer');
+  const bandContent = document.getElementById('bandContent');
+  const envRow = document.getElementById('envRow');
+  const envActions = document.getElementById('envActions');
+  const envDiffWrap = document.getElementById('envDiffWrap');
+  const weatherRow = document.getElementById('weatherRow');
+  const waterlineBleed = document.getElementById('waterlineBleed');
+  const waterlineTint = document.getElementById('waterlineTint');
+  const waterlineTrackWrap = document.getElementById('waterlineTrackWrap');
+  const trackFill = document.getElementById('trackFill');
+  const trackPulse = document.getElementById('trackPulse');
+  const bgBtn = document.getElementById('bgBtn');
+  const cacheBtn = document.getElementById('cacheBtn');
+  const weatherRight = document.getElementById('weatherRight');
+  const fitBadge = document.getElementById('fitBadge');
+  const insName = document.getElementById('insName');
+  const insProps = document.getElementById('insProps');
+  const insDesc = document.getElementById('insDesc');
+  const tunerGrid = document.getElementById('tunerGrid');
+  const codePreview = document.getElementById('codePreview');
+  const paneDialog = document.getElementById('paneDialog');
+  const paneTitle = document.getElementById('paneTitle');
+  const paneBody = document.getElementById('paneBody');
+  const paneMsg = document.getElementById('paneMsg');
+
+  function fmtSpace(v) { return typeof v === 'string' ? `'${v}'` : String(v); }
+  function spacePx(v) { return typeof v === 'string' ? (SPACE_PX[v] ?? 0) : v * CELL_Y; }
+
+  function renderBgButton() {
+    const [left, right] = state.bgCounts.split('|');
+    const [lx, tx] = left.split('/');
+    const [ly, ty] = right.split('/');
+    const clsFor = (live, isDen) => {
+      if (state.bgColorMode === 'green-red') return isDen ? 'bg-red' : 'bg-green';
+      if (state.bgColorMode === 'active-green') return isDen ? 'bg-den' : (Number(live) > 0 ? 'bg-green' : 'bg-live');
+      return isDen ? 'bg-den' : 'bg-live';
+    };
+    bgBtn.innerHTML = `&nbsp;<span class="${clsFor(lx, false)}">${lx}</span><span class="${clsFor(lx, true)}">/${tx}</span><span class="bg-sep"> | </span><span class="${clsFor(ly, false)}">${ly}</span><span class="${clsFor(ly, true)}">/${ty}</span>&nbsp;`;
+  }
+
+  function propsForLayer(layer) {
+    switch (layer) {
+      case 'band-root': return "position: 'relative', flexDirection: 'column'";
+      case 'band-sizer': return `paddingX: ${state.contentPaddingX}, paddingTop: ${fmtSpace(state.sizerPaddingTop)}, paddingBottom: ${fmtSpace(state.sizerPaddingBottom)}, gap: ${fmtSpace(state.sizerGap)}`;
+      case 'band-content': return `position: 'absolute', top: 0, left: 0, right: 0, paddingX: ${state.contentPaddingX}, paddingTop: ${fmtSpace(state.contentPaddingTop)}, gap: ${fmtSpace(state.contentGap)}`;
+      case 'env-row': return `flexDirection: 'row', justifyContent: '${state.row1Mode === 'flush-right' ? 'space-between' : 'flex-start'}', alignItems: 'center', columnGap: ${state.envColumnGap}`;
+      case 'env-left': return "flexDirection: 'row', flexShrink: 1, minWidth: 0 (folderBtn marginLeft: -1 on Desktop)";
+      case 'env-actions': return `flexDirection: 'row', alignItems: 'center', gap: ${state.envActionsGap}`;
+      case 'env-bg': return `variant: 'secondary', colorMode: '${state.bgColorMode}'`;
+      case 'weather-row': return `flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: ${state.weatherColumnGap}`;
+      case 'waterline-bleed': return `position: 'absolute', top/bottom/left/right: ${state.bleedInset}, fill: ${state.fillPct}%`;
+      case 'waterline-track-wrap': return `position: 'absolute', bottom: ${state.trackBottom}, left/right: ${state.bleedInset}, Svg height: 20`;
+      default: return '';
+    }
+  }
+
+  function setFocus(layer) {
+    activeLayer = layer;
+    root.dataset.focus = layer;
+    document.querySelectorAll('.layer-chip').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.layer === layer)));
+    document.querySelectorAll('.tuner-card').forEach(card => card.classList.toggle('active', card.dataset.layer === layer));
+    const info = INFO[layer];
+    insName.textContent = info.name;
+    insProps.textContent = propsForLayer(layer);
+    insDesc.textContent = info.desc;
+  }
+
+  function render() {
+    const sample = SAMPLES[state.sampleIdx];
+    const effectivePlatform = state.layoutOverride === 'show' ? 'windows' : state.layoutOverride === 'hide' ? 'macos' : state.platform;
+    bandRoot.dataset.platform = effectivePlatform;
+    bandRoot.dataset.working = String(state.working);
+    bandRoot.dataset.motion = state.motion;
+
+    if (effectivePlatform === 'macos') weatherRight.append(cacheBtn);
+    else envActions.append(cacheBtn);
+
+    envRow.classList.toggle('flush-right', state.row1Mode === 'flush-right');
+    envDiffWrap.classList.toggle('hidden', state.row1Mode === 'flush-right');
+
+    const sizerTop = spacePx(state.sizerPaddingTop);
+    const sizerBottom = spacePx(state.sizerPaddingBottom);
+    const sizerGap = spacePx(state.sizerGap);
+    const contentTop = spacePx(state.contentPaddingTop);
+    const contentGap = spacePx(state.contentGap);
+    const padX = state.contentPaddingX * CELL_X;
+
+    bandSizer.style.padding = `${sizerTop}px ${padX}px ${sizerBottom}px ${padX}px`;
+    bandSizer.style.gap = `${sizerGap}px`;
+    bandContent.style.padding = `${contentTop}px ${padX}px 0 ${padX}px`;
+    bandContent.style.gap = `${contentGap}px`;
+    envRow.style.columnGap = `${state.envColumnGap * CELL_X}px`;
+    envActions.style.gap = `${state.envActionsGap * CELL_X}px`;
+    weatherRow.style.columnGap = `${state.weatherColumnGap * CELL_X}px`;
+
+    const bleedY = state.bleedInset * CELL_Y;
+    const bleedX = state.bleedInset * CELL_X;
+    waterlineBleed.style.top = `${bleedY}px`;
+    waterlineBleed.style.bottom = `${bleedY}px`;
+    waterlineBleed.style.left = `${bleedX}px`;
+    waterlineBleed.style.right = `${bleedX}px`;
+    waterlineTrackWrap.style.bottom = `${state.trackBottom * CELL_Y}px`;
+    waterlineTrackWrap.style.left = `${bleedX}px`;
+    waterlineTrackWrap.style.right = `${bleedX}px`;
+
+    const pct = state.fillPct;
+    waterlineTint.style.width = `${pct}%`;
+    waterlineTint.style.background = state.tint === 'blue' ? 'rgba(57, 135, 229, 0.14)' : sample.wash;
+    trackFill.style.width = `${pct}%`;
+    trackFill.style.background = state.tint === 'blue' ? '#7ca7e9' : sample.mark;
+    trackPulse.style.left = `${pct}%`;
+
+    document.getElementById('forecastLabel').textContent = `${sample.icon}  ${sample.word}`;
+    document.getElementById('forecastLabel').style.color = sample.ink;
+    document.getElementById('quantityLabel').textContent = `${(sample.tokens / 1000).toFixed(1).replace(/\.0$/, '')}k / 512k (${sample.pct}%)`;
+    document.getElementById('quantityLabel').style.color = sample.ink;
+    document.getElementById('sparkGlyphs').textContent = sample.spark;
+    document.getElementById('sparkGlyphs').style.color = sample.ink;
+    document.getElementById('trendLabel').textContent = sample.trend;
+    document.getElementById('trendLabel').style.color = sample.trendColor;
+    document.getElementById('headroomBtn').textContent = sample.toGo;
+
+    renderBgButton();
+
+    const weatherWrapped = weatherRight.offsetTop > document.getElementById('forecastLabel').offsetTop + 8;
+    const weatherRows = weatherWrapped ? 2 : 1;
+    bandRoot.dataset.weatherRows = String(weatherRows);
+
+    const row1H = effectivePlatform === 'macos' ? 0 : 28;
+    const row2H = weatherRows === 2 ? 46 : 24;
+    const sizerHeight = row1H + row2H + sizerTop + sizerBottom + (effectivePlatform === 'macos' ? 0 : sizerGap);
+    const contentHeight = row1H + row2H + contentTop + (effectivePlatform === 'macos' ? 0 : contentGap);
+    const clearance = sizerHeight - contentHeight;
+    if (clearance < 0) {
+      fitBadge.className = 'status-badge warn';
+      fitBadge.textContent = `Overlap warning: band-content exceeds band-sizer by ${-clearance}px`;
+    } else {
+      fitBadge.className = 'status-badge';
+      fitBadge.textContent = `${state.row1Mode === 'flush-right' ? 'Proposed Row 1' : 'Current 0.6.1'} · ${clearance}px bottom clearance`;
+    }
+
+    insProps.textContent = propsForLayer(activeLayer);
+    codePreview.textContent =
+`// Live register.ts props preview (${state.row1Mode === 'flush-right' ? 'Proposed Row 1: no diff, env-actions flushed right' : 'Current 0.6.1'})
+band-sizer:           { paddingX: ${state.contentPaddingX}${state.sizerPaddingTop ? `, paddingTop: ${fmtSpace(state.sizerPaddingTop)}` : ''}${state.sizerPaddingBottom ? `, paddingBottom: ${fmtSpace(state.sizerPaddingBottom)}` : ''}${state.sizerGap ? `, gap: ${fmtSpace(state.sizerGap)}` : ''} }
+band-content:         { position: 'absolute', top: 0, left: 0, right: 0, paddingX: ${state.contentPaddingX}${state.contentPaddingTop ? `, paddingTop: ${fmtSpace(state.contentPaddingTop)}` : ''}${state.contentGap ? `, gap: ${fmtSpace(state.contentGap)}` : ''} }
+env-row:              { justifyContent: '${state.row1Mode === 'flush-right' ? 'space-between' : 'flex-start'}', columnGap: ${state.envColumnGap} }
+env-actions:          { gap: ${state.envActionsGap} }
+env-bg:               { colorMode: '${state.bgColorMode}' }
+env-diff-wrap:        ${state.row1Mode === 'flush-right' ? 'omitted (removed)' : 'right-aligned (+added −removed)'}
+weather-row:          { columnGap: ${state.weatherColumnGap} }
+waterline-bleed:      { top: ${state.bleedInset}, bottom: ${state.bleedInset}, left: ${state.bleedInset}, right: ${state.bleedInset} }
+waterline-track-wrap: { bottom: ${state.trackBottom}, left: ${state.bleedInset}, right: ${state.bleedInset} }`;
+
+    document.querySelectorAll('.compare-card').forEach(c => c.classList.toggle('active', c.dataset.bgMode === state.bgColorMode));
+    document.getElementById('platform').value = state.platform;
+    document.getElementById('row1Mode').value = state.row1Mode;
+    document.getElementById('bgColorMode').value = state.bgColorMode;
+    document.getElementById('bgCounts').value = state.bgCounts;
+    document.getElementById('motion').value = state.motion;
+    document.getElementById('tint').value = state.tint;
+    document.getElementById('sampleSelect').value = String(state.sampleIdx);
+    updateTuners();
+  }
+
+  const tunerRefs = new Map();
+  function initTuners() {
+    tunerGrid.innerHTML = '';
+    for (const ctrl of CONTROLS) {
+      const card = document.createElement('div');
+      card.className = 'tuner-card';
+      card.dataset.layer = ctrl.layer;
+      card.addEventListener('click', () => setFocus(ctrl.layer));
+
+      const meta = document.createElement('div');
+      meta.className = 'tuner-meta';
+      const title = document.createElement('div');
+      title.className = 'tuner-title';
+      title.textContent = ctrl.label;
+      const sub = document.createElement('div');
+      sub.className = 'tuner-sub';
+      sub.textContent = `${ctrl.sub} (default: ${ctrl.key === 'fillPct' ? `${DEFAULTS[ctrl.key]}%` : fmtSpace(DEFAULTS[ctrl.key])})`;
+      meta.append(title, sub);
+
+      const stepper = document.createElement('div');
+      stepper.className = 'stepper';
+      const dec = document.createElement('button');
+      dec.type = 'button';
+      dec.className = 'step-btn';
+      dec.textContent = '−';
+      dec.addEventListener('click', ev => {
+        ev.stopPropagation();
+        const idx = ctrl.steps.indexOf(state[ctrl.key]);
+        if (idx > 0) { state[ctrl.key] = ctrl.steps[idx - 1]; setFocus(ctrl.layer); render(); }
+      });
+      const val = document.createElement('span');
+      val.className = 'step-val';
+      const inc = document.createElement('button');
+      inc.type = 'button';
+      inc.className = 'step-btn';
+      inc.textContent = '+';
+      inc.addEventListener('click', ev => {
+        ev.stopPropagation();
+        const idx = ctrl.steps.indexOf(state[ctrl.key]);
+        if (idx < ctrl.steps.length - 1) { state[ctrl.key] = ctrl.steps[idx + 1]; setFocus(ctrl.layer); render(); }
+      });
+      stepper.append(dec, val, inc);
+      card.append(meta, stepper);
+      tunerGrid.append(card);
+      tunerRefs.set(ctrl.key, { card, dec, val, inc, ctrl });
+    }
+  }
+
+  function updateTuners() {
+    for (const { card, dec, val, inc, ctrl } of tunerRefs.values()) {
+      const idx = ctrl.steps.indexOf(state[ctrl.key]);
+      card.classList.toggle('active', ctrl.layer === activeLayer);
+      dec.disabled = idx <= 0;
+      inc.disabled = idx >= ctrl.steps.length - 1;
+      const changed = state[ctrl.key] !== DEFAULTS[ctrl.key];
+      val.className = `step-val${changed ? ' changed' : ''}`;
+      val.textContent = ctrl.key === 'fillPct' ? `${state[ctrl.key]}%` : fmtSpace(state[ctrl.key]);
+    }
+  }
+
+  function openPane(title, html) {
+    paneTitle.textContent = title;
+    paneBody.innerHTML = html;
+    paneMsg.textContent = '';
+    paneDialog.showModal();
+  }
+
+  document.getElementById('folderBtn').addEventListener('click', () => {
+    openPane('Project folder', '<p>Copies full session root path (e.g. <code>.../.claude/worktrees/feat-layout-polish</code>) to the surface clipboard.</p>');
+  });
+  document.getElementById('branchBtn').addEventListener('click', () => {
+    openPane('Git branch', '<p>Copies full branch name (<code>feat/layout-polish</code>) or 7-char detached revision without <code>@</code>.</p>');
+  });
+  bgBtn.addEventListener('click', () => {
+    openPane('Background tasks', '<p><strong>Running</strong></p><p>Subagents from <code>$.agent.list()</code> + foreground/background shells &amp; monitors with live 1s elapsed ticker.</p><p style="margin-top:8px;"><strong>Finished</strong></p><p>Collapsible history reconstructed from <code>$.session.messages()</code> with nested subagent child calls.</p>');
+  });
+  document.getElementById('headroomBtn').addEventListener('click', () => {
+    const s = SAMPLES[state.sampleIdx];
+    openPane('Context and compaction', `<p><strong>Compaction runway:</strong> ${(s.tokens / 1000).toFixed(1)}k / 512k (${s.pct}%) · ${s.toGo}</p><p style="margin-top:8px;">Shows cycle build-up, proportional <em>Largest text additions this cycle</em>, and 4-tile session token breakdown.</p>`);
+  });
+  cacheBtn.addEventListener('click', () => {
+    openPane('Cache', `
+      <p style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Read the current cache report or check its pricing sources. Opening Cache does not arm warming.</p>
+      <div class="cache-row"><div><strong>View cache report</strong><code>/ttw-cache-tax</code></div><button class="pill" id="pReport" type="button">View report</button></div>
+      <div class="cache-row"><div><strong>Check pricing sources</strong><code>/ttw-cache-tax-diagnostic</code></div><button class="pill" id="pDiag" type="button">Run diagnostic</button></div>
+      <div class="cache-row"><div><strong>Keep the cache warm</strong><code>/ttw-keepwarm</code></div><div class="cache-options"><label>Window <select class="ctrl-select" id="pWin"><option value="90m">90m</option><option value="6h">6h</option></select></label><button class="pill" id="pWarm" type="button">Review warming</button></div></div>
+      <div class="cache-row"><div><strong>Band layout</strong><span class="sub" id="pLayoutSub"></span></div><div class="cache-options"><label>Layout <select class="ctrl-select" id="pLayout"><option value="auto">Auto</option><option value="show">Windows</option><option value="hide">macOS</option></select></label></div></div>
+    `);
+    document.getElementById('pWin').value = state.warmWindow;
+    document.getElementById('pLayout').value = state.layoutOverride;
+    const syncSub = () => {
+      document.getElementById('pLayoutSub').textContent = state.layoutOverride === 'show'
+        ? 'Override: Windows (Row 1 + Row 2)'
+        : state.layoutOverride === 'hide'
+          ? 'Override: macOS (Row 2 + Cache)'
+          : `Auto · ${state.platform} -> ${state.platform === 'macos' ? 'Row 2 + Cache' : 'Row 1 + Row 2'}`;
+    };
+    syncSub();
+    document.getElementById('pReport').onclick = () => { paneMsg.textContent = 'Sample report: 4 calls / cache 1.5M / 97% · session 4.7M, 96% hit.'; };
+    document.getElementById('pDiag').onclick = () => { paneMsg.textContent = 'Diagnostic: read-only pricing provenance check (no inference).'; };
+    document.getElementById('pWin').onchange = e => { state.warmWindow = e.target.value; };
+    document.getElementById('pWarm').onclick = () => { paneMsg.textContent = `Two-step confirmation required before arming /ttw-keepwarm ${state.warmWindow} (disabled in preview).`; };
+    document.getElementById('pLayout').onchange = e => {
+      state.layoutOverride = e.target.value;
+      syncSub();
+      render();
+      paneMsg.textContent = `Live Layout switched to ${e.target.options[e.target.selectedIndex].text} via $.ui.invalidate('ui.render').`;
+    };
+  });
+
+  document.querySelectorAll('.layer-chip').forEach(btn => btn.addEventListener('click', () => setFocus(btn.dataset.layer)));
+  document.querySelectorAll('.compare-card').forEach(card => card.addEventListener('click', () => {
+    state.bgColorMode = card.dataset.bgMode;
+    render();
+  }));
+
+  document.getElementById('platform').onchange = e => { state.platform = e.target.value; state.layoutOverride = 'auto'; render(); };
+  document.getElementById('row1Mode').onchange = e => { state.row1Mode = e.target.value; render(); };
+  document.getElementById('bgColorMode').onchange = e => { state.bgColorMode = e.target.value; render(); };
+  document.getElementById('bgCounts').onchange = e => { state.bgCounts = e.target.value; render(); };
+  document.getElementById('motion').onchange = e => { state.motion = e.target.value; render(); };
+  document.getElementById('tint').onchange = e => { state.tint = e.target.value; render(); };
+  document.getElementById('sampleSelect').onchange = e => {
+    state.sampleIdx = Number(e.target.value);
+    state.fillPct = SAMPLES[state.sampleIdx].pct;
+    render();
+  };
+  document.getElementById('narrowBtn').onclick = () => {
+    const tight = root.dataset.room !== 'tight';
+    root.dataset.room = tight ? 'tight' : 'medium';
+    document.getElementById('narrowBtn').setAttribute('aria-pressed', String(tight));
+    setTimeout(render, 180);
+  };
+  window.addEventListener('resize', render);
+
+  function stopReplay() {
+    clearInterval(replayTimer);
+    replayTimer = null;
+    state.working = false;
+    document.getElementById('simulateBtn').textContent = 'Play sample steps';
+  }
+  document.getElementById('simulateBtn').onclick = () => {
+    if (replayTimer) { stopReplay(); document.getElementById('replayStatus').textContent = 'Replay paused.'; render(); return; }
+    state.working = true;
+    document.getElementById('simulateBtn').textContent = 'Pause replay';
+    document.getElementById('replayStatus').textContent = 'Working: Edge pulse + sweep active while waiting for turn.step.';
+    render();
+    replayTimer = setInterval(() => {
+      state.sampleIdx = (state.sampleIdx + 1) % SAMPLES.length;
+      state.fillPct = SAMPLES[state.sampleIdx].pct;
+      document.getElementById('replayStatus').textContent = `Step update: ${SAMPLES[state.sampleIdx].word} (${state.fillPct}%).`;
+      render();
+    }, 1800);
+  };
+  document.getElementById('advanceBtn').onclick = () => {
+    stopReplay();
+    state.sampleIdx = (state.sampleIdx + 1) % SAMPLES.length;
+    state.fillPct = SAMPLES[state.sampleIdx].pct;
+    document.getElementById('replayStatus').textContent = `Reading: ${SAMPLES[state.sampleIdx].word} (${state.fillPct}%).`;
+    render();
+  };
+  document.getElementById('resetReplayBtn').onclick = () => {
+    stopReplay();
+    state.sampleIdx = 0;
+    state.fillPct = SAMPLES[0].pct;
+    document.getElementById('replayStatus').textContent = 'Last completed turn shown.';
+    render();
+  };
+
+  document.getElementById('proposedBtn').onclick = () => {
+    Object.assign(state, DEFAULTS, { row1Mode: 'flush-right', bgColorMode: 'green-red', platform: 'windows', layoutOverride: 'auto' });
+    render();
+  };
+  document.getElementById('currentBtn').onclick = () => {
+    Object.assign(state, DEFAULTS, { row1Mode: 'current', bgColorMode: 'bright-dim', platform: 'windows', layoutOverride: 'auto' });
+    render();
+  };
+  const themeBtn = document.getElementById('themeBtn');
+  themeBtn.onclick = () => {
+    const html = document.documentElement;
+    const next = html.dataset.theme === 'dark' ? 'light' : 'dark';
+    html.dataset.theme = next;
+    themeBtn.textContent = next === 'dark' ? 'Switch to Light' : 'Switch to Dark';
+  };
+
+  const footerPick = document.getElementById('footerPick');
+  const footerCases = document.getElementById('footerCases');
+  FOOTER_CASES.forEach(([label, text], i) => {
+    footerPick.add(new Option(label, String(i)));
+    const dt = document.createElement('dt');
+    dt.textContent = label;
+    const dd = document.createElement('dd');
+    dd.textContent = text;
+    footerCases.append(dt, dd);
+  });
+  footerPick.onchange = () => {
+    document.getElementById('footerPreview').textContent = FOOTER_CASES[Number(footerPick.value)][1];
+  };
+
+  initTuners();
+  setFocus('env-row');
+  render();
 </script>
 </body>
 </html>

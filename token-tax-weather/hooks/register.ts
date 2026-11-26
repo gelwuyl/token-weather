@@ -48,6 +48,7 @@ const TUNE_MARGIN_MS = 2 * 60 * 1000
 // own at session start.
 const KEY_DEADLINE = 'token-tax-weather:deadline'
 const KEY_EVERY = 'token-tax-weather:every'
+const KEY_LAYOUT = 'token-tax-weather:layout'
 const KEY_GUARD = 'token-tax-weather:guard'
 
 const rateKeys = ['input', 'cacheRead', 'cacheWrite', 'output'] as const
@@ -257,9 +258,6 @@ export type State = {
   branchCopy: string
   /** Host OS platform from `$.session.info()`, used to hide Row 1 on macOS by default. */
   platform: string
-  /** Working-tree diff line counts from `$.vcs.diff` (or bounded `git diff --numstat HEAD`). */
-  diffAdded: number
-  diffRemoved: number
   /** Active subagents/teammates from `$.agent.list()`. */
   agentsRunning: number
   agentsList: AgentSnapshot[]
@@ -301,6 +299,10 @@ export type State = {
   paneWarmReviewSeq: number
   paneWarmConfirm: WarmConfirmToken | null
   paneCacheOutput: string | null
+  layoutOverride: EnvPref | null
+  layoutSeq: number
+  envSeq: number
+  envLoaded: boolean
   /**
    * The one-off line pinned on the status line ahead of the readout, or null for
    * none. It carries a cache-state notice — a cold resume, a cold send, a recorded
@@ -564,6 +566,7 @@ export type ResumeFields = {
 
 /** /clear starts a new conversation in the same process; nothing priced before it still exists. */
 export function resetForClear(s: State) {
+  s.sid = ''
   s.clearGen += 1
   s.warmGen += 1
   s.deadline = 0
@@ -621,8 +624,6 @@ export function resetForClear(s: State) {
   s.compactAt = null
   s.history = []
   s.notice = null
-  s.diffAdded = 0
-  s.diffRemoved = 0
   s.agentsRunning = 0
   s.agentsList = []
   s.turnAgentIds = []
@@ -643,6 +644,10 @@ export function resetForClear(s: State) {
   s.paneWarmReviewSeq += 1
   s.paneWarmConfirm = null
   s.paneCacheOutput = null
+  s.layoutOverride = null
+  s.layoutSeq += 1
+  s.envSeq += 1
+  s.envLoaded = false
   disarm(s)
 }
 
@@ -1160,6 +1165,23 @@ function cells(ch: string): number {
 }
 const widthOf = (text: string) => [...text].reduce((n, ch) => n + cells(ch), 0)
 
+// Desktop draws a proportional UI font, so a `bodyColumns` cell is an average width:
+// wide glyphs take more, thin letters and punctuation less. An estimate used only to
+// size the band's flow sizer, so a slightly generous guess beats an under-count.
+const DESKTOP_NARROW = new Set([' ', '.', ',', ':', ';', '/', '(', ')', '·', '!', 'i', 'l', 't', 'f', 'r', 'I'])
+const DESKTOP_UPPER = new Set(['%', '+', '−', '-'])
+function desktopCells(text: string): number {
+  let total = 0
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) ?? 0
+    if (cp >= 0x1f300 || (cp >= 0x2581 && cp <= 0x2588) || '☀☁☂☇↯▲▼'.includes(ch)) total += 1.5
+    else if (DESKTOP_NARROW.has(ch)) total += 0.5
+    else if ((ch >= 'A' && ch <= 'Z') || DESKTOP_UPPER.has(ch)) total += 0.9
+    else total += 0.75
+  }
+  return total
+}
+
 /** The text cut to `max` cells, its last cell an ellipsis when anything was dropped. */
 function clip(text: string, max: number): string {
   if (widthOf(text) <= max) return text
@@ -1181,12 +1203,19 @@ const ENV_CHROME = 4
 const ENV_SEPARATOR = '  ·  '
 const ENV_LEAD = 4
 const ENV_MIN_NAME = 4
+// The gap between env-left, the action buttons and the diff counts, in cells.
+const ENV_ROW_GAP = 10
 const BRANCH_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#c6c1ba" stroke-width="1.4"><path d="M4 11V5m0 5c0-3 7 0 7-5"/><circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="11" cy="3.5" r="1.5"/></svg>'
 
 function showEnvRow(s: State, pref: EnvPref): boolean {
   if (pref === 'show') return true
   if (pref === 'hide') return false
   return s.platform !== 'macos'
+}
+
+/** The Cache pane's Layout choice wins over the configured environmentRow until it is set back to Auto. */
+function effectiveEnvPref(s: State, envPref: EnvPref): EnvPref {
+  return s.layoutOverride ?? envPref
 }
 
 function cacheButton(
@@ -1275,13 +1304,8 @@ function envRow(
   const liveY = String(counts.liveY)
   const turnY = String(counts.turnY)
   const bgDisplay = ` ${liveX}/${turnX} | ${liveY}/${turnY} `
-  const hasDiff = s.diffAdded > 0 || s.diffRemoved > 0
-  const diffText = hasDiff ? `+${s.diffAdded} −${s.diffRemoved}` : ''
-  const baseRightWidth = (bgDisplay.length + ENV_CHROME) + 1 + ('Cache'.length + ENV_CHROME)
-  const diffWidth = diffText ? diffText.length + 2 : 0
-  const showDiff = Boolean(diffText) && room - (baseRightWidth + diffWidth + 2) >= 24
-  const rightWidth = baseRightWidth + (showDiff ? diffWidth : 0)
-  const leftRoom = Math.max(room - rightWidth - 2, ENV_CHROME + ENV_LEAD + ENV_MIN_NAME)
+  const rightWidth = (bgDisplay.length + ENV_CHROME) + 1 + ('Cache'.length + ENV_CHROME)
+  const leftRoom = Math.max(room - rightWidth - ENV_ROW_GAP, ENV_CHROME + ENV_LEAD + ENV_MIN_NAME)
   const branchLead = Svg ? 2 : ENV_LEAD
   const aloneName = Math.max(leftRoom - ENV_CHROME - ENV_LEAD, ENV_MIN_NAME)
   const pairName = leftRoom - (ENV_CHROME + ENV_LEAD) - (ENV_CHROME + branchLead) - widthOf(ENV_SEPARATOR)
@@ -1296,8 +1320,11 @@ function envRow(
     folderShown = clip(folder, folderRoom)
     branchShown = clip(branch, pairName - folderRoom)
   }
+  // On Desktop the plain Button's horizontal padding pushes the emoji right of the
+  // weather row's icon; pull it back one cell so both sit flush at x = 0.
   const folderBtn = Box({
     flexShrink: 1, minWidth: 0,
+    ...(Svg ? { marginLeft: -1 } : {}),
     children: [
       Button({
         key: 'env-folder', label: `📁  ${folder}`, plain: true, dimColor: true,
@@ -1346,45 +1373,25 @@ function envRow(
       onPress: press => openPane('ttw-background', press),
       children: [
         ' ',
-        Text({ weight: 'bold', children: liveX }),
-        `/${turnX} | `,
-        Text({ weight: 'bold', children: liveY }),
-        `/${turnY} `,
+        Text({ color: Svg ? '#ace0b6' : 'green', weight: 'bold', children: liveX }),
+        Text({ color: Svg ? '#f4a8b0' : 'red', weight: 'regular', children: `/${turnX}` }),
+        Text({ dimColor: true, weight: 'regular', children: ' | ' }),
+        Text({ color: Svg ? '#ace0b6' : 'green', weight: 'bold', children: liveY }),
+        Text({ color: Svg ? '#f4a8b0' : 'red', weight: 'regular', children: `/${turnY} ` }),
       ],
     }),
     cacheButton(Button, openPane),
   ]
   const actionsBox = Box({ key: 'env-actions', flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: 1, children: actionButtons })
-  const rowChildren: RenderElement[] = [leftBox, actionsBox]
-  if (showDiff) {
-    rowChildren.push(
-      Box({
-        key: 'env-diff-wrap',
-        flexDirection: 'row',
-        flexGrow: 1,
-        justifyContent: 'flex-end',
-        alignItems: 'center',
-        children: [
-          Box({
-            key: 'env-diff', flexDirection: 'row', flexShrink: 0,
-            children: [
-              Text({ color: Svg ? '#ace0b6' : 'green', children: `+${s.diffAdded} ` }),
-              Text({ color: Svg ? '#f4a8b0' : 'red', children: `−${s.diffRemoved}` }),
-            ],
-          }),
-        ],
-      }),
-    )
-  }
   return Box({
     key: 'env-row',
     flexDirection: 'row',
     flexWrap: 'nowrap',
-    justifyContent: 'flex-start',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    columnGap: 2,
+    columnGap: ENV_ROW_GAP,
     minWidth: 0,
-    children: rowChildren,
+    children: [leftBox, actionsBox],
   })
 }
 
@@ -1434,10 +1441,14 @@ function band(
         : dim(trend.text)
     parts.push(dim('  ·  '), el)
   }
+  let headroomText = ''
   if (s.compactAt != null && s.ctx > 0) {
     const toGo = s.compactAt - s.ctx
     const share = s.window > 0 ? ` (${((toGo / s.window) * 100).toFixed(1)}%)` : ''
-    const text = toGo > 0 ? `${fmtTok(toGo)}${share} to go` : 'compact due'
+    headroomText = toGo > 0 ? `${fmtTok(toGo)}${share} to go` : 'compact due'
+  }
+  if (headroomText) {
+    const text = headroomText
     parts.push(
       dim('  ·  '),
       Button({
@@ -1491,14 +1502,21 @@ function band(
   const usedW = Math.round(ratio * 1000)
   if (Svg) {
     const track = waterlineTrackSvg(s, f, Boolean(props.isWorking), usedW)
-    const leftLen = `${f.icon}  ${f.word}  ${fmtTok(s.ctx)} / ${fmtTok(s.window)} (${s.percent}%)`.length
-      + (spark ? 5 + spark.length : 0)
-      + (trend ? 5 + trend.text.length : 0)
-      + (s.compactAt != null && s.ctx > 0 ? 18 : 0)
-    const rightLen = (s.calls > 0 ? turnCacheText(s).length : 0)
-      + (speed ? (s.calls > 0 ? 3 : 0) + speed.length : 0)
-      + (!env ? 9 : 0)
-    const weatherRows = rightParts.length > 0 && leftLen + rightLen + 4 > columns - 2 ? 2 : 1
+    const leftEst = desktopCells(`${f.icon}  ${f.word}  ${fmtTok(s.ctx)} / ${fmtTok(s.window)} (${s.percent}%)`)
+      + desktopCells(spark ? '  ·  ' + spark : '')
+      + desktopCells(trend ? '  ·  ' + trend.text : '')
+      + desktopCells(headroomText ? '  ·  ' + headroomText : '')
+      + (headroomText ? 1 : 0)
+    const rightEst = desktopCells(s.calls > 0 ? turnCacheText(s) : '')
+      + desktopCells(speed ? (s.calls > 0 ? ' · ' : '') + speed : '')
+      + desktopCells(!env ? (rightParts.length > 1 ? '  ' : '') + 'Cache' : '')
+      + (!env ? 4 : 0)
+    const gapCells = rightParts.length > 0 ? 2 : 0
+    const weatherRows = leftEst > columns
+      ? Math.min(3, Math.ceil(leftEst / Math.max(20, columns)) + (rightParts.length > 0 ? 1 : 0))
+      : rightParts.length > 0 && leftEst + gapCells + rightEst > columns
+        ? 2
+        : 1
     // Keep a flow sizer first, then the full-bleed tint and bottom track, and
     // place band-content last as an absolute layer so buttons always sit above
     // the bleed overlay for both paint and pointer hit-testing.
@@ -1647,6 +1665,10 @@ function deadlineKey(s: State): string {
 
 function everyKey(s: State): string {
   return `${KEY_EVERY}:${s.sid}`
+}
+
+function layoutKey(sid: string): string {
+  return `${KEY_LAYOUT}:${sid}`
 }
 
 /** Clears this session's own dead window. Other sessions' keys are never touched. */
@@ -1949,11 +1971,12 @@ export function freshState(): State {
     window: 0, percent: 0, windowSource: null, free: 0, compactAt: null,
     history: [], now: 0, surface: '', notice: null,
     rootPath: '', folder: '', branch: '', branchCopy: '',
-    platform: '', diffAdded: 0, diffRemoved: 0, agentsRunning: 0, agentsList: [], turnAgentIds: [], bgTasks: [], turnShellIds: [], turnPreviewIds: [], inFlightTasks: [],
+    platform: '', agentsRunning: 0, agentsList: [], turnAgentIds: [], bgTasks: [], turnShellIds: [], turnPreviewIds: [], inFlightTasks: [],
     liveFinishedTasks: [], transcriptTasks: [], agentModels: {}, agentChildTasks: {},
     paneBgShowFinished: true, paneBgExpandedId: null, paneBgVisited: false,
     paneBgOpen: false, bgTicker: null, bgTickCount: 0, clearGen: 0, warmGen: 0,
     paneWarmWindowMs: DEFAULT_WINDOW_MS, paneWarmReviewSeq: 0, paneWarmConfirm: null, paneCacheOutput: null,
+    layoutOverride: null, layoutSeq: 0, envSeq: 0, envLoaded: false,
   }
 }
 
@@ -2039,105 +2062,55 @@ async function branchFromGit($: EngineInterface, root: string): Promise<EnvBranc
   }
 }
 
-function parseNumstat(stdout: string): { added: number; removed: number } {
-  let added = 0
-  let removed = 0
-  for (const line of stdout.split(/\r?\n/)) {
-    const m = /^(\d+)\s+(\d+)\s+/.exec(line)
-    if (!m) continue
-    added += Number(m[1])
-    removed += Number(m[2])
-  }
-  return { added, removed }
-}
-
-async function diffFromGit($: EngineInterface, root: string): Promise<{ added: number; removed: number }> {
-  try {
-    const r = await $.process.run(['git', 'diff', '--numstat', 'HEAD'], { cwd: root, timeoutMs: GIT_COMMAND_MS })
-    if (r.exitCode === 0 && !r.isStdoutTruncated && !r.isStderrTruncated) return parseNumstat(r.stdout)
-  } catch {}
-  return { added: 0, removed: 0 }
-}
-
-async function readBranchAndDiff(
-  $: EngineInterface,
-  root: string,
-  wantDiff: boolean,
-): Promise<{ branch?: EnvBranch; added: number; removed: number }> {
+async function readBranch($: EngineInterface, root: string): Promise<EnvBranch | undefined> {
   let found: VcsDetectResult | undefined
   try {
     // Absent on an older host or rejected by this one; either leaves fallbacks open.
     found = await $.vcs.detect({ path: root })
   } catch { /* fall back to the files */ }
   // Null is the host's answer that no repository is here: nothing else is asked.
-  if (found === null) return { added: 0, removed: 0 }
+  if (found === null) return undefined
   if (found) {
-    const branch = found.branch
+    return found.branch
       ? { label: found.branch, copy: found.branch }
       : (found.vcs === 'git' && found.revision ? detachedRev(found.revision) : undefined)
-    let added = 0
-    let removed = 0
-    if (wantDiff) {
-      let gotDiff = false
-      try {
-        const diff = await $.vcs.diff({ path: root, vcs: found.vcs, base: 'head', isStatOnly: true })
-        if (diff && 'files' in diff && Array.isArray(diff.files)) {
-          for (const f of diff.files) {
-            added += f.added
-            removed += f.removed
-          }
-          gotDiff = true
-        }
-      } catch {}
-      if (!gotDiff && found.vcs === 'git') {
-        const fallback = await diffFromGit($, root)
-        added = fallback.added
-        removed = fallback.removed
-      }
-    }
-    return { branch, added, removed }
   }
   const headBranch = await branchFromHead($, root)
-  if (headBranch) {
-    const diff = wantDiff ? await diffFromGit($, root) : { added: 0, removed: 0 }
-    return { branch: headBranch, added: diff.added, removed: diff.removed }
-  }
-  const gitBranch = await branchFromGit($, root)
-  if (!gitBranch) return { added: 0, removed: 0 }
-  const diff = wantDiff ? await diffFromGit($, root) : { added: 0, removed: 0 }
-  return { branch: gitBranch, added: diff.added, removed: diff.removed }
+  if (headBranch) return headBranch
+  return branchFromGit($, root)
 }
 
 /**
- * Re-reads the session's project root, branch, and diff counts into the state.
+ * Re-reads the session's project root and branch into the state.
  * `startCwd` is the session-start directory, used only when the root cannot be
  * read at start; a root the host reports as empty is a session with none. Never rejects.
  */
-async function refreshEnv($: EngineInterface, s: State, startCwd = '', wantDiff = true) {
-  // Every read below can outlive a /clear; a stale answer must not land on the
-  // reset state, so the generation is checked after each await, before any commit.
+async function refreshEnv($: EngineInterface, s: State, startCwd = '') {
+  // Every read below can outlive a /clear or a newer refresh; a stale answer must
+  // not land on the reset or newer state, so generation and sequence are checked
+  // after each await, before any commit.
   const gen = s.clearGen
+  const seq = ++s.envSeq
   try {
     let root: string
     try { root = await $.session.root() } catch { root = startCwd }
-    if (s.clearGen !== gen) return
+    if (s.clearGen !== gen || s.envSeq !== seq) return
     if (!root) {
       s.rootPath = s.folder = s.branch = s.branchCopy = ''
-      s.diffAdded = s.diffRemoved = 0
+      s.envLoaded = true
       return
     }
     s.rootPath = root
     s.folder = folderOf(root)
-    const found = await readBranchAndDiff($, root, wantDiff)
-    if (s.clearGen !== gen) return
-    s.branch = found.branch?.label ?? ''
-    s.branchCopy = found.branch?.copy ?? ''
-    s.diffAdded = found.added
-    s.diffRemoved = found.removed
+    const branch = await readBranch($, root)
+    if (s.clearGen !== gen || s.envSeq !== seq) return
+    s.branch = branch?.label ?? ''
+    s.branchCopy = branch?.copy ?? ''
+    s.envLoaded = true
   } catch {
-    if (s.clearGen !== gen) return
+    if (s.clearGen !== gen || s.envSeq !== seq) return
     s.branch = s.branchCopy = ''
-    s.diffAdded = s.diffRemoved = 0
+    s.envLoaded = false
   }
 }
 
@@ -3197,6 +3170,8 @@ function renderCachePane(
   placement: 'dock' | 'inline' | 'widget',
   s: State,
   actions: {
+    envPref: EnvPref
+    selectLayout: (pref: EnvPref) => Promise<void>
     report: () => Promise<void>
     diagnostic: () => Promise<void>
     selectWindow: (ms: number) => void
@@ -3235,7 +3210,7 @@ function renderCachePane(
       ],
     })
     : null
-  const actionRow = (key: string, title: string, command: string, right: RenderElement[]): RenderElement => Box({
+  const actionRow = (key: string, title: string, command: string, right: RenderElement[], footnote = false): RenderElement => Box({
     key,
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -3248,7 +3223,9 @@ function renderCachePane(
         flexDirection: 'column',
         children: [
           Text({ weight: 'medium', children: title }),
-          Text({ mono: true, size: 'footnote', color: 'suggestion', children: command }),
+          footnote
+            ? Text({ dimColor: true, size: 'footnote', children: command })
+            : Text({ mono: true, size: 'footnote', color: 'suggestion', children: command }),
         ],
       }),
       Box({
@@ -3260,6 +3237,14 @@ function renderCachePane(
       }),
     ],
   })
+  const layoutRows = (show: boolean) => show ? 'Row 1 + Row 2' : 'Row 2 + Cache'
+  const layoutSummary = s.layoutOverride
+    ? `Override: ${s.layoutOverride === 'show' ? 'Windows' : 'macOS'} (${layoutRows(s.layoutOverride === 'show')})`
+    : actions.envPref === 'show' || actions.envPref === 'hide'
+      ? `Auto · config ${actions.envPref} (${layoutRows(actions.envPref === 'show')})`
+      : s.platform === 'macos'
+        ? `Auto · macOS (${layoutRows(false)})`
+        : `Auto · ${s.platform || 'platform unknown'} -> ${layoutRows(true)}`
   const rows: RenderElement[] = [
     actionRow('cache-row-report', 'View cache report', '/ttw-cache-tax', [
       Button({ key: 'cache-report', label: 'View report', onPress: actions.report }),
@@ -3284,6 +3269,20 @@ function renderCachePane(
       ...(s.deadline ? [Button({ key: 'cache-warm-off', label: 'Turn off warming', onPress: actions.stopWarm })] : []),
     ]),
     divider('cache-div-3'),
+    actionRow('cache-row-layout', 'Band layout', layoutSummary, [
+      Select({
+        key: 'cache-layout-select',
+        label: 'Layout',
+        options: [
+          { value: 'auto', label: 'Auto' },
+          { value: 'show', label: 'Windows' },
+          { value: 'hide', label: 'macOS' },
+        ],
+        value: s.layoutOverride ?? 'auto',
+        onSelect: value => actions.selectLayout(value === 'show' || value === 'hide' ? value : 'auto'),
+      }),
+    ], true),
+    divider('cache-div-4'),
   ].filter((el): el is RenderElement => el !== null)
   const children: RenderElement[] = [
     Text({ dimColor: true, size: 'footnote', children: 'Read the current cache report or check its pricing sources. Opening Cache does not arm warming.' }),
@@ -3345,34 +3344,57 @@ export const register: Register = (on, options) => {
   const rawPref = options?.environmentRow
   const envPref: EnvPref = rawPref === 'show' || rawPref === 'hide' ? rawPref : 'auto'
   const syncQueue = { tail: Promise.resolve() }
-
+  const layoutQueue = { tail: Promise.resolve() }
   on('session.start', async ($, e, next) => {
     const r = await next(e)
-    s.sid = await $.session.id()
-    // Keep the captured surface as a fallback if the live roster cannot be read.
-    s.surface = e.surface ?? ''
-    try {
-      const info = await $.session.info()
-      s.platform = info.platform ?? ''
-    } catch {
-      s.platform = ''
+    const startGen = s.clearGen
+    const startLayoutSeq = s.layoutSeq
+    let startSid = ''
+    try { startSid = await $.session.id() } catch {}
+    if (s.clearGen === startGen) {
+      s.sid = startSid
+      // Keep the captured surface as a fallback if the live roster cannot be read.
+      s.surface = e.surface ?? ''
+      try {
+        const info = await $.session.info()
+        if (s.clearGen === startGen && s.sid === startSid) s.platform = info.platform ?? ''
+      } catch {
+        if (s.clearGen === startGen && s.sid === startSid) s.platform = ''
+      }
     }
     const now = await $.clock.now()
-    await refreshEnv($, s, e.cwd, showEnvRow(s, envPref))
-    await refreshAgents($, s)
-    await refreshTaskHistory($, s)
-    await prune($, s, now)
-    const saved = await $.store.get(deadlineKey(s))
-    const savedEvery = await $.store.get(everyKey(s))
-    const savedGuard = await $.store.get(KEY_GUARD)
-    s.deadline = typeof saved === 'number' && saved > now ? saved : 0
-    s.every = typeof savedEvery === 'number' && savedEvery >= MIN_PING_MS ? savedEvery : PING_AFTER_MS
-    s.guard = savedGuard === 'warn' ? 'warn' : 'warn'
-    const usage = await $.session.usage()
-    if (usage.context.tokens) {
-      s.ctx = usage.context.tokens
-      s.lastLiveTokens = usage.context.tokens
-      s.lastCompletedCtx = usage.context.tokens
+    let savedLayout: unknown
+    if (startSid && s.clearGen === startGen && s.sid === startSid) {
+      try { savedLayout = await $.store.get(layoutKey(startSid)) } catch {}
+    }
+    if (s.clearGen === startGen && s.sid === startSid) {
+      if (s.layoutSeq === startLayoutSeq) {
+        s.layoutOverride = savedLayout === 'show' || savedLayout === 'hide' ? savedLayout : null
+      }
+      if (showEnvRow(s, effectiveEnvPref(s, envPref))) {
+        await refreshEnv($, s, e.cwd)
+      } else {
+        s.envLoaded = false
+      }
+    }
+    if (s.clearGen === startGen && s.sid === startSid) {
+      await refreshAgents($, s)
+      await refreshTaskHistory($, s)
+      await prune($, s, now)
+      const saved = await $.store.get(deadlineKey(s))
+      const savedEvery = await $.store.get(everyKey(s))
+      const savedGuard = await $.store.get(KEY_GUARD)
+      if (s.clearGen === startGen && s.sid === startSid) {
+        s.deadline = typeof saved === 'number' && saved > now ? saved : 0
+        s.every = typeof savedEvery === 'number' && savedEvery >= MIN_PING_MS ? savedEvery : PING_AFTER_MS
+        s.guard = savedGuard === 'warn' ? 'warn' : 'warn'
+      }
+      const usage = await $.session.usage()
+      if (s.clearGen === startGen && s.sid === startSid && usage.context.tokens) {
+        s.ctx = usage.context.tokens
+        s.lastLiveTokens = usage.context.tokens
+        s.lastCompletedCtx = usage.context.tokens
+      }
     }
     const taken = new Set((await $.command.list()).map(c => c.name))
     claimed.clear()
@@ -3395,11 +3417,11 @@ export const register: Register = (on, options) => {
       claimed.add(spec.name)
     }
     s.owns = claimed.has('ttw-keepwarm') || claimed.has('ttw-cache-tax')
+    if (s.clearGen !== startGen || s.sid !== startSid) return r
     // The window /autocompact measures against, so the band's percentage is the
     // one compaction will actually fire on rather than the model's raw limit.
-    const startGen = s.clearGen
     await refreshWindow($, s, false, true, startGen)
-    if (s.clearGen !== startGen) return r
+    if (s.clearGen !== startGen || s.sid !== startSid) return r
     if (s.ctx > 0 && s.lastCompletedCtx === 0) s.lastCompletedCtx = s.ctx
     if (s.ctx > 0 && s.cycleTurns === 0 && s.cycleStartCtx === 0) s.cycleStartCtx = s.ctx
     await publish($, s)
@@ -3504,7 +3526,7 @@ export const register: Register = (on, options) => {
         await $.ui.open({ id, title, focus: true })
       } catch {}
     }
-    return band(ui.Box, ui.Text, ui.Button, Svg, e.props, s, showEnvRow(s, envPref), copy, openPane)
+    return band(ui.Box, ui.Text, ui.Button, Svg, e.props, s, showEnvRow(s, effectiveEnvPref(s, envPref)), copy, openPane)
   })
 
   on('ui.close', { id: 'ttw-background' }, ($, e, next) => {
@@ -3563,6 +3585,61 @@ export const register: Register = (on, options) => {
     const { Box, Text, Button, Select } = ui
     const Svg = 'Svg' in ui ? ui.Svg : undefined
     return renderCachePane(Box, Text, Button, Select, Svg, e.props.placement, s, {
+      envPref,
+      selectLayout: async pref => {
+        const gen = s.clearGen
+        const seq = ++s.layoutSeq
+        const capturedSid = s.sid
+        const wasShown = showEnvRow(s, effectiveEnvPref(s, envPref))
+        const nextOverride: EnvPref | null = pref === 'show' || pref === 'hide' ? pref : null
+        s.layoutOverride = nextOverride
+        const nowShown = showEnvRow(s, effectiveEnvPref(s, envPref))
+        if (!nowShown) {
+          s.envSeq += 1
+          s.envLoaded = false
+        }
+        try { $.ui.invalidate('ui.render') } catch {}
+        // The override, repaint, and env refresh run immediately without waiting on
+        // store persistence; store writes run one at a time in selection order, require
+        // a confirmed nonempty SID, and only clean up keys this callback actually wrote.
+        const envPromise = nowShown && (!wasShown || !s.envLoaded)
+          ? (async () => {
+              await refreshEnv($, s, '')
+              if (s.clearGen !== gen || !showEnvRow(s, effectiveEnvPref(s, envPref))) return
+              try { $.ui.invalidate('ui.render') } catch {}
+            })()
+          : Promise.resolve()
+        const persist = async (): Promise<void> => {
+          let targetSid = capturedSid || s.sid
+          if (!targetSid) {
+            try { targetSid = await $.session.id() } catch {}
+            if (s.clearGen !== gen) return
+          }
+          if (!targetSid) return
+          const key = layoutKey(targetSid)
+          if (s.clearGen !== gen || s.layoutSeq !== seq) return
+          let wrote = false
+          try {
+            if (nextOverride === null) {
+              await $.store.delete(key)
+            } else {
+              await $.store.set(key, nextOverride)
+              wrote = true
+            }
+          } catch {
+            return
+          }
+          if (s.clearGen !== gen) {
+            if (wrote) {
+              try { await $.store.delete(key) } catch {}
+            }
+            return
+          }
+        }
+        const persisted = layoutQueue.tail.then(persist, persist)
+        layoutQueue.tail = persisted
+        await Promise.all([persisted, envPromise])
+      },
       report: async () => {
         const gen = s.clearGen
         const now = await $.clock.now()
@@ -3648,12 +3725,24 @@ export const register: Register = (on, options) => {
     if (e.reason === 'clear') {
       const prevSid = s.sid
       resetForClear(s)
-      await $.store.delete(`${KEY_DEADLINE}:${prevSid}`)
-      await $.store.delete(`${KEY_EVERY}:${prevSid}`)
-      s.sid = await $.session.id()
-      await refreshEnv($, s, '', showEnvRow(s, envPref))
-      await refreshAgents($, s)
-      await publish($, s)
+      if (prevSid) {
+        try { await $.store.delete(`${KEY_DEADLINE}:${prevSid}`) } catch {}
+        try { await $.store.delete(`${KEY_EVERY}:${prevSid}`) } catch {}
+        try { await $.store.delete(layoutKey(prevSid)) } catch {}
+      }
+      const clearGen = s.clearGen
+      let nextSid = ''
+      try { nextSid = await $.session.id() } catch {}
+      if (s.clearGen === clearGen) {
+        s.sid = nextSid
+        if (showEnvRow(s, effectiveEnvPref(s, envPref))) {
+          await refreshEnv($, s, '')
+        } else {
+          s.envLoaded = false
+        }
+        await refreshAgents($, s)
+        await publish($, s)
+      }
     }
     return r
   })
@@ -4028,7 +4117,11 @@ export const register: Register = (on, options) => {
       if (s.history.length > HISTORY) s.history = s.history.slice(-HISTORY)
     }
     // Before arm(): its paint, armed or not, is what redraws the band with the new values.
-    await refreshEnv($, s, '', showEnvRow(s, envPref))
+    if (showEnvRow(s, effectiveEnvPref(s, envPref))) {
+      await refreshEnv($, s, '')
+    } else {
+      s.envLoaded = false
+    }
     if (s.clearGen !== gen) return r
     await reconcileBgTasks($, s)
     await refreshAgents($, s)

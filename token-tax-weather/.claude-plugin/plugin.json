@@ -1,6 +1,6 @@
 {
   "name": "token-tax-weather",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Context weather, waterline, turn cache telemetry, and generation speed in the band; warming state and cumulative session cache hit rate on the status line. Platform-aware environment row on Windows/Linux and compact weather+Cache row on macOS. Includes /ttw-keepwarm, a warn-only guard, no automatic warming, and user-supplied rates. Supersedes cache-tax 2.1.3.",
   "author": {
     "name": "Local User"

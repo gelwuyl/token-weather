@@ -29,7 +29,7 @@ source = once(source, paneWarmFn,
   "async function armFromPane(_$: EngineInterface, _s: State, _windowMs: number, _clearGen: number): Promise<string> {\n  return 'Paid warming is disabled in this development preview.'\n}")
 source = once(source, '$.ui.status(text)', 'void text')
 source = once(source, '    $.clock.after(3000, () => { void publish($, s) })\n    return r',
-  `    $.clock.after(3000, () => { void publish($, s) })\n    $.ui.toast('${manifest.version} development preview enabled. Installed 0.4.27 is unchanged.')\n    return r`)
+  `    $.clock.after(3000, () => { void publish($, s) })\n    $.ui.toast('${manifest.version} development preview enabled. Installed plugin is unchanged.')\n    return r`)
 source += `
 
 export const register: Register = (on, options) => {

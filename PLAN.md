@@ -240,3 +240,140 @@ macOS marketplace copies before integration approval; paid warming/probes;
 `Create PR` button; `classic.*` hook reliance; plugin-directory submission or
 licensing changes; integration, pushing, or opening a pull request before
 explicit approval.
+
+---
+
+# 0.6.1 Layout Polish & Live Cache Layout Switcher — Approved Blueprint
+
+## Problem / Objective
+
+Polish the live `0.6.0` Desktop composer band on branch `feat/layout-polish`
+based on live screenshot `8.png` observations:
+
+1. **Live `Layout` switcher in `Cache` pane:** Add a `Layout` `Select`
+   (`Auto` / `Windows` / `macOS`) inside `renderCachePane` backed by `$.store`
+   and `$.ui.invalidate('ui.render')` so switching between Windows Row 1 and
+   macOS compact Row 2 `[Cache]` is 1-click seamless in-session without restart.
+2. **Fix `band-sizer` `weatherRows` false-wrap jump:** Calibrate Desktop
+   proportional-width estimation in `band-sizer` so adding `▲ +13.5k` does not
+   reserve a phantom blank line below Row 2 when Desktop's proportional font
+   still fits Row 2 on one line.
+3. **Increase `env-row.columnGap` from `2` to `10`, remove `+added −removed`, and flush `env-actions` right:**
+   Remove the redundant `env-diff-wrap` / `$.vcs.diff` / `git diff --numstat HEAD`
+   metric (already shown by Claude Desktop), set `env-row` `justifyContent: 'space-between'`
+   with `ENV_ROW_GAP = 10` so `[ X/T | Y/T ]` + `Cache` flush cleanly to the
+   right edge of Row 1, and sync `preview/composer-design-study.html`.
+4. **Align Row 1 `📁` folder icon with Row 2 `☁` weather icon & apply Option A (`Green / Red | Green / Red`) `[ X/T | Y/T ]` colors:**
+   Compensate for Desktop's native `<button>` horizontal padding on `env-folder`
+   (`plain: true`) so `📁` and `☁` align cleanly on the left edge without
+   shifting `terminal`, and color `liveX`/`liveY` green (`#ace0b6` / `'green'`,
+   `weight: 'bold'`) and `/turnX`/`/turnY` red (`#f4a8b0` / `'red'`,
+   `weight: 'regular'`) with muted `' | '` inside `env-bg`.
+
+Approved on 2026-11-26 after `advisor` review and user confirmation of
+`Auto` / `Windows` / `macOS` option labels.
+
+## Approach & Implementation Decisions (0.6.1)
+
+### Live `Layout` switcher (`Cache` pane)
+
+- **Store key & scope:** Per-session `$.store` key
+  `token-tax-weather:layout:${s.sid}` (`KEY_LAYOUT`), matching `deadlineKey` and
+  `everyKey` so a temporary layout preview survives hot-reloads and restarts of
+  the active session without silently overriding `userConfig.environmentRow` in
+  future sessions or across platforms, and resets cleanly on `/clear`.
+- **Precedence:** `effectiveEnvPref(s, envPref)` returns `s.layoutOverride ?? envPref`.
+  - `Auto` (`'auto'`): sets `s.layoutOverride = null` and deletes `KEY_LAYOUT`
+    from `$.store`, following `options?.environmentRow` and `$.session.info().platform`.
+  - `Windows` (`'show'`): sets `s.layoutOverride = 'show'` and persists `'show'`,
+    forcing Row 1 above Row 2 regardless of `options?.environmentRow` or `platform`.
+  - `macOS` (`'hide'`): sets `s.layoutOverride = 'hide'` and persists `'hide'`,
+    omitting Row 1 and placing `Cache` at the end of Row 2.
+- **Startup & live toggle:** `session.start` loads `KEY_LAYOUT` before calling
+  `refreshEnv` so `macOS` / `'hide'` skips `refreshEnv` (`s.envLoaded = false`).
+  `selectLayout` updates `s.layoutOverride` synchronously, calls
+  `$.ui.invalidate('ui.render')`, persists to `$.store` guarded by a monotonic
+  `layoutSeq` + `clearGen` (requiring a confirmed nonempty SID and catching store
+  rejections without blocking UI refresh), and when switching to a state where
+  `showEnvRow` becomes `true` (or `!s.envLoaded`), triggers a `clearGen`-guarded
+  `refreshEnv($, s, '')` + `$.ui.invalidate('ui.render')` so folder/branch
+  populate immediately. Changing `Layout` does not revoke a pending
+  `paneWarmConfirm`.
+- **UI placement:** Add a 4th `actionRow` (`cache-row-layout`) in
+  `renderCachePane` with a non-command dim footnote subtitle showing the
+  effective mode (e.g. `Auto · windows -> Row 1` or `Override · macOS (config: auto)`)
+  and `Select({ key: 'cache-layout-select', label: 'Layout', options: [{ value: 'auto', label: 'Auto' }, { value: 'show', label: 'Windows' }, { value: 'hide', label: 'macOS' }] })`.
+
+### `band-sizer` `weatherRows` proportional-width calibration
+
+- Keep `band-sizer` first in normal flow and `band-content` last as
+  `position: 'absolute'` (`top: 0, left: 0, right: 0`) so buttons remain
+  clickable above `waterline-bleed` and `waterline-track-wrap`.
+- Replace raw `leftLen + rightLen + 4 > columns - 2` and hardcoded `18` for
+  headroom with the actual `headroomText` string weighted by `desktopCells(text)`
+  (plus `1` cell for the headroom button), `columnGap: 2`, and `Cache` button
+  width (`desktopCells('Cache') + 4` chrome cells, ~`8` cells total when `!env`),
+  compared against `columns` (since `band-content` has `paddingX: 0` and
+  `bodyColumns` already excludes `[-]`). Handle `leftEst > columns` multi-line
+  wrapping up to 3 rows.
+
+### `env-row` right-flushed actions, Option A `[ X/T | Y/T ]` colors & Row 1 / Row 2 left alignment
+
+- Remove `diffAdded`, `diffRemoved`, `parseNumstat`, `diffFromGit`, `$.vcs.diff`,
+  and `env-diff-wrap` / `env-diff` from `register.ts`.
+- Define `ENV_ROW_GAP = 10` and set `justifyContent: 'space-between'`,
+  `columnGap: ENV_ROW_GAP` on `env-row`, updating `leftRoom` in `envRow` to use
+  `ENV_ROW_GAP` instead of `2` so `env-actions` (`[ X/T | Y/T ]` + `Cache`)
+  flushes cleanly to the right edge of Row 1. Sync unified
+  `preview/composer-design-study.html` (`DEFAULTS.envColumnGap = 10`, `steps` up
+  to `12`, `Row 1 layout` + `[ X/T | Y/T ]` color comparison).
+- Apply Option A (`Green / Red | Green / Red`) inside `env-bg`: `liveX`/`liveY`
+  in `#ace0b6` (`'green'` on terminal) with `weight: 'bold'`, `/turnX`/`/turnY`
+  in `#f4a8b0` (`'red'` on terminal) with `weight: 'regular'`, and `' | '` in
+  `dimColor: true, weight: 'regular'`.
+- Gate Row 1/Row 2 left alignment on `Svg` (Desktop only, leaving `terminal`
+  untouched at `x = 0`). Apply `marginLeft: -1` on `folderBtn` (`Box` wrapping
+  `env-folder`) when `Svg` is present so `📁` aligns flush with `☁` at `x = 0`
+  without indenting or narrowing Row 2; verified in live Desktop screenshots.
+
+## Testing Decisions (0.6.1)
+
+- Keep the existing `$.ui.mount` + engine event fixture seam on both `desktop`
+  and `terminal`.
+- Update narrow-width boundary tests in `token-tax-weather/tests/custom.test.ts`
+  shifted by `ENV_ROW_GAP = 10` (`54`/`53`/`41` -> `62`/`61`/`49`), `env-row`
+  `justifyContent: 'space-between'` + `columnGap: 10`, `env-bg` Option A
+  green/red child assertions (Desktop + terminal), and verify `$.vcs.diff` /
+  `git diff --numstat HEAD` are never called.
+- Add coverage for:
+  - `Layout` `Select` (`Auto` / `Windows` / `macOS`) in `Cache` pane: live
+    `$.ui.invalidate('ui.render')`, `$.store` per-session persistence across
+    reload, override over `userConfig.environmentRow`, reset to `Auto`, `/clear`
+    reset, `refreshEnv` branch fetch on `macOS -> Windows` switch (including
+    rapid `Windows -> Auto` and `store.set` rejection resilience), `clearGen` /
+    SID race guards, and non-revocation of `paneWarmConfirm`.
+  - `band-sizer` `weatherRows` proportional-width calibration: `103`-char Row 2
+    with `▲ +13.5k` stays 1 weather row at `columns: 96`, wraps to 2 rows at
+    narrow `columns: 68`, and handles `leftEst > columns`.
+  - Desktop-only `marginLeft: -1` on `folderBtn` (`Svg` present) vs omitted on
+    `terminal`.
+
+### Quality bar and stopping condition (0.6.1)
+
+- **Quality bar:** All `2.1.330` engine tests green, `claude plugin validate`
+  clean on both `token-tax-weather` and generated `token-tax-weather-preview`,
+  strict `tsc --noEmit` clean, live native Desktop preview screenshots
+  confirming all four `0.6.1` items with zero hook errors/skips in runtime logs,
+  and a passing fresh Stage B `judge` audit against this blueprint.
+- **Stopping condition:** Stop at committed `feat/layout-polish` branch and
+  refreshed native preview for user review, then notify the main session. Keep
+  `main` (`d5b57dd` / `0.6.0`), `release/0.4` / `v0.4.27` (`1b1279d`), and the
+  installed Windows `0.6.0` plugin untouched until explicit integration approval.
+
+## User Stories / Scope (0.6.1)
+
+| Ticket | End-to-end behaviour | Blocking edges | Acceptance; failure modes and mitigations |
+| --- | --- | --- | --- |
+| **T11. Live `Layout` (`Auto` / `Windows` / `macOS`) `Select` in `Cache` pane** | Selecting `Auto`, `Windows`, or `macOS` in `Cache` pane switches the band immediately via `$.ui.invalidate('ui.render')`, persists per-session in `$.store`, overrides `options?.environmentRow` when set, and resets to `Auto` to follow `userConfig.environmentRow` / `platform`. | Approval | Load `KEY_LAYOUT` in `session.start` before `refreshEnv`; add `cache-row-layout` `Select` in `renderCachePane` with non-command effective-mode subtitle; guard `$.store` writes with monotonic `layoutSeq` + nonempty SID + error resilience; trigger `clearGen`-guarded `refreshEnv($, s, '')` when switching to `Windows`; verify `desktop` + `terminal` tests and `stage-native.mjs` isolation. |
+| **T12. `band-sizer` `weatherRows` fix, right-flushed Row 1 (`columnGap: 10`, no diff), Option A `[ X/T | Y/T ]` colors, and Row 1/Row 2 left alignment** | Row 2 stays 1 line in `band-sizer` when `▲ +13.5k` fits in Desktop proportional text (wrapping only when genuinely narrow); Row 1 removes `+added −removed` and flushes `[ X/T \| Y/T ]` + `Cache` right (`justifyContent: 'space-between'`, `columnGap: 10`); `[ X/T \| Y/T ]` uses Option A green/red colors; `📁` and `☁` align cleanly on Desktop without shifting `terminal`. | Approval | Replace raw `leftLen + rightLen + 4 > columns - 2` and hardcoded `18` with actual `headroomText` weighted by `desktopCells` (+ `1` button cell) and `Cache` width (`desktopCells('Cache') + 4` chrome cells); remove `env-diff-wrap` / `$.vcs.diff` / `git diff --numstat HEAD`; set `ENV_ROW_GAP = 10` and `justifyContent: 'space-between'` in `envRow` and sync unified `preview/composer-design-study.html`; apply Option A green/red colors on `env-bg`; apply Desktop-only `marginLeft: -1` on `folderBtn`; update shifted narrow-width tests (`54`/`53`/`41` -> `62`/`61`/`49`) and add `weatherRows` + alignment tests. |
+| **T13. Native Desktop preview demonstration, `0.6.1` docs/version bump, and Stage B `judge` hardening** | Refreshed `token-tax-weather-preview` `0.6.1` runs in live Claude Desktop with verified layout/interactions, updated docs/manifests, and fresh `judge` PASS. | T11, T12 | Bump `0.6.1` in `plugin.json` and `marketplace.json`; update `README.md`, `CHANGELOG.md`, `preview/stage-native.mjs`; stage native preview in `dev-mods`; verify `2.1.330` `test`, `validate`, strict `tsc`, and fresh `judge` audit; notify main session. |

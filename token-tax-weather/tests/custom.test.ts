@@ -81,7 +81,7 @@ function world(on: On, opts: {
   store?: Map<string, unknown>
   commands?: string[]
   live?: { tokens?: number }
-  sid?: string
+  sid?: string | (() => string | Promise<string>)
   model?: string
   forks?: ForkAnswer[]
   settings?: Partial<Record<SettingsSource | 'merged', Settings>>
@@ -133,20 +133,22 @@ function world(on: On, opts: {
   /** `$.session.info().platform` answer; default `'windows'`. */
   platform?: SessionInfo['platform']
   /** `$.vcs.diff` answer; default `{ base: 'head', files: [] }`. */
-  diff?: VcsDiffResult | Error
+  diff?: VcsDiffResult | Error | (() => VcsDiffResult | Promise<VcsDiffResult>)
   /** `$.agent.list()` answer; default `[]`. */
   agents?: AgentInfo[] | (() => AgentInfo[] | Promise<AgentInfo[]>)
   /** `$.session.messages()` answer; default `[]`. */
   messages?: SessionMessage[] | (() => SessionMessage[] | Promise<SessionMessage[]>)
+  /** Awaited before each `store.get` answers, so a test can hold startup reads across `/clear`. */
+  beforeStoreGet?: (key: string) => Promise<void> | void
   /** Awaited before each `store.set` lands, so a test can hold one write while others run. */
-  beforeStoreSet?: (key: string) => Promise<void> | void
+  beforeStoreSet?: (key: string, value: unknown) => Promise<void> | void
 } = {}) {
   const store = opts.store
   const sets: string[] = []
   const deletes: string[] = []
   if (store) {
-    on('store.get', ($, e) => ({ value: store.get(e.key) }))
-    on('store.set', async ($, e) => { await opts.beforeStoreSet?.(e.key); sets.push(e.key); store.set(e.key, e.value); return { value: undefined } })
+    on('store.get', async ($, e) => { await opts.beforeStoreGet?.(e.key); return { value: store.get(e.key) } })
+    on('store.set', async ($, e) => { await opts.beforeStoreSet?.(e.key, e.value); sets.push(e.key); store.set(e.key, e.value); return { value: undefined } })
     on('store.delete', ($, e) => { deletes.push(e.key); store.delete(e.key); return { value: undefined } })
     on('store.keys', () => ({ value: [...store.keys()] }))
   } else {
@@ -162,7 +164,7 @@ function world(on: On, opts: {
   let startSurface: RenderSurface | null = null
   on('session.start', ($, e) => { startSurface = e.surface; return { cwd: e.cwd } })
   on('session.surfaces', () => ({ value: opts.surfaces ?? (startSurface ? [startSurface] : []) }))
-  on('session.id', () => ({ value: opts.sid ?? 'S1' }))
+  on('session.id', async () => ({ value: typeof opts.sid === 'function' ? await opts.sid() : (opts.sid ?? 'S1') }))
   on('session.model', () => ({ value: opts.model ?? MODEL }))
   const window = opts.window ?? 1000000
   const usageArgs: Array<{ breakdown?: string } | undefined> = []
@@ -267,9 +269,10 @@ function world(on: On, opts: {
     if (typeof opts.vcs === 'function') return await opts.vcs()
     return opts.vcs ?? null
   })
-  on('vcs.diff', ($, e) => {
+  on('vcs.diff', async ($, e) => {
     diffs.push(e.path)
     if (opts.diff instanceof Error) throw opts.diff
+    if (typeof opts.diff === 'function') return await opts.diff()
     return opts.diff ?? { base: 'head', files: [] }
   })
   on('agent.list', async () => ({ value: (typeof opts.agents === 'function' ? await opts.agents() : opts.agents) ?? [] }))
@@ -1251,7 +1254,7 @@ describe('the band above the prompt', () => {
           children: [
             {
               type: 'Box',
-              props: { key: 'env-row', flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'flex-start', minWidth: 0 },
+              props: { key: 'env-row', flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'space-between', columnGap: 10, minWidth: 0 },
               children: [
                 {
                   type: 'Box',
@@ -1259,7 +1262,7 @@ describe('the band above the prompt', () => {
                   children: [
                     {
                       type: 'Box',
-                      props: { flexShrink: 1, minWidth: 0 },
+                      props: { flexShrink: 1, minWidth: 0, marginLeft: -1 },
                       children: [{
                         type: 'Button',
                         props: { key: 'env-folder', label: '📁  proj', plain: true, dimColor: true },
@@ -1378,8 +1381,8 @@ describe('the band above the prompt', () => {
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    // Right actions take 25 cells (with gap: 1) + 2 gap = 27; 27 left cells leave 8 for names (4 each).
-    const edge = await bandOf($, { columns: 54 })
+    // Right actions take 25 cells (with gap: 1) + ENV_ROW_GAP 10 = 35; 27 left cells leave 8 for names (4 each).
+    const edge = await bandOf($, { columns: 62 })
     expect(envShown(edge)).toEqual(['📁  a-v…', '  ·  ', 'fea…'])
   })
 
@@ -1388,7 +1391,7 @@ describe('the band above the prompt', () => {
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const under = await bandOf($, { columns: 53 })
+    const under = await bandOf($, { columns: 61 })
     expect(envShown(under)).toEqual(['📁  a-very-long-proje…'])
     expect(envButtons(under).map(b => b.key)).toEqual(['env-folder'])
   })
@@ -1398,7 +1401,7 @@ describe('the band above the prompt', () => {
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const narrow = await bandOf($, { columns: 41 })
+    const narrow = await bandOf($, { columns: 49 })
     expect(envShown(narrow)).toEqual(['📁  a-ver…'])
     expect(envRowOf(narrow)).toMatchObject({ type: 'Box', props: { flexDirection: 'row', flexWrap: 'nowrap' } })
     expect(envButtons(narrow).map(b => b.key)).toEqual(['env-folder'])
@@ -1462,7 +1465,7 @@ describe('the band above the prompt', () => {
       { key: 'env-branch', label: 'feature/from-head' },
     ])
     expect(w.reads.map(fixturePath)).toContain('/work/.git/HEAD')
-    expect(w.runs.filter(r => r.argv[1] !== 'diff')).toEqual([])
+    expect(w.runs).toEqual([])
   })
 
   test('a worktree HEAD follows a relative gitdir pointer', async ($, on) => {
@@ -1479,10 +1482,10 @@ describe('the band above the prompt', () => {
     await $.turn.complete(turn())
     expect(envButtons(await bandOf($)).map(b => b.label)).toEqual(['📁  session', 'worktree-branch'])
     expect(w.reads.map(fixturePath)).toContain('/repo/.git/worktrees/session/HEAD')
-    expect(w.runs.filter(r => r.argv[1] !== 'diff')).toEqual([])
+    expect(w.runs).toEqual([])
   })
 
-  test('runs bounded git diff --numstat HEAD when vcs.detect fails and .git/HEAD supplies branch', async ($, on) => {
+  test('never calls vcs.diff or git diff --numstat HEAD when .git/HEAD supplies branch', async ($, on) => {
     mock.clock(on, { now: START })
     const w = world(on, {
       live: { tokens: 200000 },
@@ -1490,15 +1493,14 @@ describe('the band above the prompt', () => {
       root: '/work',
       vcs: new Error('not available'),
       files: { '/work/.git/HEAD': 'ref: refs/heads/main\n' },
-      run: argv => argv[1] === 'diff'
-        ? { exitCode: 0, stdout: '12\t3\tsrc/a.ts\n8\t2\tsrc/b.ts\n' }
-        : { exitCode: 1, stdout: '' },
+      run: () => ({ exitCode: 1, stdout: '' }),
     })
     await $.session.start(bandSession)
     const band = await bandOf($, { columns: 120 })
     expect(envButtons(band).map(b => b.label)).toEqual(['📁  work', 'main'])
-    expect(w.runs.some(r => r.argv.join(' ') === 'git diff --numstat HEAD')).toBe(true)
-    expect(textElements(findByKey(band?.tree, 'env-diff')).map(shownText).join('')).toBe('+20 −5')
+    expect(w.diffs).toEqual([])
+    expect(w.runs).toEqual([])
+    expect(findByKey(band?.tree, 'env-diff')).toBeUndefined()
   })
 
   test('bounded Git commands require successful, untruncated output', async ($, on) => {
@@ -2339,7 +2341,7 @@ describe('waterline and mid-turn step updates (T7)', () => {
 })
 
 describe('Row 1 expansion and platform-aware layout (T8)', () => {
-  test('Desktop Row 1 shows branch Svg, vcs.diff counts (hidden when narrow), bold Background x|y, and Cache', async ($, on) => {
+  test('Desktop Row 1 shows branch Svg, right-flushed green/red [ X/T | Y/T ], and Cache without vcs.diff', async ($, on) => {
     mock.clock(on, { now: START })
     const agent = (id: string, type: string, description: string, status: AgentInfo['status'], taskStatus: AgentInfo['taskStatus']): AgentInfo => ({
       id, type, description, status, kind: 'local_agent', taskStatus, label: description, startTime: START, cwd: '/home/dev/proj', tokenCount: 0, tokenSamples: [], hasRow: true,
@@ -2368,45 +2370,71 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     await $.turn.complete(turn())
 
     const wide = await bandOf($, { columns: 120 })
-    expect(w.diffs.map(fixturePath)).toContain('/home/dev/proj')
+    expect(w.diffs).toEqual([])
+    expect(w.runs).toEqual([])
     expect(wide?.svgs).toHaveLength(2)
     expect(wide?.svgs.map(s => s.alt)).toContain('Branch')
-    const diffNode = findByKey(wide?.tree, 'env-diff')
-    expect(textElements(diffNode).map(shownText).join('')).toBe('+1083 −109')
+    expect(findByKey(wide?.tree, 'env-diff')).toBeUndefined()
+    expect(findByKey(wide?.tree, 'env-diff-wrap')).toBeUndefined()
+    expect(findByKey(wide?.tree, 'env-row')).toMatchObject({
+      type: 'Box',
+      props: { key: 'env-row', justifyContent: 'space-between', columnGap: 10 },
+    })
     const bgBtn = wide?.buttons.find(b => b.key === 'env-bg')
     expect(bgBtn?.label).toBe(' 2/2 | 0/0 ')
     expect(bgBtn?.props).toMatchObject({ variant: 'secondary' })
     expect(bgBtn?.props?.plain).toBeUndefined()
     const bgNode = findByKey(wide?.tree, 'env-bg')
-    expect(textElements(bgNode).map(shownText).join('')).toBe('20')
-    expect(textElements(bgNode).every(el => el.props?.weight === 'bold')).toBe(true)
-    expect(JSON.stringify(bgNode)).toContain('"/2 | "')
+    expect(textElements(bgNode).map(shownText).join('')).toBe('2/2 | 0/0 ')
+    expect(textElements(bgNode).map(el => ({
+      text: shownText(el),
+      color: el.props?.color,
+      weight: el.props?.weight,
+      dimColor: el.props?.dimColor,
+    }))).toEqual([
+      { text: '2', color: '#ace0b6', weight: 'bold', dimColor: undefined },
+      { text: '/2', color: '#f4a8b0', weight: 'regular', dimColor: undefined },
+      { text: ' | ', color: undefined, weight: 'regular', dimColor: true },
+      { text: '0', color: '#ace0b6', weight: 'bold', dimColor: undefined },
+      { text: '/0 ', color: '#f4a8b0', weight: 'regular', dimColor: undefined },
+    ])
     const cacheBtn = wide?.buttons.find(b => b.key === 'band-cache')
     expect(cacheBtn?.props).toMatchObject({ variant: 'secondary' })
     expect(cacheBtn?.props?.plain).toBeUndefined()
 
-    // Narrow width hides diff counts first while keeping folder, branch, [ x | y ], and Cache.
-    const narrow = await bandOf($, { columns: 57 })
+    // Narrow width keeps folder, branch, [ x | y ], and Cache on Row 1.
+    const narrow = await bandOf($, { columns: 62 })
     expect(findByKey(narrow?.tree, 'env-diff')).toBeUndefined()
     expect(narrow?.buttons.map(b => b.key)).toEqual(['env-folder', 'env-branch', 'env-bg', 'band-cache', 'weather-headroom'])
   })
 
-  test('falls back to bounded git diff --numstat HEAD when vcs.diff fails on a git repo', async ($, on) => {
+  test('terminal surface uses green/red theme colors on [ X/T | Y/T ] and never calls vcs.diff', async ($, on) => {
     mock.clock(on, { now: START })
     const w = world(on, {
       live: { tokens: 200000 },
       rawMax: 512000,
       root: '/work',
       vcs: { vcs: 'git', root: '/work', mainRoot: null, revision: 'abc1234', branch: 'main', defaultBranch: null, remote: null },
-      diff: new Error('diff unavailable'),
-      run: argv => argv[1] === 'diff'
-        ? { exitCode: 0, stdout: '12\t3\tsrc/a.ts\n-\t-\timg.png\n8\t2\tsrc/b.ts\n' }
-        : { exitCode: 1, stdout: '' },
+      diff: { base: 'head', files: [{ path: 'a.ts', renamedFrom: null, added: 12, removed: 3, isBinary: false, isUntracked: false }] },
     })
-    await $.session.start(bandSession)
-    const band = await bandOf($, { columns: 120 })
-    expect(w.runs.some(r => r.argv.join(' ') === 'git diff --numstat HEAD')).toBe(true)
-    expect(textElements(findByKey(band?.tree, 'env-diff')).map(shownText).join('')).toBe('+20 −5')
+    await $.session.start({ ...bandSession, surface: 'terminal' })
+    const band = await bandOf($, { surface: 'terminal', columns: 120 })
+    expect(w.diffs).toEqual([])
+    expect(w.runs).toEqual([])
+    expect(findByKey(band?.tree, 'env-diff')).toBeUndefined()
+    const bgNode = findByKey(band?.tree, 'env-bg')
+    expect(textElements(bgNode).map(el => ({
+      text: shownText(el),
+      color: el.props?.color,
+      weight: el.props?.weight,
+      dimColor: el.props?.dimColor,
+    }))).toEqual([
+      { text: '0', color: 'green', weight: 'bold', dimColor: undefined },
+      { text: '/0', color: 'red', weight: 'regular', dimColor: undefined },
+      { text: ' | ', color: undefined, weight: 'regular', dimColor: true },
+      { text: '0', color: 'green', weight: 'bold', dimColor: undefined },
+      { text: '/0 ', color: 'red', weight: 'regular', dimColor: undefined },
+    ])
   })
 
   test('tracks background shells and monitors via tool.call and task-notification, and resets on /clear', async ($, on) => {
@@ -2491,6 +2519,71 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     const term = await bandOf($, { surface: 'terminal', columns: 100 })
     expect(term?.svgs).toEqual([])
     expect(term?.buttons.find(b => b.key === 'env-branch')?.label).toBe('🌿  feat/term')
+  })
+
+  // The Box that wraps the `env-folder` Button: first child of `env-left`.
+  const folderBoxProps = (tree: unknown) => {
+    const left = findByKey(tree, 'env-left')
+    const first = isNode(left) ? left.children?.[0] : undefined
+    return isNode(first) ? first.props : undefined
+  }
+
+  test('Desktop pulls the folder emoji left one cell to align with the weather icon; terminal leaves it alone', async ($, on) => {
+    mock.clock(on, { now: START })
+    world(on, {
+      live: { tokens: 200000 },
+      rawMax: 512000,
+      root: '/work',
+      vcs: { vcs: 'git', root: '/work', mainRoot: null, revision: 'abc1234', branch: 'feat/x', defaultBranch: null, remote: null },
+    })
+    await $.session.start({ surface: 'desktop', isInteractive: true, cwd: '/work' })
+    const desktop = await bandOf($, { surface: 'desktop', columns: 100 })
+    expect(folderBoxProps(desktop?.tree)).toEqual({ flexShrink: 1, minWidth: 0, marginLeft: -1 })
+    const terminal = await bandOf($, { surface: 'terminal', columns: 100 })
+    expect(folderBoxProps(terminal?.tree)).toEqual({ flexShrink: 1, minWidth: 0 })
+    expect(folderBoxProps(terminal?.tree)).not.toHaveProperty('marginLeft')
+  })
+
+  describe('band-sizer weather rows follow a proportional Desktop font estimate', () => {
+    const sizerRows = (band: Awaited<ReturnType<typeof bandOf>>) => {
+      const sizer = findByKey(band?.tree, 'band-sizer')
+      return isNode(sizer) ? sizer.children?.length ?? 0 : -1
+    }
+    // Context 200k -> 213.5k on a 362k window: Row 2 carries `▲ +13.5k`, headroom, and `tok/s`.
+    const risen = async ($: Engine, on: On, platform: 'windows' | 'macos') => {
+      mock.clock(on, { now: START })
+      const live = { tokens: 200000 }
+      world(on, { live, rawMax: 362000, platform, root: '/work', stepOutputTokens: 40 })
+      await $.session.start(bandSession)
+      await callStep($, 0)
+      await $.turn.complete(turn())
+      live.tokens = 213500
+      await callStep($, 0)
+      await $.turn.complete(turn())
+    }
+
+    test('keeps Row 2 on one sizer line when ▲ +13.5k fits in Desktop proportional text, and wraps when narrow', async ($, on) => {
+      await risen($, on, 'windows')
+      const wide = await bandOf($, { columns: 96 })
+      expect(wide?.weatherLeft).toContain('▲ +13.5k')
+      expect(wide?.weatherLeft.length).toBeGreaterThan(70)
+      expect(wide?.weatherRight).toContain('tok/s')
+      expect(sizerRows(wide)).toBe(2)
+
+      // At 72 columns trend is still shown, and at 68 columns tok/s still pushes left + right past 68.
+      expect(sizerRows(await bandOf($, { columns: 72 }))).toBe(3)
+      expect(sizerRows(await bandOf($, { columns: 68 }))).toBe(3)
+
+      // At 30 columns spark and trend drop, yet leftEst still exceeds 30 so left wraps + right wraps.
+      const veryNarrow = await bandOf($, { columns: 30 })
+      expect(sizerRows(veryNarrow)).toBe(4)
+    })
+
+    test('macOS Row 2 with Cache button stays on one sizer line at 96 columns and wraps at 76', async ($, on) => {
+      await risen($, on, 'macos')
+      expect(sizerRows(await bandOf($, { columns: 96 }))).toBe(1)
+      expect(sizerRows(await bandOf($, { columns: 76 }))).toBe(2)
+    })
   })
 
   test('macOS omits Row 1 and places Cache at the end of Row 2 after tok/s', async ($, on) => {
@@ -3858,5 +3951,828 @@ describe('Stage B correctness races', () => {
     // Stopping srv-1 in the new turn does not affect turn Y (already cleared).
     await $.tool.call({ tool: 'mcp__Claude_Browser__preview_stop', serverId: 'srv-1' } as any)
     expect(await bgLabel($)).toBe(' 0/0 | 1/1 ')
+  })
+})
+
+describe('live Layout switcher in the Cache pane (T11)', () => {
+  const LAYOUT_KEY = 'token-tax-weather:layout:S1'
+  const envWorld = {
+    live: { tokens: 200000 },
+    rawMax: 512000,
+    root: '/work',
+    vcs: { vcs: 'git', root: '/work', mainRoot: null, revision: 'abc1234', branch: 'main', defaultBranch: null, remote: null } as VcsDetectResult,
+    diff: { base: 'head', files: [{ path: 'a.ts', renamedFrom: null, added: 10, removed: 2, isBinary: false, isUntracked: false }] } as VcsDiffResult,
+  }
+  const WINDOWS_ROW1 = ['env-folder', 'env-branch', 'env-bg', 'band-cache', 'weather-headroom']
+  const MACOS_ROW2 = ['weather-headroom', 'band-cache']
+  const settle = async () => { for (let i = 0; i < 40; i++) await flush() }
+  const keysOf = (band: Awaited<ReturnType<typeof bandOf>>) => band?.buttons.map(b => b.key)
+  const layoutProps = (pane: { tree: unknown }) => findByKey(pane.tree, 'cache-layout-select')?.props as
+    { value?: string; label?: string; options?: Array<{ value: string; label: string }> } | undefined
+  const rowText = (pane: { tree: unknown }) => textElements(findByKey(pane.tree, 'cache-row-layout')).map(shownText)
+  const latch = () => {
+    let open!: () => void
+    const gate = new Promise<void>(resolve => { open = resolve })
+    return { gate, open }
+  }
+
+  test('Auto, Windows and macOS options move [Cache] between Row 1 and Row 2 live, invalidating the band', async ($, on) => {
+    mock.clock(on, { now: START })
+    const w = world(on, { ...envWorld, platform: 'windows' })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const pane = await paneOf($, 'ttw-cache')
+
+    // The Select offers exactly the three agreed options and starts on Auto.
+    expect(layoutProps(pane)).toMatchObject({
+      label: 'Layout',
+      value: 'auto',
+      options: [{ value: 'auto', label: 'Auto' }, { value: 'show', label: 'Windows' }, { value: 'hide', label: 'macOS' }],
+    })
+    expect(pane.text).toContain('Band layout')
+    expect(keysOf(await bandOf($))).toEqual(WINDOWS_ROW1)
+
+    const before = w.invalidations.filter(e => e === 'ui.render').length
+    await pane.select('cache-layout-select', 'hide')
+    await settle()
+    expect(w.invalidations.filter(e => e === 'ui.render').length).toBeGreaterThan(before)
+    let band = await bandOf($)
+    expect(findByKey(band?.tree, 'env-row')).toBeUndefined()
+    expect(keysOf(band)).toEqual(MACOS_ROW2)
+    expect(layoutProps(await pane.read())).toMatchObject({ value: 'hide' })
+
+    await pane.select('cache-layout-select', 'show')
+    await settle()
+    band = await bandOf($)
+    expect(findByKey(band?.tree, 'env-row')).toBeDefined()
+    expect(keysOf(band)).toEqual(WINDOWS_ROW1)
+    expect(layoutProps(await pane.read())).toMatchObject({ value: 'show' })
+
+    await pane.select('cache-layout-select', 'auto')
+    await settle()
+    expect(keysOf(await bandOf($))).toEqual(WINDOWS_ROW1)
+    expect(layoutProps(await pane.read())).toMatchObject({ value: 'auto' })
+    await pane.unmount()
+  })
+
+  test('Auto on macOS follows the platform, and Windows then forces Row 1 above it', async ($, on) => {
+    mock.clock(on, { now: START })
+    world(on, { ...envWorld, platform: 'macos' })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const pane = await paneOf($, 'ttw-cache')
+    expect(keysOf(await bandOf($))).toEqual(MACOS_ROW2)
+
+    await pane.select('cache-layout-select', 'show')
+    await settle()
+    expect(keysOf(await bandOf($))).toEqual(WINDOWS_ROW1)
+
+    await pane.select('cache-layout-select', 'auto')
+    await settle()
+    expect(keysOf(await bandOf($))).toEqual(MACOS_ROW2)
+    await pane.unmount()
+  })
+
+  test('the Layout subtitle names the effective mode as a dim footnote, not a command', async ($, on) => {
+    mock.clock(on, { now: START })
+    world(on, { ...envWorld, platform: 'windows' })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const pane = await paneOf($, 'ttw-cache')
+    expect(rowText(pane)).toContain('Auto · windows -> Row 1 + Row 2')
+    const node = textElements(findByKey(pane.tree, 'cache-row-layout')).find(t => shownText(t).startsWith('Auto'))
+    expect(node?.props).toMatchObject({ dimColor: true, size: 'footnote' })
+    expect(node?.props?.mono).toBeUndefined()
+    expect(node?.props?.color).toBeUndefined()
+
+    await pane.select('cache-layout-select', 'hide')
+    await settle()
+    const hidden = await pane.read()
+    expect(rowText(hidden)).toContain('Override: macOS (Row 2 + Cache)')
+    await pane.select('cache-layout-select', 'show')
+    await settle()
+    expect(rowText(await pane.read())).toContain('Override: Windows (Row 1 + Row 2)')
+    // The existing rows keep their mono command subtitles.
+    const report = textElements(findByKey(hidden.tree, 'cache-row-report')).find(t => shownText(t) === '/ttw-cache-tax')
+    expect(report?.props).toMatchObject({ mono: true, color: 'suggestion' })
+    await pane.unmount()
+  })
+
+  test('the Layout subtitle names macOS when Auto follows the platform', async ($, on) => {
+    mock.clock(on, { now: START })
+    world(on, { ...envWorld, platform: 'macos' })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const pane = await paneOf($, 'ttw-cache')
+    expect(rowText(pane)).toContain('Auto · macOS (Row 2 + Cache)')
+    await pane.unmount()
+  })
+
+  test('Windows overrides a configured environmentRow of hide, and Auto restores it', { options: { environmentRow: 'hide' } }, async ($, on) => {
+    mock.clock(on, { now: START })
+    world(on, { ...envWorld, platform: 'windows' })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const pane = await paneOf($, 'ttw-cache')
+    expect(rowText(pane)).toContain('Auto · config hide (Row 2 + Cache)')
+    expect(keysOf(await bandOf($))).toEqual(MACOS_ROW2)
+
+    await pane.select('cache-layout-select', 'show')
+    await settle()
+    expect(keysOf(await bandOf($))).toEqual(WINDOWS_ROW1)
+    expect(rowText(await pane.read())).toContain('Override: Windows (Row 1 + Row 2)')
+
+    await pane.select('cache-layout-select', 'auto')
+    await settle()
+    expect(keysOf(await bandOf($))).toEqual(MACOS_ROW2)
+    await pane.unmount()
+  })
+
+  test('macOS overrides a configured environmentRow of show, and Auto restores it', { options: { environmentRow: 'show' } }, async ($, on) => {
+    mock.clock(on, { now: START })
+    world(on, { ...envWorld, platform: 'macos' })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const pane = await paneOf($, 'ttw-cache')
+    expect(rowText(pane)).toContain('Auto · config show (Row 1 + Row 2)')
+    expect(keysOf(await bandOf($))).toEqual(WINDOWS_ROW1)
+
+    await pane.select('cache-layout-select', 'hide')
+    await settle()
+    expect(keysOf(await bandOf($))).toEqual(MACOS_ROW2)
+
+    await pane.select('cache-layout-select', 'auto')
+    await settle()
+    expect(keysOf(await bandOf($))).toEqual(WINDOWS_ROW1)
+    await pane.unmount()
+  })
+
+  test('a choice is stored under the session\'s own key, and Auto deletes it', async ($, on) => {
+    mock.clock(on, { now: START })
+    const store = new Map<string, unknown>()
+    const w = world(on, { ...envWorld, platform: 'windows', store })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const pane = await paneOf($, 'ttw-cache')
+
+    await pane.select('cache-layout-select', 'hide')
+    await settle()
+    expect(store.get(LAYOUT_KEY)).toBe('hide')
+    await pane.select('cache-layout-select', 'show')
+    await settle()
+    expect(store.get(LAYOUT_KEY)).toBe('show')
+    await pane.select('cache-layout-select', 'auto')
+    await settle()
+    expect(store.has(LAYOUT_KEY)).toBe(false)
+    expect(w.deletes).toContain(LAYOUT_KEY)
+    await pane.select('cache-layout-select', 'hide')
+    await settle()
+    expect(store.get(LAYOUT_KEY)).toBe('hide')
+    await pane.unmount()
+  })
+
+  test('a stored hide is loaded before the first env read, so vcs.detect is never called', async ($, on) => {
+    mock.clock(on, { now: START })
+    const w = world(on, { ...envWorld, platform: 'windows', store: new Map<string, unknown>([[LAYOUT_KEY, 'hide']]) })
+    await $.session.start(bandSession)
+    expect(w.detects).toEqual([])
+    expect(w.diffs).toEqual([])
+    const band = await bandOf($)
+    expect(keysOf(band)).toEqual(MACOS_ROW2)
+    expect(findByKey(band?.tree, 'env-row')).toBeUndefined()
+    const pane = await paneOf($, 'ttw-cache')
+    expect(layoutProps(pane)).toMatchObject({ value: 'hide' })
+    await pane.unmount()
+  })
+
+  test('a stored show on macOS reads branch during session start', async ($, on) => {
+    mock.clock(on, { now: START })
+    const w = world(on, { ...envWorld, platform: 'macos', store: new Map<string, unknown>([[LAYOUT_KEY, 'show']]) })
+    await $.session.start(bandSession)
+    expect(w.detects.map(fixturePath)).toEqual(['/work'])
+    expect(w.diffs).toEqual([])
+    const band = await bandOf($)
+    expect(keysOf(band)).toEqual(WINDOWS_ROW1)
+    expect(findByKey(band?.tree, 'env-branch')?.props?.label).toBe('main')
+    expect(findByKey(band?.tree, 'env-diff')).toBeUndefined()
+  })
+
+  test('a stored value that is neither show nor hide is ignored as Auto', async ($, on) => {
+    mock.clock(on, { now: START })
+    world(on, { ...envWorld, platform: 'windows', store: new Map<string, unknown>([[LAYOUT_KEY, 'bogus']]) })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    expect(keysOf(await bandOf($))).toEqual(WINDOWS_ROW1)
+    const pane = await paneOf($, 'ttw-cache')
+    expect(layoutProps(pane)).toMatchObject({ value: 'auto' })
+    await pane.unmount()
+  })
+
+  test('another session\'s stored choice does not apply', async ($, on) => {
+    mock.clock(on, { now: START })
+    world(on, { ...envWorld, platform: 'windows', store: new Map<string, unknown>([['token-tax-weather:layout:OTHER', 'hide']]) })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    expect(keysOf(await bandOf($))).toEqual(WINDOWS_ROW1)
+  })
+
+  test('/clear resets the choice to Auto and deletes the stored key', async ($, on) => {
+    mock.clock(on, { now: START })
+    const store = new Map<string, unknown>()
+    const w = world(on, { ...envWorld, platform: 'windows', store })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const pane = await paneOf($, 'ttw-cache')
+    await pane.select('cache-layout-select', 'hide')
+    await settle()
+    expect(keysOf(await bandOf($))).toEqual(MACOS_ROW2)
+    expect(store.get(LAYOUT_KEY)).toBe('hide')
+
+    await $.session.end({ reason: 'clear', sessionId: 'S1', resume: {} as any })
+    await settle()
+    expect(store.has(LAYOUT_KEY)).toBe(false)
+    expect(w.deletes).toContain(LAYOUT_KEY)
+    const cleared = await bandOf($)
+    expect(findByKey(cleared?.tree, 'env-row')).toBeDefined()
+    expect(keysOf(cleared)).toEqual(['env-folder', 'env-branch', 'env-bg', 'band-cache'])
+    expect(layoutProps(await pane.read())).toMatchObject({ value: 'auto' })
+    await pane.unmount()
+  })
+
+  test('a session end that is not a clear keeps the stored choice', async ($, on) => {
+    mock.clock(on, { now: START })
+    const store = new Map<string, unknown>()
+    world(on, { ...envWorld, platform: 'windows', store })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const pane = await paneOf($, 'ttw-cache')
+    await pane.select('cache-layout-select', 'hide')
+    await settle()
+    await $.session.end({ reason: 'logout', sessionId: 'S1', resume: {} as any })
+    expect(store.get(LAYOUT_KEY)).toBe('hide')
+    await pane.unmount()
+  })
+
+  test('switching macOS to Windows reads branch at once, and switching back does not read again', async ($, on) => {
+    mock.clock(on, { now: START })
+    const w = world(on, { ...envWorld, platform: 'macos' })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const pane = await paneOf($, 'ttw-cache')
+    expect(w.detects).toEqual([])
+    expect(w.diffs).toEqual([])
+    expect(findByKey((await bandOf($))?.tree, 'env-row')).toBeUndefined()
+
+    await pane.select('cache-layout-select', 'show')
+    await settle()
+    expect(w.detects.map(fixturePath)).toEqual(['/work'])
+    expect(w.diffs).toEqual([])
+    const band = await bandOf($)
+    expect(findByKey(band?.tree, 'env-branch')?.props?.label).toBe('main')
+
+    await pane.select('cache-layout-select', 'hide')
+    await settle()
+    expect(w.detects).toHaveLength(1)
+    // Auto on macOS stays hidden: nothing newly shown, nothing fetched.
+    await pane.select('cache-layout-select', 'auto')
+    await settle()
+    expect(w.detects).toHaveLength(1)
+    await pane.unmount()
+  })
+
+  test('a Windows override over a configured hide reads branch for the newly shown row', { options: { environmentRow: 'hide' } }, async ($, on) => {
+    mock.clock(on, { now: START })
+    const w = world(on, { ...envWorld, platform: 'windows' })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const pane = await paneOf($, 'ttw-cache')
+    expect(w.detects).toEqual([])
+    await pane.select('cache-layout-select', 'show')
+    await settle()
+    expect(w.detects).toHaveLength(1)
+    expect(findByKey((await bandOf($))?.tree, 'env-branch')?.props?.label).toBe('main')
+    await pane.unmount()
+  })
+
+  test('the band repaints immediately, before the env read for a newly shown row has answered', async ($, on) => {
+    mock.clock(on, { now: START })
+    const { gate, open } = latch()
+    let hold = false
+    const w = world(on, {
+      ...envWorld,
+      platform: 'macos',
+      vcs: async () => { if (hold) await gate; return envWorld.vcs },
+    })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const pane = await paneOf($, 'ttw-cache')
+    hold = true
+    const before = w.invalidations.filter(e => e === 'ui.render').length
+    const selecting = pane.select('cache-layout-select', 'show')
+    await settle()
+    // The override is already in force and the band already invalidated while the env read is parked.
+    expect(w.invalidations.filter(e => e === 'ui.render').length).toBeGreaterThan(before)
+    expect(keysOf(await bandOf($))).toEqual(['env-folder', 'env-bg', 'band-cache', 'weather-headroom'])
+    hold = false
+    open()
+    await selecting
+    await settle()
+    expect(w.detects.map(fixturePath)).toEqual(['/work'])
+    expect(keysOf(await bandOf($))).toEqual(WINDOWS_ROW1)
+    await pane.unmount()
+  })
+
+  test('a Layout write that lands after /clear is deleted again and the new conversation stays on Auto', async ($, on) => {
+    mock.clock(on, { now: START })
+    const store = new Map<string, unknown>()
+    const { gate, open } = latch()
+    const hold = { on: false }
+    const w = world(on, {
+      ...envWorld,
+      platform: 'windows',
+      store,
+      beforeStoreSet: async key => { if (hold.on && key === LAYOUT_KEY) await gate },
+    })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const pane = await paneOf($, 'ttw-cache')
+
+    hold.on = true
+    const selecting = pane.select('cache-layout-select', 'hide')
+    await settle()
+    expect(store.has(LAYOUT_KEY)).toBe(false)
+    await $.session.end({ reason: 'clear', sessionId: 'S1', resume: {} as any })
+    await settle()
+    hold.on = false
+    open()
+    await selecting
+    await settle()
+
+    // The late write landed, saw the generation had moved, and removed itself.
+    expect(w.sets).toContain(LAYOUT_KEY)
+    expect(store.has(LAYOUT_KEY)).toBe(false)
+    expect(findByKey((await bandOf($))?.tree, 'env-row')).toBeDefined()
+    expect(layoutProps(await pane.read())).toMatchObject({ value: 'auto' })
+    await pane.unmount()
+  })
+
+  test('overlapping Layout callbacks reconcile a late write to the newest selection', async () => {
+    // ui.mount serializes inputs; exercise the registered pane's public Select callback
+    // directly, as the existing retained-confirmation test does, to force write ordering.
+    const hooks: Array<{ event: string; matcher: unknown; fn: (...args: any[]) => any }> = []
+    register(((event: string, matcherOrFn: any, maybeFn?: any) => {
+      hooks.push({ event, matcher: typeof matcherOrFn === 'function' ? undefined : matcherOrFn,
+        fn: typeof matcherOrFn === 'function' ? matcherOrFn : maybeFn })
+      return { catch: () => {} }
+    }) as unknown as On, {})
+    let gate = latch()
+    const store = new Map<string, unknown>()
+    const writes: Array<{ op: 'set' | 'delete'; key: string; value?: unknown }> = []
+    const invalidations: string[] = []
+    let hold = true
+    const element = (type: string) => (props: any) => ({ type, props, children: props.children ?? [] })
+    const fake$ = {
+      session: {
+        id: async () => 'S1',
+        info: async () => ({ platform: 'windows' }),
+        root: async () => '/work',
+        usage: async () => ({ startedAt: START, context: { window: 512000, tokens: 200000 }, rateLimits: [] }),
+        surfaces: async () => ['desktop'],
+        messages: async () => [],
+      },
+      vcs: { detect: async () => envWorld.vcs, diff: async () => envWorld.diff },
+      agent: { list: async () => [] },
+      command: { list: async () => [], register: async () => ({ command: '' }) },
+      clock: { now: async () => START, after: () => ({ cancel: () => {} }) },
+      store: {
+        get: async (key: string) => store.get(key),
+        set: async (key: string, value: unknown) => {
+          if (hold) await gate.gate
+          writes.push({ op: 'set', key, value })
+          store.set(key, value)
+        },
+        delete: async (key: string) => {
+          writes.push({ op: 'delete', key })
+          store.delete(key)
+        },
+      },
+      ui: {
+        resolve: () => ({ Box: element('Box'), Text: element('Text'), Button: element('Button'), Select: element('Select'), Svg: element('Svg') }),
+        status: () => {},
+        invalidate: (ev: string) => { invalidations.push(ev) },
+        log: () => {},
+      },
+    }
+    const startHook = hooks.find(h => h.event === 'session.start')!
+    await startHook.fn(fake$, bandSession, async () => ({ cwd: '/work' }))
+    const hook = hooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'ttw-cache')!
+    const render = () => hook.fn(fake$, { surface: 'desktop', component: 'Pane', requestId: 'ttw-cache', props: { placement: 'dock' } })
+    const select = (value: string) => (findByKey(render(), 'cache-layout-select')!.props!.onSelect as (value: string) => Promise<void>)(value)
+
+    const first = select('hide')
+    await flush()
+    expect(store.has(LAYOUT_KEY)).toBe(false)
+    hold = false
+    const second = select('show')
+    expect(layoutProps({ tree: render() })).toMatchObject({ value: 'show' })
+    gate.open()
+    await Promise.all([first, second])
+    expect(store.get(LAYOUT_KEY)).toBe('show')
+    expect(writes.map(w => `${w.op}:${String(w.value ?? '')}`)).toEqual(['set:hide', 'set:show'])
+    expect(layoutProps({ tree: render() })).toMatchObject({ value: 'show' })
+    expect(invalidations.filter(e => e === 'ui.render').length).toBeGreaterThanOrEqual(3)
+
+    // Rapid 3-way overlap (hide -> show -> auto) with a fresh latch holds r1 and settles on deleted Auto.
+    gate = latch()
+    writes.length = 0
+    hold = true
+    const r1 = select('hide')
+    await flush()
+    expect(store.get(LAYOUT_KEY)).toBe('show')
+    expect(writes).toEqual([])
+    hold = false
+    const r2 = select('show')
+    const r3 = select('auto')
+    expect(layoutProps({ tree: render() })).toMatchObject({ value: 'auto' })
+    gate.open()
+    await Promise.all([r1, r2, r3])
+    expect(store.has(LAYOUT_KEY)).toBe(false)
+    expect(writes.at(-1)).toEqual({ op: 'delete', key: LAYOUT_KEY })
+    expect(layoutProps({ tree: render() })).toMatchObject({ value: 'auto' })
+  })
+
+  test('a Layout choice persists across a full plugin reload with the same store and session ID', async ($, on) => {
+    mock.clock(on, { now: START })
+    const store = new Map<string, unknown>()
+    world(on, { ...envWorld, platform: 'windows', store })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const pane = await paneOf($, 'ttw-cache')
+    await pane.select('cache-layout-select', 'hide')
+    await settle()
+    expect(store.get(LAYOUT_KEY)).toBe('hide')
+    await pane.unmount()
+
+    // Simulate a fresh module load (re-running register) reading the same store and sid.
+    const hooks: Array<{ event: string; matcher: unknown; fn: (...args: any[]) => any }> = []
+    register(((event: string, matcherOrFn: any, maybeFn?: any) => {
+      hooks.push({ event, matcher: typeof matcherOrFn === 'function' ? undefined : matcherOrFn,
+        fn: typeof matcherOrFn === 'function' ? matcherOrFn : maybeFn })
+      return { catch: () => {} }
+    }) as unknown as On, {})
+    const element = (type: string) => (props: any) => ({ type, props, children: props.children ?? [] })
+    const reload$ = {
+      session: {
+        id: async () => 'S1',
+        info: async () => ({ platform: 'windows' }),
+        root: async () => '/work',
+        usage: async () => ({ startedAt: START, context: { window: 512000, tokens: 200000 }, rateLimits: [] }),
+        surfaces: async () => ['desktop'],
+        messages: async () => [],
+      },
+      vcs: { detect: async () => envWorld.vcs, diff: async () => envWorld.diff },
+      agent: { list: async () => [] },
+      command: { list: async () => [], register: async () => ({ command: '' }) },
+      clock: { now: async () => START, after: () => ({ cancel: () => {} }) },
+      store: {
+        get: async (k: string) => store.get(k),
+        set: async (k: string, v: unknown) => { store.set(k, v) },
+        delete: async (k: string) => { store.delete(k) },
+      },
+      ui: {
+        resolve: () => ({ Box: element('Box'), Text: element('Text'), Button: element('Button'), Select: element('Select'), Svg: element('Svg') }),
+        status: () => {},
+        invalidate: () => {},
+        log: () => {},
+      },
+    }
+    const startHook = hooks.find(h => h.event === 'session.start')!
+    await startHook.fn(reload$, bandSession, async () => ({ cwd: '/work' }))
+    const bandHook = hooks.find(h => h.event === 'ui.render' && (h.matcher as { component?: string })?.component === 'AbovePrompt')!
+    const bandTree = bandHook.fn(reload$, { surface: 'desktop', component: 'AbovePrompt', props: { bodyColumns: 120, hasSurvey: false, isWorking: false } }, () => null)
+    expect(findByKey(bandTree, 'env-row')).toBeUndefined()
+    const cacheHook = hooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'ttw-cache')!
+    const cacheTree = cacheHook.fn(reload$, { surface: 'desktop', component: 'Pane', requestId: 'ttw-cache', props: { placement: 'dock' } })
+    expect(layoutProps({ tree: cacheTree })).toMatchObject({ value: 'hide' })
+  })
+
+  test('changing Layout does not revoke a pending warming review, and Confirm arm still arms', async ($, on) => {
+    mock.clock(on, { now: START })
+    const w = world(on, { ...envWorld, platform: 'windows' })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const pane = await paneOf($, 'ttw-cache')
+    await pane.select('cache-win-select', '90m')
+    await pane.press('cache-warm-review')
+    expect((await pane.read()).buttons.map(b => b.key)).toContain('cache-warm-confirm')
+
+    await pane.select('cache-layout-select', 'hide')
+    await settle()
+    expect((await pane.read()).buttons.map(b => b.key)).toContain('cache-warm-confirm')
+    await pane.select('cache-layout-select', 'show')
+    await settle()
+    expect((await pane.read()).buttons.map(b => b.key)).toContain('cache-warm-confirm')
+    expect(w.status.at(-1)).toMatch(/^unarmed/)
+
+    await pane.press('cache-warm-confirm')
+    await settle()
+    expect(w.status.at(-1)).toMatch(/^on · ends /)
+    await pane.unmount()
+  })
+
+  test('the compact widget placement carries no Layout row, and a terminal pane draws the Select and drives the band', async ($, on) => {
+    mock.clock(on, { now: START })
+    world(on, { ...envWorld, platform: 'windows' })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const widget = await paneOf($, 'ttw-cache', { placement: 'widget' })
+    expect(widget.text).not.toContain('Band layout')
+    expect(findByKey(widget.tree, 'cache-layout-select')).toBeUndefined()
+    await widget.unmount()
+
+    const term = await paneOf($, 'ttw-cache', { surface: 'terminal' })
+    expect(layoutProps(term)).toMatchObject({ value: 'auto' })
+    await term.select('cache-layout-select', 'hide')
+    await settle()
+    expect(keysOf(await bandOf($))).toEqual(MACOS_ROW2)
+    await term.unmount()
+  })
+
+  test('a Layout selection during /clear transition never resurrects the outgoing session key', async () => {
+    const hooks: Array<{ event: string; matcher: unknown; fn: (...args: any[]) => any }> = []
+    register(((event: string, matcherOrFn: any, maybeFn?: any) => {
+      hooks.push({ event, matcher: typeof matcherOrFn === 'function' ? undefined : matcherOrFn,
+        fn: typeof matcherOrFn === 'function' ? matcherOrFn : maybeFn })
+      return { catch: () => {} }
+    }) as unknown as On, {})
+    const store = new Map<string, unknown>([['token-tax-weather:layout:S1', 'show']])
+    const { gate, open } = latch()
+    let sid = 'S1'
+    let holdDelete = false
+    const element = (type: string) => (props: any) => ({ type, props, children: props.children ?? [] })
+    const fake$ = {
+      session: {
+        id: async () => sid,
+        info: async () => ({ platform: 'windows' }),
+        root: async () => '',
+        usage: async () => ({ startedAt: START, context: { window: 512000, tokens: 200000 }, rateLimits: [] }),
+        surfaces: async () => ['desktop'],
+        messages: async () => [],
+      },
+      vcs: { detect: async () => null },
+      agent: { list: async () => [] },
+      command: { list: async () => [], register: async () => ({ command: '' }) },
+      clock: { now: async () => START, after: () => ({ cancel: () => {} }) },
+      store: {
+        get: async (k: string) => store.get(k),
+        set: async (k: string, v: unknown) => { store.set(k, v) },
+        delete: async (k: string) => {
+          if (holdDelete && k === 'token-tax-weather:layout:S1') await gate
+          store.delete(k)
+        },
+      },
+      ui: {
+        resolve: () => ({ Box: element('Box'), Text: element('Text'), Button: element('Button'), Select: element('Select'), Svg: element('Svg') }),
+        status: () => {},
+        invalidate: () => {},
+        log: () => {},
+      },
+    }
+    const startHook = hooks.find(h => h.event === 'session.start')!
+    const endHook = hooks.find(h => h.event === 'session.end')!
+    const cacheHook = hooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'ttw-cache')!
+    await startHook.fn(fake$, bandSession, async () => ({ cwd: '/work' }))
+
+    // Start /clear (S1 -> S2) and pause while deleting S1's layout key.
+    holdDelete = true
+    sid = 'S2'
+    const clearing = endHook.fn(fake$, { reason: 'clear', sessionId: 'S1', resume: {} }, async () => ({}))
+    await flush()
+
+    // User picks macOS during the /clear transition: must bind to S2, never resurrect S1.
+    const cacheTree = cacheHook.fn(fake$, { surface: 'desktop', component: 'Pane', requestId: 'ttw-cache', props: { placement: 'dock' } })
+    const selecting = (findByKey(cacheTree, 'cache-layout-select')!.props!.onSelect as (v: string) => Promise<void>)('hide')
+    await flush()
+    holdDelete = false
+    open()
+    await Promise.all([clearing, selecting])
+
+    expect(store.has('token-tax-weather:layout:S1')).toBe(false)
+    expect(store.get('token-tax-weather:layout:S2')).toBe('hide')
+  })
+
+  test('an older slow refreshEnv cannot overwrite a newer Layout refresh branch', async ($, on) => {
+    mock.clock(on, { now: START })
+    const { gate, open } = latch()
+    let vcsCalls = 0
+    world(on, {
+      ...envWorld,
+      platform: 'windows',
+      vcs: async () => {
+        vcsCalls += 1
+        if (vcsCalls === 1) return { vcs: 'git', root: '/work', mainRoot: null, revision: 'abc1234', branch: 'init-branch', defaultBranch: null, remote: null }
+        if (vcsCalls === 2) {
+          await gate
+          return { vcs: 'git', root: '/work', mainRoot: null, revision: 'abc1234', branch: 'stale-branch', defaultBranch: null, remote: null }
+        }
+        return { vcs: 'git', root: '/work', mainRoot: null, revision: 'abc1234', branch: 'fresh-branch', defaultBranch: null, remote: null }
+      },
+    })
+    await $.session.start(bandSession)
+    const pane = await paneOf($, 'ttw-cache')
+
+    // Start a slow turn.complete refresh (stale-branch) while Row 1 is shown.
+    const slowTurn = $.turn.complete(turn())
+    await settle()
+    // Before stale-branch resolves, toggle macOS -> Windows so a newer fast refreshEnv (fresh-branch) commits first.
+    await pane.select('cache-layout-select', 'hide')
+    await pane.select('cache-layout-select', 'show')
+    await settle()
+    expect(findByKey((await bandOf($))?.tree, 'env-branch')?.props?.label).toBe('fresh-branch')
+
+    // Releasing the older stale-branch refresh must not overwrite fresh-branch.
+    open()
+    await slowTurn
+    await settle()
+    expect(findByKey((await bandOf($))?.tree, 'env-branch')?.props?.label).toBe('fresh-branch')
+    await pane.unmount()
+  })
+
+  test('rapid Windows -> Auto switch from compact mode still reads branch and repaints Row 1', async ($, on) => {
+    mock.clock(on, { now: START })
+    const store = new Map<string, unknown>([[LAYOUT_KEY, 'hide']])
+    const { gate, open } = latch()
+    let holdSet = false
+    const w = world(on, {
+      ...envWorld,
+      platform: 'windows',
+      store,
+      beforeStoreSet: async key => { if (holdSet && key === LAYOUT_KEY) await gate },
+    })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    expect(w.detects).toEqual([])
+    const pane = await paneOf($, 'ttw-cache')
+
+    holdSet = true
+    const p1 = pane.select('cache-layout-select', 'show')
+    await settle()
+    const p2 = pane.select('cache-layout-select', 'auto')
+    holdSet = false
+    open()
+    await Promise.all([p1, p2])
+    await settle()
+
+    expect(w.detects.length).toBeGreaterThanOrEqual(1)
+    expect(store.has(LAYOUT_KEY)).toBe(false)
+    expect(keysOf(await bandOf($))).toEqual(WINDOWS_ROW1)
+    expect(findByKey((await bandOf($))?.tree, 'env-branch')?.props?.label).toBe('main')
+    await pane.unmount()
+  })
+
+  test('a branch read finishing after switching Windows -> Auto still repaints Row 1', async ($, on) => {
+    mock.clock(on, { now: START })
+    const store = new Map<string, unknown>([[LAYOUT_KEY, 'hide']])
+    const { gate, open } = latch()
+    let holdVcs = false
+    const w = world(on, {
+      ...envWorld,
+      platform: 'windows',
+      store,
+      vcs: async () => { if (holdVcs) await gate; return envWorld.vcs },
+    })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const pane = await paneOf($, 'ttw-cache')
+
+    holdVcs = true
+    const p1 = pane.select('cache-layout-select', 'show')
+    await settle()
+    const p2 = pane.select('cache-layout-select', 'auto')
+    await settle()
+    const beforeRelease = w.invalidations.filter(e => e === 'ui.render').length
+    holdVcs = false
+    open()
+    await Promise.all([p1, p2])
+    await settle()
+
+    expect(w.invalidations.filter(e => e === 'ui.render').length).toBeGreaterThan(beforeRelease)
+    expect(findByKey((await bandOf($))?.tree, 'env-branch')?.props?.label).toBe('main')
+    await pane.unmount()
+  })
+
+  test('a delayed session.start Layout read landing after /clear cannot overwrite the new session', async ($, on) => {
+    mock.clock(on, { now: START })
+    const store = new Map<string, unknown>([[LAYOUT_KEY, 'hide']])
+    const { gate, open } = latch()
+    let sid = 'S1'
+    let holdGet = true
+    world(on, {
+      ...envWorld,
+      platform: 'windows',
+      store,
+      sid: () => sid,
+      beforeStoreGet: async key => { if (holdGet && key === LAYOUT_KEY) await gate },
+    })
+    const starting = $.session.start(bandSession)
+    await settle()
+
+    sid = 'S2'
+    await $.session.end({ reason: 'clear', sessionId: 'S1', resume: {} as any })
+    await settle()
+    holdGet = false
+    open()
+    await starting
+    await $.turn.complete(turn())
+    await settle()
+
+    expect(findByKey((await bandOf($))?.tree, 'env-row')).toBeDefined()
+    const pane = await paneOf($, 'ttw-cache')
+    expect(layoutProps(await pane.read())).toMatchObject({ value: 'auto' })
+    await pane.unmount()
+  })
+
+  test('a rejected session.id during /clear never writes an empty-SID Layout key', async () => {
+    const hooks: Array<{ event: string; matcher: unknown; fn: (...args: any[]) => any }> = []
+    register(((event: string, matcherOrFn: any, maybeFn?: any) => {
+      hooks.push({ event, matcher: typeof matcherOrFn === 'function' ? undefined : matcherOrFn,
+        fn: typeof matcherOrFn === 'function' ? matcherOrFn : maybeFn })
+      return { catch: () => {} }
+    }) as unknown as On, {})
+    const store = new Map<string, unknown>([['token-tax-weather:layout:S1', 'show']])
+    const { gate, open } = latch()
+    let failId = false
+    let holdDelete = false
+    const element = (type: string) => (props: any) => ({ type, props, children: props.children ?? [] })
+    const fake$ = {
+      session: {
+        id: async () => { if (failId) throw new Error('no sid'); return 'S1' },
+        info: async () => ({ platform: 'windows' }),
+        root: async () => '',
+        usage: async () => ({ startedAt: START, context: { window: 512000, tokens: 200000 }, rateLimits: [] }),
+        surfaces: async () => ['desktop'],
+        messages: async () => [],
+      },
+      vcs: { detect: async () => null },
+      agent: { list: async () => [] },
+      command: { list: async () => [], register: async () => ({ command: '' }) },
+      clock: { now: async () => START, after: () => ({ cancel: () => {} }) },
+      store: {
+        get: async (k: string) => store.get(k),
+        set: async (k: string, v: unknown) => { store.set(k, v) },
+        delete: async (k: string) => {
+          if (holdDelete && k === 'token-tax-weather:layout:S1') await gate
+          store.delete(k)
+        },
+      },
+      ui: {
+        resolve: () => ({ Box: element('Box'), Text: element('Text'), Button: element('Button'), Select: element('Select'), Svg: element('Svg') }),
+        status: () => {},
+        invalidate: () => {},
+        log: () => {},
+      },
+    }
+    const startHook = hooks.find(h => h.event === 'session.start')!
+    const endHook = hooks.find(h => h.event === 'session.end')!
+    const cacheHook = hooks.find(h => h.event === 'ui.render' && (h.matcher as { requestId?: string })?.requestId === 'ttw-cache')!
+    await startHook.fn(fake$, bandSession, async () => ({ cwd: '/work' }))
+
+    holdDelete = true
+    failId = true
+    const clearing = endHook.fn(fake$, { reason: 'clear', sessionId: 'S1', resume: {} }, async () => ({}))
+    await flush()
+    const cacheTree = cacheHook.fn(fake$, { surface: 'desktop', component: 'Pane', requestId: 'ttw-cache', props: { placement: 'dock' } })
+    const selecting = (findByKey(cacheTree, 'cache-layout-select')!.props!.onSelect as (v: string) => Promise<void>)('hide')
+    await flush()
+    holdDelete = false
+    open()
+    await Promise.all([clearing, selecting])
+
+    expect(store.has('token-tax-weather:layout:')).toBe(false)
+    expect(store.has('token-tax-weather:layout:S1')).toBe(false)
+  })
+
+  test('a store.set rejection does not reject selectLayout or suppress Row 1 branch refresh and repaint', async ($, on) => {
+    mock.clock(on, { now: START })
+    const store = new Map<string, unknown>()
+    const w = world(on, {
+      ...envWorld,
+      platform: 'macos',
+      store,
+      beforeStoreSet: key => { if (key === LAYOUT_KEY) throw new Error('store write failed') },
+    })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const pane = await paneOf($, 'ttw-cache')
+    const before = w.invalidations.filter(e => e === 'ui.render').length
+
+    await pane.select('cache-layout-select', 'show')
+    await settle()
+
+    expect(layoutProps(await pane.read())).toMatchObject({ value: 'show' })
+    expect(w.detects).toHaveLength(1)
+    expect(w.invalidations.filter(e => e === 'ui.render').length).toBeGreaterThan(before)
+    expect(findByKey((await bandOf($))?.tree, 'env-branch')?.props?.label).toBe('main')
+    await pane.unmount()
   })
 })
