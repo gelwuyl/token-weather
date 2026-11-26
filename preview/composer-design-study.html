@@ -422,16 +422,18 @@
   }
   .headroom {
     appearance: none;
-    border: 0;
-    background: transparent;
+    border: 1px solid var(--btn-border);
+    background: var(--btn-bg);
+    border-radius: 6px;
+    padding: 2px 9px;
     font: inherit;
+    font-size: 12px;
+    font-weight: 500;
     color: var(--text-muted);
-    text-decoration: underline dotted;
-    text-underline-offset: 3px;
     cursor: pointer;
-    padding: 0 2px;
+    white-space: nowrap;
   }
-  .headroom:hover { color: var(--text-primary); }
+  .headroom:hover { background: var(--btn-hover); color: var(--text-primary); }
   .composer-mock {
     display: flex;
     align-items: center;

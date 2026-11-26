@@ -2,6 +2,11 @@
 
 All notable changes to `token-weather` (formerly `token-tax-weather`) are documented in this file.
 
+## [0.7.1] — 2026-11-27 (Secondary pill styling for `<to go>` headroom button)
+
+### Changed
+- **Headroom button pill styling:** Switched `weather-headroom` (`<tokens> (<to-go%>) to go` / `compact due`) from `plain: true` underlined text to Desktop's native `variant: 'secondary'` pill button with `dimColor: true` at rest (turning `red` at 90%+), and updated `band-sizer` `leftEst` chrome budget from `1` to `4` cells to match `Cache`.
+
 ## [0.7.0] — 2026-11-26 (Rename to `token-weather`)
 
 ### Changed

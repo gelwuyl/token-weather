@@ -1438,10 +1438,10 @@ function band(
       Button({
         key: 'weather-headroom',
         label: text,
-        plain: true,
+        variant: 'secondary',
         dimColor: f.color !== 'red',
         onPress: press => openPane('tw-context', press),
-        children: [f.color === 'red' ? t({ color: 'red', underline: true }, text) : t({ dimColor: true, underline: true }, text)],
+        children: [f.color === 'red' ? t({ color: 'red' }, text) : t({ dimColor: true }, text)],
       }),
     )
   }
@@ -1488,7 +1488,7 @@ function band(
     const track = waterlineTrackSvg(s, f, Boolean(props.isWorking), usedW)
     const leftEst = desktopCells(`${f.icon}  ${f.word}  ${fmtTok(s.ctx)} / ${fmtTok(s.window)} (${s.percent}%)`)
       + desktopCells(headroomText ? '  ·  ' + headroomText : '')
-      + (headroomText ? 1 : 0)
+      + (headroomText ? 4 : 0)
     const rightEst = desktopCells(s.calls > 0 ? turnCacheText(s) : '')
       + desktopCells(speed ? (s.calls > 0 ? ' · ' : '') + speed : '')
       + desktopCells(!env ? (rightParts.length > 1 ? '  ' : '') + 'Cache' : '')

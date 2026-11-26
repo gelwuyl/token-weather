@@ -3210,7 +3210,7 @@ describe('interactive panes (T9)', () => {
     expect(asyncWrites).toEqual([{ key: 'token-weather:deadline:S2', value: START + 6 * HOUR }])
   })
 
-  test('headroom button is underlined, /compact refreshes context immediately, and prompt.submit catches out-of-band compaction', async ($, on) => {
+  test('headroom button uses secondary pill variant, /compact refreshes context immediately, and prompt.submit catches out-of-band compaction', async ($, on) => {
     mock.clock(on, { now: START })
     const live: { tokens?: number } = { tokens: 503500 }
     let bdTokens = 503500
@@ -3225,12 +3225,17 @@ describe('interactive panes (T9)', () => {
     await $.turn.complete(turn({ usage: usage({ cache_read_input_tokens: 503500, cache_creation_input_tokens: 0 }) }))
     const before = await bandOf($)
     const headroomNode = findByKey(before?.tree, 'weather-headroom')
-    expect(headroomNode?.children?.[0]).toMatchObject({ type: 'Text', props: { underline: true } })
+    expect(headroomNode?.props).toMatchObject({ variant: 'secondary' })
+    expect(headroomNode?.props).not.toHaveProperty('plain')
+    expect(headroomNode?.children?.[0]).toMatchObject({ type: 'Text', props: { color: 'red' } })
     expect(before?.text).toContain('503.5k / 512k (98%)')
 
     // /compact updates the band immediately from breakdown.totalTokens even before the next turn.
     await $.command.run(run('compact', ''))
     const afterCompact = await bandOf($)
+    const compactHeadroom = findByKey(afterCompact?.tree, 'weather-headroom')
+    expect(compactHeadroom?.props).toMatchObject({ variant: 'secondary', dimColor: true })
+    expect(compactHeadroom?.children?.[0]).toMatchObject({ type: 'Text', props: { dimColor: true } })
     expect(afterCompact?.text).toContain('376.5k / 512k (74%)')
     expect(afterCompact?.text).toContain('115.5k (22.6%) to go')
 

@@ -80,9 +80,9 @@ The search halts once the bracket narrows to a two-minute margin, locking into t
 
 ## The band
 
-### Environment row & platform layout (0.7.0)
+### Environment row & platform layout (0.7.1)
 
-One unified `0.7.0` plugin serves both Windows and macOS using `$.session.info().platform`, an optional `environmentRow` plugin setting (`"auto" | "show" | "hide"`, default `"auto"`), and a live **Layout** (`Auto` / `Windows` / `macOS`) `Select` inside the **Cache** pane (persisted per session in `$.store` and applied immediately via `$.ui.invalidate('ui.render')` without restart):
+One unified `0.7.1` plugin serves both Windows and macOS using `$.session.info().platform`, an optional `environmentRow` plugin setting (`"auto" | "show" | "hide"`, default `"auto"`), and a live **Layout** (`Auto` / `Windows` / `macOS`) `Select` inside the **Cache** pane (persisted per session in `$.store` and applied immediately via `$.ui.invalidate('ui.render')` without restart):
 
 - **Windows / non-macOS (`"auto"` or `"show"`, or `Layout: Windows`):** Row 1 sits above Row 2 (`paddingX: 0`, `gap: 'xs'`, `env-row` `justifyContent: 'space-between'` with `columnGap: 10`, Desktop `marginLeft: -1` on the folder button so `📁` aligns flush with `☁`):
 
@@ -130,7 +130,7 @@ The composer is where intent becomes a prompt. The band sits directly above it, 
 | **fill** | `<context> / <window> (<percent>%)` | Always | The engine's empirical ground truth — the actual prompt footprint ingested by the model (live per `turn.step` mid-turn, reconciled on `turn.complete`), measured against the window ceiling. Both the fill percentage and headroom `to go` share this exact denominator |
 | **sparkline** | up to three bars from `▁▂▃▄▅▆▇█` | A completed reading exists, and 56+ columns | A three-bar seismic trajectory. Scaled against the window and painted in the forecast's hue, showing whether context is cresting or stabilizing across recent turns without demanding numeric reading |
 | **trend** | `▲ +<tokens>` · `▼ <tokens>` · `steady` | Two or more readings, and 72+ columns | Directional velocity of context since the last turn. The glyph carries direction; color communicates consequence: green on reduction (`▼`), yellow on growth (`▲`), urgent red when growth enters `Compact soon`, and dim for quiet equilibrium (`steady`) |
-| **to go** | `<tokens> (<to-go%>) to go` · `compact due` | A context exists, and the engine reports an autocompact threshold | Clickable headroom before `/autocompact` triggers and shears history (opens the read-only `Context and compaction` pane). Stays unobtrusively dim while headroom remains; turns red in exact synchrony with the forecast ramp at 90% |
+| **to go** | `<tokens> (<to-go%>) to go` · `compact due` | A context exists, and the engine reports an autocompact threshold | Clickable secondary pill button showing headroom before `/autocompact` triggers and shears history (opens the read-only `Context and compaction` pane). Stays unobtrusively dim while headroom remains; turns red in exact synchrony with the forecast ramp at 90% |
 | **turn cache** | `<n> calls / cache <tokens> / <hit>%` | A turn has completed | Right-aligned mechanical efficiency of the last completed turn: roundtrip model calls, prompt tokens served warm from cache, and cache hit percentage. Never silent: cold turns report `cache 0 / 0%` with honest precision |
 | **speed** | `<speed> tok/s` | Generation timing is recorded | Model generation throughput averaged across all calls of the completed turn |
 
