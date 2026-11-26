@@ -3210,7 +3210,7 @@ describe('interactive panes (T9)', () => {
     expect(asyncWrites).toEqual([{ key: 'token-weather:deadline:S2', value: START + 6 * HOUR }])
   })
 
-  test('headroom button uses secondary pill variant, /compact refreshes context immediately, and prompt.submit catches out-of-band compaction', async ($, on) => {
+  test('headroom button uses translucent forecast tint on desktop and underline on terminal, /compact refreshes context immediately, and prompt.submit catches out-of-band compaction', async ($, on) => {
     mock.clock(on, { now: START })
     const live: { tokens?: number } = { tokens: 503500 }
     let bdTokens = 503500
@@ -3224,17 +3224,30 @@ describe('interactive panes (T9)', () => {
     await $.session.start(bandSession)
     await $.turn.complete(turn({ usage: usage({ cache_read_input_tokens: 503500, cache_creation_input_tokens: 0 }) }))
     const before = await bandOf($)
+    const headroomWrap = findByKey(before?.tree, 'weather-headroom-wrap')
+    expect(headroomWrap?.props).toMatchObject({
+      backgroundColor: 'rgba(223, 142, 134, 0.12)',
+      hover: { backgroundColor: 'rgba(128, 128, 128, 0.22)' },
+    })
     const headroomNode = findByKey(before?.tree, 'weather-headroom')
-    expect(headroomNode?.props).toMatchObject({ variant: 'secondary' })
-    expect(headroomNode?.props).not.toHaveProperty('plain')
+    expect(headroomNode?.props).toMatchObject({ plain: true })
     expect(headroomNode?.children?.[0]).toMatchObject({ type: 'Text', props: { color: 'red' } })
     expect(before?.text).toContain('503.5k / 512k (98%)')
+
+    const termBefore = await bandOf($, { surface: 'terminal' })
+    expect(findByKey(termBefore?.tree, 'weather-headroom-wrap')).toBeUndefined()
+    expect(findByKey(termBefore?.tree, 'weather-headroom')?.children?.[0]).toMatchObject({ type: 'Text', props: { underline: true } })
 
     // /compact updates the band immediately from breakdown.totalTokens even before the next turn.
     await $.command.run(run('compact', ''))
     const afterCompact = await bandOf($)
+    const compactWrap = findByKey(afterCompact?.tree, 'weather-headroom-wrap')
+    expect(compactWrap?.props).toMatchObject({
+      backgroundColor: 'rgba(124, 167, 233, 0.11)',
+      hover: { backgroundColor: 'rgba(128, 128, 128, 0.22)' },
+    })
     const compactHeadroom = findByKey(afterCompact?.tree, 'weather-headroom')
-    expect(compactHeadroom?.props).toMatchObject({ variant: 'secondary', dimColor: true })
+    expect(compactHeadroom?.props).toMatchObject({ plain: true, dimColor: true })
     expect(compactHeadroom?.children?.[0]).toMatchObject({ type: 'Text', props: { dimColor: true } })
     expect(afterCompact?.text).toContain('376.5k / 512k (74%)')
     expect(afterCompact?.text).toContain('115.5k (22.6%) to go')

@@ -1433,16 +1433,28 @@ function band(
   }
   if (headroomText) {
     const text = headroomText
+    const headroomBtn = Button({
+      key: 'weather-headroom',
+      label: text,
+      plain: true,
+      dimColor: f.color !== 'red',
+      onPress: press => openPane('tw-context', press),
+      children: [
+        f.color === 'red'
+          ? t({ color: 'red', ...(Svg ? {} : { underline: true }) }, text)
+          : t({ dimColor: true, ...(Svg ? {} : { underline: true }) }, text),
+      ],
+    })
     parts.push(
       dim('  ·  '),
-      Button({
-        key: 'weather-headroom',
-        label: text,
-        variant: 'secondary',
-        dimColor: f.color !== 'red',
-        onPress: press => openPane('tw-context', press),
-        children: [f.color === 'red' ? t({ color: 'red' }, text) : t({ dimColor: true }, text)],
-      }),
+      Svg
+        ? Box({
+            key: 'weather-headroom-wrap',
+            backgroundColor: f.wash,
+            hover: { backgroundColor: 'rgba(128, 128, 128, 0.22)' },
+            children: [headroomBtn],
+          })
+        : headroomBtn,
     )
   }
   const weatherLeft = Box({ key: 'weather-left', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', children: parts })
@@ -1488,7 +1500,7 @@ function band(
     const track = waterlineTrackSvg(s, f, Boolean(props.isWorking), usedW)
     const leftEst = desktopCells(`${f.icon}  ${f.word}  ${fmtTok(s.ctx)} / ${fmtTok(s.window)} (${s.percent}%)`)
       + desktopCells(headroomText ? '  ·  ' + headroomText : '')
-      + (headroomText ? 4 : 0)
+      + (headroomText ? 1 : 0)
     const rightEst = desktopCells(s.calls > 0 ? turnCacheText(s) : '')
       + desktopCells(speed ? (s.calls > 0 ? ' · ' : '') + speed : '')
       + desktopCells(!env ? (rightParts.length > 1 ? '  ' : '') + 'Cache' : '')
