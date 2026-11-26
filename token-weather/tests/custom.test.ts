@@ -347,7 +347,7 @@ function world(on: On, opts: {
 // order (a Button's value is its `label`, which the Text query cannot see), `tree`
 // is the drawn Box hierarchy, and `press` presses a Button by key as a person on
 // this surface does, resolving once its handler settled.
-type DrawnNode = { type: string; props?: Record<string, unknown>; children?: unknown[] }
+type DrawnNode = { type: string; props?: Record<string, unknown>; hover?: Record<string, unknown>; children?: unknown[] }
 const isNode = (value: unknown): value is DrawnNode =>
   typeof value === 'object' && value !== null && typeof (value as DrawnNode).type === 'string'
 const textElements = (node: unknown): DrawnNode[] => {
@@ -3225,10 +3225,8 @@ describe('interactive panes (T9)', () => {
     await $.turn.complete(turn({ usage: usage({ cache_read_input_tokens: 503500, cache_creation_input_tokens: 0 }) }))
     const before = await bandOf($)
     const headroomWrap = findByKey(before?.tree, 'weather-headroom-wrap')
-    expect(headroomWrap?.props).toMatchObject({
-      backgroundColor: 'rgba(223, 142, 134, 0.12)',
-      hover: { backgroundColor: 'rgba(128, 128, 128, 0.22)' },
-    })
+    expect(headroomWrap?.props).toMatchObject({ backgroundColor: 'rgba(223, 142, 134, 0.12)' })
+    expect(headroomWrap?.hover).toMatchObject({ backgroundColor: 'rgba(128, 128, 128, 0.22)' })
     const headroomNode = findByKey(before?.tree, 'weather-headroom')
     expect(headroomNode?.props).toMatchObject({ plain: true })
     expect(headroomNode?.children?.[0]).toMatchObject({ type: 'Text', props: { color: 'red' } })
@@ -3242,10 +3240,8 @@ describe('interactive panes (T9)', () => {
     await $.command.run(run('compact', ''))
     const afterCompact = await bandOf($)
     const compactWrap = findByKey(afterCompact?.tree, 'weather-headroom-wrap')
-    expect(compactWrap?.props).toMatchObject({
-      backgroundColor: 'rgba(124, 167, 233, 0.11)',
-      hover: { backgroundColor: 'rgba(128, 128, 128, 0.22)' },
-    })
+    expect(compactWrap?.props).toMatchObject({ backgroundColor: 'rgba(124, 167, 233, 0.11)' })
+    expect(compactWrap?.hover).toMatchObject({ backgroundColor: 'rgba(128, 128, 128, 0.22)' })
     const compactHeadroom = findByKey(afterCompact?.tree, 'weather-headroom')
     expect(compactHeadroom?.props).toMatchObject({ plain: true, dimColor: true })
     expect(compactHeadroom?.children?.[0]).toMatchObject({ type: 'Text', props: { dimColor: true } })
