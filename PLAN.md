@@ -263,12 +263,13 @@ based on live screenshot `8.png` observations:
    metric (already shown by Claude Desktop), set `env-row` `justifyContent: 'space-between'`
    with `ENV_ROW_GAP = 10` so `[ X/T | Y/T ]` + `Cache` flush cleanly to the
    right edge of Row 1, and sync `preview/composer-design-study.html`.
-4. **Align Row 1 `📁` folder icon with Row 2 `☁` weather icon & sharpen `[ X/T | Y/T ]` contrast:**
+4. **Align Row 1 `📁` folder icon with Row 2 `☁` weather icon, sharpen `[ X/T | Y/T ]` contrast & relocate `sparkline`/`trend` to `Context and compaction` (Proposal 1):**
    Compensate for Desktop's native `<button>` horizontal padding on `env-folder`
    (`plain: true`) so `📁` and `☁` align cleanly on the left edge without
-   shifting `terminal`, and style `/turnX | ` and `/turnY` inside `env-bg`
-   (`variant: 'secondary'`) with `dimColor: true, weight: 'regular'` so the
-   bright live counts stand out while matching `Cache`'s pill size and shade.
+   shifting `terminal`, style `/turnX | ` and `/turnY` inside `env-bg`
+   (`variant: 'secondary'`) with `dimColor: true, weight: 'regular'`, and move
+   `sparkline` (expanded to all `HISTORY = 12` turns) and `trend` out of Row 2
+   into `ctx-runway-card` inside `Context and compaction` (`ttw-context`).
 
 Approved on 2026-11-26 after `advisor` review and user confirmation of
 `Auto` / `Windows` / `macOS` option labels.
@@ -338,6 +339,21 @@ Approved on 2026-11-26 after `advisor` review and user confirmation of
   `env-folder`) when `Svg` is present so `📁` aligns flush with `☁` at `x = 0`
   without indenting or narrowing Row 2; verified in live Desktop screenshots.
 
+### Relocate `sparkline` (12 turns) & `trend` into `Context and compaction` (Proposal 1)
+
+- Remove `sparkline` and `trend` from Row 2 (`band()`), leaving Row 2 left as
+  `<icon> <word>  <ctx> / <window> (<pct>%)  ·  <toGo> (<share>%) to go` (or
+  `compact due`) and updating `band-sizer` `leftEst` accordingly.
+- Inside `renderContextPane` (`ctx-runway-card`), render `ctx-traj` when
+  `s.history.length > 0 && s.window > 0`:
+  - Header (`ctx-traj-head`): `Trajectory (<n>/12 turns)` on the left, and
+    colored `trendText(s.history)` (`▲ +delta` / `▼ delta` / `steady`) +
+    `avg +<rate>/turn · ~<N> turns to compact` on the right.
+  - Chart: Desktop renders a `34px` `Svg` bar chart across up to `HISTORY = 12`
+    turns colored by `forecastFor(pct).mark`, with a dashed `compactAt`
+    threshold line and green compaction-drop markers (`<circle>`); `terminal`
+    renders the full 12-bar Unicode `sparkline(s.history, s.window, HISTORY)`.
+
 ## Testing Decisions (0.6.1)
 
 - Keep the existing `$.ui.mount` + engine event fixture seam on both `desktop`
@@ -345,8 +361,10 @@ Approved on 2026-11-26 after `advisor` review and user confirmation of
 - Update narrow-width boundary tests in `token-tax-weather/tests/custom.test.ts`
   shifted by `ENV_ROW_GAP = 10` (`54`/`53`/`41` -> `62`/`61`/`49`), `env-row`
   `justifyContent: 'space-between'` + `columnGap: 10`, `env-bg` bright/dim
-  child assertions (Desktop + terminal), `3px` waterline SVG coordinates, and
-  verify `$.vcs.diff` / `git diff --numstat HEAD` are never called.
+  child assertions (Desktop + terminal), `3px` waterline SVG coordinates,
+  Row 2 without `sparkline`/`trend`, `Context and compaction` 12-turn trajectory
+  `Svg` / terminal sparkline + colored trend assertions, and verify `$.vcs.diff` /
+  `git diff --numstat HEAD` are never called.
 - Add coverage for:
   - `Layout` `Select` (`Auto` / `Windows` / `macOS`) in `Cache` pane: live
     `$.ui.invalidate('ui.render')`, `$.store` per-session persistence across
@@ -354,9 +372,9 @@ Approved on 2026-11-26 after `advisor` review and user confirmation of
     reset, `refreshEnv` branch fetch on `macOS -> Windows` switch (including
     rapid `Windows -> Auto` and `store.set` rejection resilience), `clearGen` /
     SID race guards, and non-revocation of `paneWarmConfirm`.
-  - `band-sizer` `weatherRows` proportional-width calibration: `103`-char Row 2
-    with `▲ +13.5k` stays 1 weather row at `columns: 96`, wraps to 2 rows at
-    narrow `columns: 68`, and handles `leftEst > columns`.
+  - `band-sizer` `weatherRows` proportional-width calibration: Row 2 stays 1
+    weather row at `columns: 96`, wraps to 2 rows at `columns: 64` (macOS `72`),
+    and handles `leftEst > columns` at `columns: 30`.
   - Desktop-only `marginLeft: -1` on `folderBtn` (`Svg` present) vs omitted on
     `terminal`.
 

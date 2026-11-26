@@ -1303,7 +1303,7 @@ describe('the band above the prompt', () => {
       key: 'weather-row', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 2,
     })
     // Weather grammar is untouched, and no row asks for a line limit.
-    expect(band?.weatherLeft).toBe('☂  Showers  200k / 362k (55%)  ·  ▄  ·  142k (39.2%) to go')
+    expect(band?.weatherLeft).toBe('☂  Showers  200k / 362k (55%)  ·  142k (39.2%) to go')
     expect(band?.weatherRight).toBe('1 call / cache 200k / 99%')
     expect(band?.text).not.toMatch(/proj|feat/)
     expect(JSON.stringify(band?.tree)).not.toContain('maxLines')
@@ -2010,10 +2010,10 @@ describe('approved band and status split', () => {
     const band = await bandOf($, { columns: 120 })
     // The fixture's threshold stands in for the engine's: `rawMax` less 20000, so
     // 362k less 20k against a 200k context leaves 142k to go.
-    expect(band?.weatherLeft).toBe('☂  Showers  200k / 362k (55%)  ·  ▄▄  ·  steady  ·  142k (39.2%) to go')
+    expect(band?.weatherLeft).toBe('☂  Showers  200k / 362k (55%)  ·  142k (39.2%) to go')
     expect(band?.weatherRight).toBe('1 call / cache 200k / 99%')
-    // No warming state, ping, money, or hints in band
-    expect(band?.text).not.toMatch(/ttw-keepwarm|ping|left|\$|\/ttw-keepwarm|\/ttw-cache-tax/)
+    // No warming state, ping, money, sparkline, trend, or hints in band
+    expect(band?.text).not.toMatch(/ttw-keepwarm|ping|left|\$|\/ttw-keepwarm|\/ttw-cache-tax|steady|[▁▂▃▄▅▆▇█]/)
 
     // 2. Status unarmed: unarmed · session <tokens>, <hit>% hit
     expect(w.status.at(-1)).toBe('unarmed · session 400k, 99% hit')
@@ -2026,9 +2026,8 @@ describe('approved band and status split', () => {
   })
 
   // The fixture reads `opts.live.tokens` on every call, so a test can move the
-  // context between turns and give the trend something to compare. One mount per
-  // test: a second mount under the same requestId has no drawing to hold.
-  test('a rise names the move, not the turn it moved on', async ($, on) => {
+  // context between turns and give the Context & compaction trajectory something to compare.
+  test('a rise names the move in Context and compaction, not on Row 2', async ($, on) => {
     mock.clock(on, { now: START })
     const live = { tokens: 200000 }
     world(on, { live, rawMax: 362000 })
@@ -2037,12 +2036,16 @@ describe('approved band and status split', () => {
     live.tokens = 255100
     await $.turn.complete(turn())
     const band = await bandOf($, { columns: 120 })
-    expect(band?.text).toContain('▲ +55.1k')
-    expect(band?.text).not.toContain('last turn')
-    expect(band?.colors).toContainEqual({ text: '▲ +55.1k', color: 'yellow' })
+    expect(band?.text).not.toContain('▲ +55.1k')
+    const pane = await paneOf($, 'ttw-context')
+    const traj = findByKey(pane.tree, 'ctx-traj')
+    expect(pane.text).toContain('▲ +55.1k')
+    expect(pane.text).toContain('avg +55.1k/turn')
+    expect(textElements(traj).map(el => ({ text: shownText(el), color: el.props?.color }))).toContainEqual({ text: '▲ +55.1k', color: '#edca8d' })
+    await pane.unmount()
   })
 
-  test('a fall names the move too, and carries no sign of its own', async ($, on) => {
+  test('a fall names the move in Context and compaction with green compaction marker', async ($, on) => {
     mock.clock(on, { now: START })
     const live = { tokens: 255100 }
     world(on, { live, rawMax: 362000 })
@@ -2051,12 +2054,16 @@ describe('approved band and status split', () => {
     live.tokens = 200000
     await $.turn.complete(turn())
     const band = await bandOf($, { columns: 120 })
-    expect(band?.text).toContain('▼ 55.1k')
-    expect(band?.text).not.toContain('last turn')
-    expect(band?.colors).toContainEqual({ text: '▼ 55.1k', color: 'green' })
+    expect(band?.text).not.toContain('▼ 55.1k')
+    const pane = await paneOf($, 'ttw-context')
+    const traj = findByKey(pane.tree, 'ctx-traj')
+    expect(pane.text).toContain('▼ 55.1k')
+    expect(textElements(traj).map(el => ({ text: shownText(el), color: el.props?.color }))).toContainEqual({ text: '▼ 55.1k', color: '#ace0b6' })
+    expect(JSON.stringify(traj)).toContain('<circle ')
+    await pane.unmount()
   })
 
-  test('a rise in a compact-soon window turns red', async ($, on) => {
+  test('a rise in a compact-soon window turns red in Context and compaction', async ($, on) => {
     mock.clock(on, { now: START })
     const live = { tokens: 330000 }
     world(on, { live, rawMax: 362000 })
@@ -2065,11 +2072,15 @@ describe('approved band and status split', () => {
     live.tokens = 335000
     await $.turn.complete(turn())
     const band = await bandOf($, { columns: 120 })
-    expect(band?.text).toContain('▲ +5k')
-    expect(band?.colors).toContainEqual({ text: '▲ +5k', color: 'red' })
+    expect(band?.text).not.toContain('▲ +5k')
+    const pane = await paneOf($, 'ttw-context')
+    const traj = findByKey(pane.tree, 'ctx-traj')
+    expect(pane.text).toContain('▲ +5k')
+    expect(textElements(traj).map(el => ({ text: shownText(el), color: el.props?.color }))).toContainEqual({ text: '▲ +5k', color: '#f4a8b0' })
+    await pane.unmount()
   })
 
-  test('a turn with no move is steady and carries no colour', async ($, on) => {
+  test('a turn with no move is steady and carries no colour in Context and compaction', async ($, on) => {
     mock.clock(on, { now: START })
     const live = { tokens: 200000 }
     world(on, { live, rawMax: 362000 })
@@ -2078,25 +2089,39 @@ describe('approved band and status split', () => {
     // Same context next turn -> steady
     await $.turn.complete(turn())
     const band = await bandOf($, { columns: 120 })
-    expect(band?.text).toContain('steady')
-    expect(band?.colors.map(c => c.text)).not.toContain('steady')
+    expect(band?.text).not.toContain('steady')
+    const pane = await paneOf($, 'ttw-context')
+    const traj = findByKey(pane.tree, 'ctx-traj')
+    expect(pane.text).toContain('steady')
+    expect(textElements(traj).filter(el => el.props?.color).map(shownText)).not.toContain('steady')
+    await pane.unmount()
   })
 
-  test('the sparkline is capped at three bars even over many turns', async ($, on) => {
+  test('the trajectory chart expands up to 12 turns in Context and compaction (and 12 Unicode bars on terminal)', async ($, on) => {
     mock.clock(on, { now: START })
     const live = { tokens: 100000 }
     world(on, { live, rawMax: 362000 })
     await $.session.start(bandSession)
-    // Run 5 turns
-    for (let i = 1; i <= 5; i++) {
-      live.tokens = 100000 + i * 20000
+    // Run 14 turns -> capped at HISTORY = 12 in Context & compaction, omitted from Row 2.
+    for (let i = 1; i <= 14; i++) {
+      live.tokens = 100000 + i * 15000
       await $.turn.complete(turn())
     }
     const band = await bandOf($, { columns: 120 })
-    // The sparkline should have exactly 3 bar characters from SPARK (e.g. ▄▄▄)
-    const match = band?.text.match(/[▁▂▃▄▅▆▇█]+/g)
-    expect(match).not.toBeNull()
-    expect(match![0]!.length).toBe(3)
+    expect(band?.text).not.toMatch(/[▁▂▃▄▅▆▇█]/)
+
+    const desktopPane = await paneOf($, 'ttw-context', { surface: 'desktop' })
+    expect(desktopPane.text).toContain('Trajectory (12/12 turns)')
+    expect(desktopPane.text).toContain('▲ +15k')
+    expect(desktopPane.text).toContain('avg +15k/turn')
+    expect(JSON.stringify(findByKey(desktopPane.tree, 'ctx-traj'))).toContain('viewBox=\\"0 0 1000 34\\"')
+    await desktopPane.unmount()
+
+    const termPane = await paneOf($, 'ttw-context', { surface: 'terminal' })
+    const termTraj = findByKey(termPane.tree, 'ctx-traj')
+    expect(textElements(termTraj).map(shownText).some(t => /^[▁▂▃▄▅▆▇█]{12}$/.test(t))).toBe(true)
+    expect(textElements(termTraj).map(el => ({ text: shownText(el), color: el.props?.color }))).toContainEqual({ text: '▲ +15k', color: 'yellow' })
+    await termPane.unmount()
   })
 
   test('the band carries the distance to autocompact but not the free space', async ($, on) => {
@@ -2257,11 +2282,11 @@ describe('waterline and mid-turn step updates (T7)', () => {
     const beforeStep = w.invalidations.length
 
     // Step 0 reports 250.1k prompt tokens -> live fill moves from 200k (39%) to 250.1k (49%),
-    // while sparkline (1 bar) and completed-turn telemetry stay on the last completed turn.
+    // while completed-turn telemetry stays on the last completed turn.
     await callStep($, 0)
     expect(w.invalidations.length).toBeGreaterThan(beforeStep)
     const mid = await bandOf($, { isWorking: true })
-    expect(mid?.weatherLeft).toBe('☁  Cloudy  250.1k / 512k (49%)  ·  ▃  ·  241.9k (47.2%) to go')
+    expect(mid?.weatherLeft).toBe('☁  Cloudy  250.1k / 512k (49%)  ·  241.9k (47.2%) to go')
     expect(mid?.weatherRight).toBe('1 call / cache 200k / 99%')
 
     // Subagent turn.step must not overwrite the main context bar.
@@ -2561,27 +2586,26 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
       await $.turn.complete(turn())
     }
 
-    test('keeps Row 2 on one sizer line when ▲ +13.5k fits in Desktop proportional text, and wraps when narrow', async ($, on) => {
+    test('keeps Row 2 on one sizer line when headroom + tok/s fit in Desktop proportional text, and wraps when narrow', async ($, on) => {
       await risen($, on, 'windows')
       const wide = await bandOf($, { columns: 96 })
-      expect(wide?.weatherLeft).toContain('▲ +13.5k')
-      expect(wide?.weatherLeft.length).toBeGreaterThan(70)
+      expect(wide?.weatherLeft).not.toContain('▲ +13.5k')
+      expect(wide?.weatherLeft).toContain('128.5k (35.5%) to go')
       expect(wide?.weatherRight).toContain('tok/s')
       expect(sizerRows(wide)).toBe(2)
 
-      // At 72 columns trend is still shown, and at 68 columns tok/s still pushes left + right past 68.
-      expect(sizerRows(await bandOf($, { columns: 72 }))).toBe(3)
-      expect(sizerRows(await bandOf($, { columns: 68 }))).toBe(3)
+      // At 64 columns left + right exceeds 64 so telemetry wraps onto a 2nd weather line.
+      expect(sizerRows(await bandOf($, { columns: 64 }))).toBe(3)
 
-      // At 30 columns spark and trend drop, yet leftEst still exceeds 30 so left wraps + right wraps.
+      // At 30 columns leftEst exceeds 30 so left wraps + right wraps.
       const veryNarrow = await bandOf($, { columns: 30 })
       expect(sizerRows(veryNarrow)).toBe(4)
     })
 
-    test('macOS Row 2 with Cache button stays on one sizer line at 96 columns and wraps at 76', async ($, on) => {
+    test('macOS Row 2 with Cache button stays on one sizer line at 96 columns and wraps at 72', async ($, on) => {
       await risen($, on, 'macos')
       expect(sizerRows(await bandOf($, { columns: 96 }))).toBe(1)
-      expect(sizerRows(await bandOf($, { columns: 76 }))).toBe(2)
+      expect(sizerRows(await bandOf($, { columns: 72 }))).toBe(2)
     })
   })
 

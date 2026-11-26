@@ -823,9 +823,7 @@ function scheduleBgTick($: EngineInterface, s: State, expectedGen = s.clearGen) 
 // --- The AbovePrompt band ----------------------------------------------------
 // Only one plugin can draw AbovePrompt: returning a tree stops the hook chain.
 
-/** Maximum readings the sparkline shows, oldest first. */
-const SPARK_BARS = 3
-/** Recent readings kept in state. */
+/** Recent readings kept in state for the Context & compaction trajectory chart. */
 const HISTORY = 12
 const SPARK = '▁▂▃▄▅▆▇█'
 
@@ -912,10 +910,10 @@ function terminalTrack(
  * which makes the same bar mean a different number of tokens in every window.
  * Scaling to the window keeps a bar comparable with the percentage beside it.
  */
-function sparkline(history: number[], window: number): string {
+function sparkline(history: number[], window: number, maxBars = HISTORY): string {
   if (!window || !history.length) return ''
   return history
-    .slice(-SPARK_BARS)
+    .slice(-maxBars)
     .map(t => {
       const level = Math.floor((t / window) * (SPARK.length - 1))
       return SPARK[Math.min(SPARK.length - 1, Math.max(0, level))]!
@@ -1427,19 +1425,6 @@ function band(
     t({ color: f.color, bold: true }, `${f.icon}  ${f.word}`),
     t({ color: f.color }, `  ${fmtTok(s.ctx)} / ${fmtTok(s.window)} (${s.percent}%)`),
   ]
-  // The sparkline sits with the fill it continues: the same figure drawn, in the
-  // same colour, so the row leads with its two coloured slots before the dim ones.
-  const spark = columns >= 56 ? sparkline(s.history, s.window) : ''
-  if (spark) parts.push(dim('  ·  '), t({ color: f.color }, spark))
-  const trend = columns >= 72 ? trendText(s.history) : null
-  if (trend) {
-    const el = trend.delta > 0
-      ? t({ color: f.color === 'red' ? 'red' : 'yellow' }, trend.text)
-      : trend.delta < 0
-        ? t({ color: 'green' }, trend.text)
-        : dim(trend.text)
-    parts.push(dim('  ·  '), el)
-  }
   let headroomText = ''
   if (s.compactAt != null && s.ctx > 0) {
     const toGo = s.compactAt - s.ctx
@@ -1502,8 +1487,6 @@ function band(
   if (Svg) {
     const track = waterlineTrackSvg(s, f, Boolean(props.isWorking), usedW)
     const leftEst = desktopCells(`${f.icon}  ${f.word}  ${fmtTok(s.ctx)} / ${fmtTok(s.window)} (${s.percent}%)`)
-      + desktopCells(spark ? '  ·  ' + spark : '')
-      + desktopCells(trend ? '  ·  ' + trend.text : '')
       + desktopCells(headroomText ? '  ·  ' + headroomText : '')
       + (headroomText ? 1 : 0)
     const rightEst = desktopCells(s.calls > 0 ? turnCacheText(s) : '')
@@ -2692,6 +2675,109 @@ function renderContextPane(
     })
     : null
 
+  const trajectoryEl = (() => {
+    if (s.history.length === 0 || s.window <= 0) return null
+    const lastDelta = trendText(s.history)
+    let startIdx = 0
+    for (let i = 1; i < s.history.length; i++) {
+      if (s.history[i]! < s.history[i - 1]!) startIdx = i
+    }
+    const span = s.history.length - 1 - startIdx
+    const avgGrowth = span > 0
+      ? Math.round((s.history[s.history.length - 1]! - s.history[startIdx]!) / span)
+      : (lastDelta?.delta ?? 0)
+    const turnsLeft = left != null && left > 0 && avgGrowth > 0
+      ? Math.max(1, Math.ceil(left / avgGrowth))
+      : null
+    const paceText = turnsLeft != null
+      ? `~${turnsLeft} turn${turnsLeft === 1 ? '' : 's'} to compact`
+      : left != null && left <= 0
+        ? 'compact due'
+        : 'steady'
+    const avgText = avgGrowth > 0
+      ? `avg +${fmtTok(avgGrowth)}/turn`
+      : avgGrowth < 0
+        ? `avg -${fmtTok(-avgGrowth)}/turn`
+        : 'avg 0/turn'
+    const trendColor = !lastDelta || lastDelta.delta === 0
+      ? undefined
+      : lastDelta.delta < 0
+        ? (isDesktop ? '#ace0b6' : 'green')
+        : s.percent >= 90
+          ? (isDesktop ? '#f4a8b0' : 'red')
+          : (isDesktop ? '#edca8d' : 'yellow')
+    const chart = Svg
+      ? (() => {
+        const slots = HISTORY
+        const slotW = 1000 / slots
+        const pad = 10
+        const barW = Math.round(slotW - pad)
+        const compactY = s.compactAt != null && s.window > 0
+          ? Math.max(2, Math.min(32, Math.round((1 - s.compactAt / s.window) * 34)))
+          : null
+        const emptySlots = Array.from({ length: Math.max(0, slots - s.history.length) }, (_, i) => {
+          const x = Math.round(i * slotW + pad / 2)
+          return `<rect x="${x}" y="31" width="${barW}" height="3" rx="1" fill="rgba(128,128,128,0.22)"/>`
+        }).join('')
+        const bars = s.history.map((val, idx) => {
+          const slotIdx = slots - s.history.length + idx
+          const x = Math.round(slotIdx * slotW + pad / 2)
+          const pct = Math.round((val / s.window) * 100)
+          const fBar = forecastFor(pct)
+          const h = Math.max(3, Math.round(Math.min(1, Math.max(0, val / s.window)) * 30))
+          const y = 34 - h
+          const opacity = idx === s.history.length - 1 ? '1' : '0.82'
+          const isDrop = idx > 0 && val < s.history[idx - 1]!
+          const marker = isDrop ? `<circle cx="${Math.round(x + barW / 2)}" cy="${Math.max(4, y - 4)}" r="3" fill="#ace0b6"/>` : ''
+          return `<rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="2" fill="${fBar.mark}" opacity="${opacity}"/>${marker}`
+        }).join('')
+        const thresholdLine = compactY != null
+          ? `<line x1="0" y1="${compactY}" x2="1000" y2="${compactY}" stroke="rgba(255,255,255,0.45)" stroke-width="1.5" stroke-dasharray="6 5"/>`
+          : ''
+        return Svg({
+          source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 34" preserveAspectRatio="none">${thresholdLine}${emptySlots}${bars}</svg>`,
+          alt: `Context trajectory across ${s.history.length} turns${lastDelta ? `, ${lastDelta.text}` : ''}`,
+          height: 34,
+        })
+      })()
+      : Text({ color: f.color, children: sparkline(s.history, s.window, HISTORY) })
+    const trajDiv = divider('ctx-traj-div')
+    return Box({
+      key: 'ctx-traj',
+      flexDirection: 'column',
+      gap: 'xs',
+      children: [
+        ...(trajDiv ? [trajDiv] : []),
+        Box({
+          key: 'ctx-traj-head',
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 1,
+          children: [
+            Text({ size: 'footnote', dimColor: true, children: `Trajectory (${s.history.length}/${HISTORY} turns)` }),
+            lastDelta
+              ? Box({
+                flexDirection: 'row',
+                gap: 1,
+                children: [
+                  Text({
+                    size: 'footnote',
+                    ...(trendColor ? { color: trendColor } : { dimColor: true }),
+                    children: lastDelta.text,
+                  }),
+                  Text({ size: 'footnote', dimColor: true, tabular: true, children: `· ${avgText} · ${paceText}` }),
+                ],
+              })
+              : Text({ size: 'footnote', dimColor: true, children: '1 turn recorded' }),
+          ],
+        }),
+        chart,
+      ],
+    })
+  })()
+
   const children: RenderElement[] = [
     Box({
       key: 'ctx-runway-card',
@@ -2733,6 +2819,7 @@ function renderContextPane(
           dimColor: true,
           children: `Window: ${windowNote(s).replace(/^,\s*/, '')}${s.compactAt != null ? ` · auto-compact at ${s.compactAt.toLocaleString('en-US')}` : ''}`,
         }),
+        ...(trajectoryEl ? [trajectoryEl] : []),
       ],
     }),
     Box({

@@ -4,7 +4,7 @@
 
 Every long-running agent session lives under atmospheric pressure. Context accumulates turn by turn, the prompt cache cools in the silence between human thoughts, and autocompaction looms at the window's edge. `token-tax-weather` gives this invisible physics a visible, unobtrusive horizon right where you compose your next thought:
 
-- **The AbovePrompt band** charts the live weather of your context window: a platform-aware environment/action row (Windows/non-macOS) or compact Row 2 `[Cache]` placement (macOS), a forecast-matched context waterline with live mid-turn `turn.step` fill, remaining headroom before `/autocompact`, a 3-bar trajectory sparkline, directional delta trend, turn cache efficiency, token generation speed, and interactive `Cache`, `Background`, and `Context & compaction` panes.
+- **The AbovePrompt band** charts the live weather of your context window: a platform-aware environment/action row (Windows/non-macOS) or compact Row 2 `[Cache]` placement (macOS), a forecast-matched context waterline with live mid-turn `turn.step` fill, remaining headroom before `/autocompact`, turn cache efficiency, token generation speed, and interactive `Cache`, `Background`, and `Context & compaction` panes (with the expanded 12-turn trajectory chart and trend/pace summary).
 - **The status line** anchors persistent telemetry beside the model picker: `unarmed` or `on` with absolute clock times for the next ping and window expiry, plus cumulative session cache reads and hit rate (`session <tokens>, <hit>% hit`) — or, where no connected surface can paint the band, the context facts themselves.
 - **A notice** briefly supersedes the status line when a threshold is breached or an action demands attention: cold resumes, expiring caches, and unbudgeted writes.
 
@@ -88,13 +88,13 @@ One unified `0.6.1` plugin serves both Windows and macOS using `$.session.info()
 
 ```text
 📁  observatory  ·  <branch-svg> feat/env-band                                2/2 | 1/4  Cache
-☁  Cloudy  164.1k / 362k (45%)  ·  ▂▃▄  ·  ▲ +12k  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s
+☁  Cloudy  164.1k / 362k (45%)  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s
 ```
 
 - **macOS (`"auto"` on `platform === 'macos'`, `"hide"`, or `Layout: macOS`):** Row 1 is omitted and `[Cache]` moves to the end of Row 2 right after `<speed> tok/s`:
 
 ```text
-☁  Cloudy  164.1k / 362k (45%)  ·  ▂▃▄  ·  ▲ +12k  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s  Cache
+☁  Cloudy  164.1k / 362k (45%)  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s  Cache
 ```
 
 On Row 1 (when shown):
@@ -113,7 +113,7 @@ See [the native Desktop development preview](preview/README.md) for the pre-depl
 The composer is where intent becomes a prompt. The band sits directly above it, transforming the hidden physics of the engine into quiet peripheral awareness — so you sense the weight of the conversation and the proximity of compaction before you press Return.
 
 ```text
-<forecast>  <context> / <window> (<percent>%) · [sparkline] · [trend] · [<to go> (<to-go%>) to go]    [<n> calls / cache <tokens> / <hit>%] · [<speed> tok/s]  [Cache]
+<forecast>  <context> / <window> (<percent>%) · [<to go> (<to-go%>) to go]    [<n> calls / cache <tokens> / <hit>%] · [<speed> tok/s]  [Cache]
 ```
 
 - **Context waterline (Desktop):** A muted `Follow forecast` background tint fills the outer card proportionally to `ctx / window` (`waterline-bleed` split by `usedW : 1000 - usedW` behind `band-content`), paired with a bottom `Svg` track (`height: 20` at `bottom: -1` so its top slice sits flush on the card border) showing the measured fill, a white compaction tick at `compactAt / window`, and an `Edge pulse + sweep` animation (feathered `<linearGradient>` clipped inside the fill) active only while the model is working (`isWorking`). On `terminal`, a plain `Box`/`Text` track renders instead.
