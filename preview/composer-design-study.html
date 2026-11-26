@@ -423,7 +423,7 @@
   .headroom {
     appearance: none;
     border: 0;
-    background: rgba(120, 188, 205, 0.10);
+    background: var(--headroom-wash, rgba(120, 188, 205, 0.10));
     border-radius: 4px;
     padding: 1px 6px;
     font: inherit;
@@ -693,7 +693,7 @@
     <div class="topbar">
       <div>
         <h1>token-weather — Composer Band Design &amp; Spacing Guide</h1>
-        <p>Unified interactive reference combining the composer band design study (Row 1 layout, <code>[ X/T | Y/T ]</code> color options, waterline motion, panes, and footer) with the live <code>register.ts</code> layer &amp; spacing anatomy.</p>
+        <p>Unified interactive reference combining the composer band design study (Row 1 layout, <code>[ X/T | Y/T ]</code> color options, waterline motion, 0.7.1 translucent forecast-tint <code>&lt;to go&gt;</code> button, panes, and footer) with the live <code>register.ts</code> layer &amp; spacing anatomy.</p>
       </div>
       <div class="controls">
         <button class="pill" id="proposedBtn" type="button">Proposed Row 1 (No diff, flush right)</button>
@@ -1203,7 +1203,10 @@
     document.getElementById('forecastLabel').style.color = sample.ink;
     document.getElementById('quantityLabel').textContent = `${(sample.tokens / 1000).toFixed(1).replace(/\.0$/, '')}k / 512k (${sample.pct}%)`;
     document.getElementById('quantityLabel').style.color = sample.ink;
-    document.getElementById('headroomBtn').textContent = sample.toGo;
+    const headroomEl = document.getElementById('headroomBtn');
+    headroomEl.textContent = sample.toGo;
+    headroomEl.style.setProperty('--headroom-wash', sample.wash);
+    headroomEl.style.color = sample.pct >= 90 ? '#df8e86' : '';
 
     renderBgButton();
 
