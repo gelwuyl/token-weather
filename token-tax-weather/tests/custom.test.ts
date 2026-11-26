@@ -2382,10 +2382,13 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     })
     const bgBtn = wide?.buttons.find(b => b.key === 'env-bg')
     expect(bgBtn?.label).toBe(' 2/2 | 0/0 ')
-    expect(bgBtn?.props).toMatchObject({ variant: 'secondary' })
-    expect(bgBtn?.props?.plain).toBeUndefined()
+    expect(bgBtn?.props?.plain).toBe(true)
+    expect(findByKey(wide?.tree, 'env-bg-pill')).toMatchObject({
+      type: 'Box',
+      props: { key: 'env-bg-pill', backgroundColor: 'rgba(128, 128, 128, 0.16)' },
+    })
     const bgNode = findByKey(wide?.tree, 'env-bg')
-    expect(textElements(bgNode).map(shownText).join('')).toBe('2/2 | 0/0 ')
+    expect(textElements(bgNode).map(shownText).join('')).toBe('2/2 | 0/0')
     expect(textElements(bgNode).map(el => ({
       text: shownText(el),
       color: el.props?.color,
@@ -2396,8 +2399,10 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
       { text: '/2', color: '#f4a8b0', weight: 'regular', dimColor: undefined },
       { text: ' | ', color: undefined, weight: 'regular', dimColor: true },
       { text: '0', color: '#ace0b6', weight: 'bold', dimColor: undefined },
-      { text: '/0 ', color: '#f4a8b0', weight: 'regular', dimColor: undefined },
+      { text: '/0', color: '#f4a8b0', weight: 'regular', dimColor: undefined },
     ])
+    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="3" width="1000" height="17"')
+    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="1" width="2" height="19"')
     const cacheBtn = wide?.buttons.find(b => b.key === 'band-cache')
     expect(cacheBtn?.props).toMatchObject({ variant: 'secondary' })
     expect(cacheBtn?.props?.plain).toBeUndefined()
@@ -2433,7 +2438,7 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
       { text: '/0', color: 'red', weight: 'regular', dimColor: undefined },
       { text: ' | ', color: undefined, weight: 'regular', dimColor: true },
       { text: '0', color: 'green', weight: 'bold', dimColor: undefined },
-      { text: '/0 ', color: 'red', weight: 'regular', dimColor: undefined },
+      { text: '/0', color: 'red', weight: 'regular', dimColor: undefined },
     ])
   })
 

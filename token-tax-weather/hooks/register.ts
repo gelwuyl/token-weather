@@ -852,18 +852,18 @@ function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: bo
     : null
   const sweepW = Math.min(240, Math.max(40, Math.round(usedW * 0.35)))
   const style = isWorking && usedW > 0
-    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="ttw-fill"><rect x="0" y="2" width="${usedW}" height="18"/></clipPath><linearGradient id="ttw-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>`
+    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="ttw-fill"><rect x="0" y="3" width="${usedW}" height="17"/></clipPath><linearGradient id="ttw-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>`
     : ''
-  const fill = usedW > 0 ? `<rect x="0" y="2" width="${usedW}" height="18" fill="${f.mark}"/>` : ''
+  const fill = usedW > 0 ? `<rect x="0" y="3" width="${usedW}" height="17" fill="${f.mark}"/>` : ''
   const pending = isWorking && usedW > 0
-    ? `<g clip-path="url(#ttw-fill)"><rect class="s" x="0" y="2" width="${sweepW}" height="18" fill="url(#ttw-sweep)"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="2" width="${Math.min(7, usedW)}" height="18" fill="#ffffff"/>`
+    ? `<g clip-path="url(#ttw-fill)"><rect class="s" x="0" y="3" width="${sweepW}" height="17" fill="url(#ttw-sweep)"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="3" width="${Math.min(7, usedW)}" height="17" fill="#ffffff"/>`
     : ''
-  const tick = limitX != null ? `<rect x="${limitX}" y="0" width="2" height="20" fill="#ffffff"/>` : ''
+  const tick = limitX != null ? `<rect x="${limitX}" y="1" width="2" height="19" fill="#ffffff"/>` : ''
   const alt = s.compactAt != null && s.window > 0
     ? `Context ${s.percent}%, compact at ${Math.round((s.compactAt / s.window) * 100)}%`
     : `Context ${s.percent}%`
   return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none">${style}<rect x="0" y="2" width="1000" height="18" fill="#464747"/>${fill}${pending}${tick}</svg>`,
+    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none">${style}<rect x="0" y="3" width="1000" height="17" fill="#464747"/>${fill}${pending}${tick}</svg>`,
     alt,
   }
 }
@@ -1366,20 +1366,26 @@ function envRow(
     }
   }
   const leftBox = Box({ key: 'env-left', flexDirection: 'row', flexWrap: 'nowrap', flexShrink: 1, minWidth: 0, children: leftChildren })
+  // Desktop's secondary Button overrides child Text colors, so use plain: true inside
+  // a subtle pill Box on Desktop while keeping variant: 'secondary' on terminal.
+  const bgButton = Button({
+    key: 'env-bg',
+    ...(Svg ? { plain: true as const, label: bgDisplay } : { variant: 'secondary' as const }),
+    onPress: press => openPane('ttw-background', press),
+    children: [
+      ' ',
+      Text({ color: Svg ? '#ace0b6' : 'green', weight: 'bold', children: liveX }),
+      Text({ color: Svg ? '#f4a8b0' : 'red', weight: 'regular', children: `/${turnX}` }),
+      Text({ dimColor: true, weight: 'regular', children: ' | ' }),
+      Text({ color: Svg ? '#ace0b6' : 'green', weight: 'bold', children: liveY }),
+      Text({ color: Svg ? '#f4a8b0' : 'red', weight: 'regular', children: `/${turnY}` }),
+      ' ',
+    ],
+  })
   const actionButtons: RenderElement[] = [
-    Button({
-      key: 'env-bg',
-      variant: 'secondary',
-      onPress: press => openPane('ttw-background', press),
-      children: [
-        ' ',
-        Text({ color: Svg ? '#ace0b6' : 'green', weight: 'bold', children: liveX }),
-        Text({ color: Svg ? '#f4a8b0' : 'red', weight: 'regular', children: `/${turnX}` }),
-        Text({ dimColor: true, weight: 'regular', children: ' | ' }),
-        Text({ color: Svg ? '#ace0b6' : 'green', weight: 'bold', children: liveY }),
-        Text({ color: Svg ? '#f4a8b0' : 'red', weight: 'regular', children: `/${turnY} ` }),
-      ],
-    }),
+    Svg
+      ? Box({ key: 'env-bg-pill', backgroundColor: 'rgba(128, 128, 128, 0.16)', children: [bgButton] })
+      : bgButton,
     cacheButton(Button, openPane),
   ]
   const actionsBox = Box({ key: 'env-actions', flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: 1, children: actionButtons })

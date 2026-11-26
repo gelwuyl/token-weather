@@ -330,7 +330,13 @@ Approved on 2026-11-26 after `advisor` review and user confirmation of
 - Apply Option A (`Green / Red | Green / Red`) inside `env-bg`: `liveX`/`liveY`
   in `#ace0b6` (`'green'` on terminal) with `weight: 'bold'`, `/turnX`/`/turnY`
   in `#f4a8b0` (`'red'` on terminal) with `weight: 'regular'`, and `' | '` in
-  `dimColor: true, weight: 'regular'`.
+  `dimColor: true, weight: 'regular'`. On Desktop (`Svg` present), render
+  `env-bg` with `plain: true` inside a subtle pill `Box` (`env-bg-pill`,
+  `backgroundColor: 'rgba(128, 128, 128, 0.16)'`) so Desktop's
+  secondary `<button>` CSS does not override the green/red `Text` colors.
+- Set the visible waterline progress bar thickness in `waterlineTrackSvg` to
+  `3px` (`y="3"`, `height="17"`, white compaction tick `y="1"`, `height="19"`
+  inside `Svg height: 20` at `bottom: -1`).
 - Gate Row 1/Row 2 left alignment on `Svg` (Desktop only, leaving `terminal`
   untouched at `x = 0`). Apply `marginLeft: -1` on `folderBtn` (`Box` wrapping
   `env-folder`) when `Svg` is present so `📁` aligns flush with `☁` at `x = 0`
