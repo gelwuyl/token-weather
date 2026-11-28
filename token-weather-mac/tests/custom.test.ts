@@ -2427,8 +2427,8 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
       { text: '0', bold: true, dimColor: undefined },
       { text: '/0 ', bold: undefined, dimColor: true },
     ])
-    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="4" width="1000" height="16"')
-    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="2" width="2" height="18"')
+    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="10.5" width="1000" height="9.5"')
+    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="8.5" width="2" height="11.5"')
     const cacheBtn = wide?.buttons.find(b => b.key === 'band-cache')
     expect(cacheBtn?.props).toMatchObject({ variant: 'secondary' })
     expect(cacheBtn?.props?.plain).toBeUndefined()
@@ -3532,11 +3532,11 @@ describe('interactive panes (T9)', () => {
     expect((await bandOf($, { isWorking: true }))?.weatherLeft).toContain('213.5k / 512k (42%)')
     expect((await bandOf($, { isWorking: true }))?.weatherLeft).not.toContain('288.2k')
 
-    // When summary grows mid-turn on a zero-input gateway, turn.step advances the fill proportionally without calling full.
+    // When summary grows mid-turn on a zero-input gateway (<25k since last full), turn.step advances by summary delta without calling full.
     summaryTokens = 294000
     await callStep($, 1)
     expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(fullCallsBeforeStep)
-    expect((await bandOf($, { isWorking: true }))?.weatherLeft).toContain('217.8k / 512k (43%)')
+    expect((await bandOf($, { isWorking: true }))?.weatherLeft).toContain('219.3k / 512k (43%)')
     expect((await bandOf($, { isWorking: true }))?.weatherLeft).not.toContain('294k')
 
     // Zero-input turn.complete refreshes via breakdown: 'full' once and records accurate deltaCtx in Recent turns.
@@ -3588,11 +3588,11 @@ describe('interactive panes (T9)', () => {
     expect(afterCompactStep?.weatherLeft).toContain('73.7k / 512k (14%)')
     expect(afterCompactStep?.weatherLeft).not.toContain('104.4k')
 
-    // Subsequent steps in the same turn scale proportionally from 73.7k without calling full again.
+    // Subsequent steps in the same turn advance by summary delta from 73.7k without calling full again (<25k growth).
     summaryTokens = 110000
     await callStep($, 1)
     expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(fullCallsBefore + 1)
-    expect((await bandOf($, { isWorking: true }))?.weatherLeft).toContain('77.7k / 512k (15%)')
+    expect((await bandOf($, { isWorking: true }))?.weatherLeft).toContain('79.3k / 512k (15%)')
 
     // turn.complete still detects the compaction against lastCompletedCtx (405.7k -> 78k).
     fullTokens = 78000
@@ -3600,6 +3600,60 @@ describe('interactive panes (T9)', () => {
     const pane = await paneOf($, 'tw-context')
     expect(pane.text).toContain('Cycle #2')
     await pane.unmount()
+  })
+
+  test('cumulative multi-step summary growth >=25k on a zero-input gateway re-anchors via breakdown full and throttles on error', async ($, on) => {
+    mock.clock(on, { now: START })
+    let summaryTokens = 135000
+    let fullTokens: number | Error = 99700
+    const w = world(on, {
+      live: {},
+      rawMax: 512000,
+      breakdownTotalTokens: () => summaryTokens,
+      fullBreakdownTotalTokens: () => {
+        if (fullTokens instanceof Error) throw fullTokens
+        return fullTokens
+      },
+      stepUsage: () => ({
+        input_tokens: 0,
+        cache_read_input_tokens: 0,
+        cache_creation_input_tokens: 0,
+        output_tokens: 120,
+      }),
+    })
+    await $.session.start(bandSession)
+    expect((await bandOf($))?.weatherLeft).toContain('99.7k / 512k (19%)')
+    const fullCallsAtStart = w.usageArgs.filter(a => a?.breakdown === 'full').length
+
+    // Two small steps (+10k each = +20k total) advance additively without calling full.
+    summaryTokens = 145000
+    await callStep($, 0)
+    expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(fullCallsAtStart)
+    expect((await bandOf($, { isWorking: true }))?.weatherLeft).toContain('109.7k / 512k (21%)')
+
+    summaryTokens = 155000
+    await callStep($, 1)
+    expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(fullCallsAtStart)
+    expect((await bandOf($, { isWorking: true }))?.weatherLeft).toContain('119.7k / 512k (23%)')
+
+    // Crossing +25k cumulative growth since last full anchor (135k -> 162k) triggers one full re-anchor.
+    summaryTokens = 162000
+    fullTokens = 128400
+    await callStep($, 2)
+    expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(fullCallsAtStart + 1)
+    expect((await bandOf($, { isWorking: true }))?.weatherLeft).toContain('128.4k / 512k (25%)')
+
+    // If a later +25k re-anchor fails, it advances additively and does not retry full on the very next small step.
+    summaryTokens = 188000
+    fullTokens = new Error('count_tokens unavailable')
+    await callStep($, 3)
+    expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(fullCallsAtStart + 2)
+    expect((await bandOf($, { isWorking: true }))?.weatherLeft).toContain('154.4k / 512k (30%)')
+
+    summaryTokens = 192000
+    await callStep($, 4)
+    expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(fullCallsAtStart + 2)
+    expect((await bandOf($, { isWorking: true }))?.weatherLeft).toContain('158.4k / 512k (31%)')
   })
 })
 

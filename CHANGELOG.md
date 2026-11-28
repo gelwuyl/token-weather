@@ -2,6 +2,15 @@
 
 All notable changes to `token-weather` (formerly `token-tax-weather`) are documented in this file.
 
+## [0.7.3] — 2026-11-28 (`1px` waterline & mid-turn zero-input parity fix)
+
+### Changed
+- **`1px` waterline bar (both `token-weather` and `token-weather-mac`):** Adjusted the bottom `Svg` track (`height: 20`) to `y="10.5" height="9.5"` (compaction tick `y="8.5" height="11.5"`) so Desktop's `1lh = 19px` outer card clip (`y = 11.5`) leaves an exact `1px` visible bar (`3px` tick) along the bottom border.
+- **Interactive design study ([preview/composer-design-study.html](preview/composer-design-study.html)):** Replaced the CSS `.track-bar` approximation with the production `<svg viewBox="0 0 1000 20">` clipped by Desktop's `1lh = 19px` outer card, added a live `Waterline thickness (px)` stepper (`0.5px`–`7.5px`, default `1px`), and compacted/reordered Section 1 with a sticky stage so `div.host-card` and all interactive controls stay visible together.
+
+### Fixed
+- **Mid-turn zero-input gateway context parity (`token-weather-mac`):** Tracked `lastFullSummaryTokens` separately from per-step `lastSummaryTokens` and switched between-anchor `keepFull` updates from multiplicative scaling (`s.ctx / s.lastSummaryTokens`) to additive delta (`s.ctx + (bdTokens - s.lastSummaryTokens)`), preventing cumulative multi-step growth (`>= 25k`) from missing `breakdown: 'full'` re-anchoring and eliminating under-reporting drift against Desktop's Context window popover.
+
 ## [0.7.2] — 2026-11-28 (`token-weather-mac` for Claude for Mac `2.37337.1`, Row 2 `[ X/T | Y/T ]`, & `2px` waterline)
 
 ### Added

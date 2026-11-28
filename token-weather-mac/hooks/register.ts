@@ -126,6 +126,7 @@ export type State = {
   ctxSource: 'none' | 'live' | 'full' | 'summary'
   lastFullAt: number
   lastSummaryTokens: number
+  lastFullSummaryTokens: number
   /** Context size at the end of the last completed main turn, preserved across mid-turn `turn.step` updates for compaction detection. */
   lastCompletedCtx: number
   /** True when `/compact` ran since the last completed main turn so its post-compaction rewrite is not flagged as a cold miss. */
@@ -585,6 +586,7 @@ export function resetForClear(s: State) {
   s.ctxSource = 'none'
   s.lastFullAt = 0
   s.lastSummaryTokens = 0
+  s.lastFullSummaryTokens = 0
   s.lastCompletedCtx = 0
   s.compactedPending = false
   s.rowsTokens = 0
@@ -864,18 +866,18 @@ function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: bo
     : null
   const sweepW = Math.min(240, Math.max(40, Math.round(usedW * 0.35)))
   const style = isWorking && usedW > 0
-    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="tw-fill"><rect x="0" y="4" width="${usedW}" height="16"/></clipPath><linearGradient id="tw-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>`
+    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="tw-fill"><rect x="0" y="10.5" width="${usedW}" height="9.5"/></clipPath><linearGradient id="tw-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>`
     : ''
-  const fill = usedW > 0 ? `<rect x="0" y="4" width="${usedW}" height="16" fill="${f.mark}"/>` : ''
+  const fill = usedW > 0 ? `<rect x="0" y="10.5" width="${usedW}" height="9.5" fill="${f.mark}"/>` : ''
   const pending = isWorking && usedW > 0
-    ? `<g clip-path="url(#tw-fill)"><rect class="s" x="0" y="4" width="${sweepW}" height="16" fill="url(#tw-sweep)"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="4" width="${Math.min(7, usedW)}" height="16" fill="#ffffff"/>`
+    ? `<g clip-path="url(#tw-fill)"><rect class="s" x="0" y="10.5" width="${sweepW}" height="9.5" fill="url(#tw-sweep)"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="10.5" width="${Math.min(7, usedW)}" height="9.5" fill="#ffffff"/>`
     : ''
-  const tick = limitX != null ? `<rect x="${limitX}" y="2" width="2" height="18" fill="#ffffff"/>` : ''
+  const tick = limitX != null ? `<rect x="${limitX}" y="8.5" width="2" height="11.5" fill="#ffffff"/>` : ''
   const alt = s.compactAt != null && s.window > 0
     ? `Context ${s.percent}%, compact at ${Math.round((s.compactAt / s.window) * 100)}%`
     : `Context ${s.percent}%`
   return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none">${style}<rect x="0" y="4" width="1000" height="16" fill="#464747"/>${fill}${pending}${tick}</svg>`,
+    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none">${style}<rect x="0" y="10.5" width="1000" height="9.5" fill="#464747"/>${fill}${pending}${tick}</svg>`,
     alt,
   }
 }
@@ -987,12 +989,12 @@ async function refreshWindow(
     const summaryTokens = summaryBd && typeof summaryBd.totalTokens === 'number' && summaryBd.totalTokens > 0 ? summaryBd.totalTokens : null
     const staleLive = preferBreakdown && summaryTokens != null && live != null && s.ctx > 0 && summaryTokens < s.ctx && live >= s.ctx
     // Re-anchor via breakdown: 'full' when context.tokens is absent on a zero-input gateway
-    // and the summary reading has materially changed (>50% drop = compaction, >25k growth).
-    const midTurnCompactDrop = trackGrowth && live == null
-      && s.lastSummaryTokens > 20000
-      && summaryTokens != null
-      && (summaryTokens < 0.5 * s.lastSummaryTokens    // >50% drop: compaction re-anchor
-          || summaryTokens > s.lastSummaryTokens + 25000)  // >25k growth: re-anchor via full
+    // and summary either drops >50% (mid-turn compaction) or grows >=25k since the last full anchor.
+    const midTurnCompactDrop = trackGrowth && live == null && s.ctxSource === 'full'
+      && summaryTokens != null && (
+        (s.lastSummaryTokens > 20000 && summaryTokens < 0.5 * s.lastSummaryTokens)
+        || (s.lastFullSummaryTokens > 0 && summaryTokens >= s.lastFullSummaryTokens + 25000)
+      )
 
     let breakdown = summaryBd
     let usedFull = false
@@ -1005,6 +1007,9 @@ async function refreshWindow(
           usedFull = true
         }
       } catch {}
+      if (!usedFull && midTurnCompactDrop && summaryTokens != null && s.lastFullSummaryTokens > 0 && summaryTokens >= s.lastFullSummaryTokens + 25000) {
+        s.lastFullSummaryTokens = summaryTokens
+      }
     }
     if (s.clearGen !== expectedGen) return null
     if (live != null) s.lastLiveTokens = live
@@ -1028,6 +1033,7 @@ async function refreshWindow(
         s.percent = Math.round(breakdown.percentage > 0 ? breakdown.percentage : (bdTokens / s.window) * 100)
         s.ctxSource = 'full'
         s.lastSummaryTokens = summaryTokens ?? bdTokens
+        s.lastFullSummaryTokens = summaryTokens ?? bdTokens
         try {
           const fullAt = await $.clock.now()
           if (s.clearGen !== expectedGen) return null
@@ -1038,12 +1044,14 @@ async function refreshWindow(
         s.percent = Math.round(breakdown.percentage > 0 ? breakdown.percentage : (bdTokens / s.window) * 100)
         s.ctxSource = 'summary'
         s.lastSummaryTokens = summaryTokens ?? bdTokens
+        s.lastFullSummaryTokens = 0
       } else if (live != null) {
         s.ctx = live
         // Both figures are read against the window this band reports, so the fill and
         // the distance to autocompact below share one denominator.
         s.percent = Math.round((live / s.window) * 100)
         s.ctxSource = 'live'
+        s.lastFullSummaryTokens = 0
       } else if (bdTokens != null) {
         const keepFull = !allowFull && s.ctxSource === 'full' && s.ctx > 0
           && !(s.lastSummaryTokens > 20000 && bdTokens < 0.5 * s.lastSummaryTokens)
@@ -1052,10 +1060,12 @@ async function refreshWindow(
           s.percent = Math.round(breakdown.percentage > 0 ? breakdown.percentage : (bdTokens / s.window) * 100)
           s.ctxSource = 'summary'
           s.lastSummaryTokens = bdTokens
+          s.lastFullSummaryTokens = 0
         } else if (trackGrowth && s.lastSummaryTokens > 0 && bdTokens > s.lastSummaryTokens) {
-          // Mid-turn on a zero-input gateway: scale the last full reading by summary
-          // growth so the waterline fill advances live without jumping 1.34x to raw summary.
-          const nextCtx = Math.max(s.ctx, Math.round(bdTokens * (s.ctx / s.lastSummaryTokens)))
+          // Mid-turn on a zero-input gateway: add summary delta rather than multiplying by
+          // the fixed system-prompt ratio (s.ctx / s.lastSummaryTokens), which under-counts
+          // new tool/code tokens when summary overestimates the static base.
+          const nextCtx = Math.max(s.ctx, s.ctx + (bdTokens - s.lastSummaryTokens))
           s.ctx = nextCtx
           s.percent = s.window > 0 ? Math.round((nextCtx / s.window) * 100) : s.percent
           s.lastSummaryTokens = bdTokens
@@ -1064,6 +1074,7 @@ async function refreshWindow(
         s.ctx = Math.round(s.window * (breakdown.percentage / 100))
         s.percent = Math.round(breakdown.percentage)
         s.ctxSource = 'summary'
+        s.lastFullSummaryTokens = 0
       }
       return { liveTokens: live, bdTokens }
     }
@@ -2017,7 +2028,7 @@ function card(s: State, now: number, surfaces: readonly RenderSurface[] | null):
 
 export function freshState(): State {
   return {
-    sid: '', deadline: 0, every: PING_AFTER_MS, warmAt: 0, coldAt: null, lastRequestAt: 0, lastModel: null, ctx: 0, lastLiveTokens: 0, ctxSource: 'none', lastFullAt: 0, lastSummaryTokens: 0, lastCompletedCtx: 0, compactedPending: false, rowsTokens: 0,
+    sid: '', deadline: 0, every: PING_AFTER_MS, warmAt: 0, coldAt: null, lastRequestAt: 0, lastModel: null, ctx: 0, lastLiveTokens: 0, ctxSource: 'none', lastFullAt: 0, lastSummaryTokens: 0, lastFullSummaryTokens: 0, lastCompletedCtx: 0, compactedPending: false, rowsTokens: 0,
     guard: 'warn', coldWritePending: false, misses: [], pending: null, last: null, stopped: null, lastRead: 0, lastPrompt: 0,
     readSession: 0, promptSession: 0, inputSession: 0, outputSession: 0, writeSession: 0, turns: 0, calls: 0, steps: 0,
     cycleNumber: 1, cycleStartCtx: 0, cycleTurns: 0, cycleCompactionKind: 'none', cycleSavedTokens: 0,
