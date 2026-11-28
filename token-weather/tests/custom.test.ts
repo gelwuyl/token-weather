@@ -2422,8 +2422,8 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
       { text: '0', weight: 'bold', dimColor: undefined },
       { text: '/0 ', weight: 'regular', dimColor: true },
     ])
-    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="10" width="1000" height="10"')
-    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="8" width="2" height="12"')
+    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="9.5" width="1000" height="10.5"')
+    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="7.5" width="2" height="12.5"')
     const cacheBtn = wide?.buttons.find(b => b.key === 'band-cache')
     expect(cacheBtn?.props).toMatchObject({ variant: 'secondary' })
     expect(cacheBtn?.props?.plain).toBeUndefined()

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>token-weather — Composer Band, Panes &amp; Spacing Guide (0.7.5 / 2.1.295)</title>
+<title>token-weather — Composer Band, Panes &amp; Spacing Guide (0.7.6 / 2.1.295)</title>
 <style>
   .viz-root {
     color-scheme: light;
@@ -950,7 +950,7 @@
         <button class="layer-chip" type="button" data-layer="weather-right" aria-pressed="false" style="--chip-color: var(--orange)"><span class="swatch" style="background: var(--orange)"></span>Row 2 Right <span class="chip-key">weather-right</span></button>
         <button class="layer-chip" type="button" data-layer="weather-actions" aria-pressed="false" style="--chip-color: var(--orange)"><span class="swatch" style="background: var(--orange)"></span>Row 2 Actions <span class="chip-key">weather-actions</span></button>
         <button class="layer-chip" type="button" data-layer="waterline-bleed" aria-pressed="false" style="--chip-color: var(--magenta)"><span class="swatch" style="background: var(--magenta)"></span>Forecast Wash <span class="chip-key">waterline-bleed</span></button>
-        <button class="layer-chip" type="button" data-layer="waterline-track-wrap" aria-pressed="false" style="--chip-color: var(--accent)"><span class="swatch" style="background: var(--accent)"></span>1.5px Track + Tick <span class="chip-key">waterline-track-wrap</span></button>
+        <button class="layer-chip" type="button" data-layer="waterline-track-wrap" aria-pressed="false" style="--chip-color: var(--accent)"><span class="swatch" style="background: var(--accent)"></span>2px Track + Tick <span class="chip-key">waterline-track-wrap</span></button>
       </div>
 
       <div class="inspector-card" id="inspector">
@@ -1007,7 +1007,7 @@
             <td><strong>Invisible Height Spacer</strong><br><code>band-sizer</code></td>
             <td>Normal-flow height reservation</td>
             <td>Mac: <code>paddingX: 0, paddingBottom: 0, gap: 0</code><br>Win: <code>paddingX: 0, paddingBottom: 0, gap: 'xs'</code></td>
-            <td>Uses <code>desktopCells</code> width estimate. <code>paddingBottom: 0</code> keeps Row 2 tight above the <code>1.5px</code> track (<code>0.5</code> adds optional clearance).</td>
+            <td>Uses <code>desktopCells</code> width estimate. <code>paddingBottom: 0</code> keeps Row 2 tight above the <code>2px</code> track (<code>0.5</code> adds optional clearance).</td>
           </tr>
           <tr>
             <td><strong>Visible Rows Overlay</strong><br><code>band-content</code></td>
@@ -1096,8 +1096,8 @@
           <tr>
             <td><strong>Bottom Track + Tick</strong><br><code>waterline-track-wrap</code></td>
             <td>Progress bar + white compaction tick</td>
-            <td><code>position: 'absolute', bottom: -1, left: -1, right: -1</code>, <code>Svg height: 20</code> (<code>y="10" height="10"</code>, tick <code>y="8" height="12"</code>)</td>
-            <td>1.5px visible bar along the bottom border after Desktop's 8.5px bottom clip (<code>1lh=19px</code>); pulses &amp; sweeps while working (hidden when OS Reduce motion is enabled).</td>
+            <td><code>position: 'absolute', bottom: -1, left: -1, right: -1</code>, <code>Svg height: 20</code> (<code>y="9.5" height="10.5"</code>, tick <code>y="7.5" height="12.5"</code>)</td>
+            <td>2px visible bar along the bottom border after Desktop's 8.5px bottom clip (<code>1lh=19px</code>); pulses &amp; sweeps while working (hidden when OS Reduce motion is enabled).</td>
           </tr>
         </tbody>
       </table>
@@ -1146,7 +1146,7 @@
     bleedInset: -1,
     trackBottom: -1,
     fillPct: 64,
-    trackThickness: 1.5,
+    trackThickness: 2,
   };
 
   const DEFAULTS_WIN = {
@@ -1159,7 +1159,7 @@
   };
 
   const CONTROLS = [
-    { key: 'trackThickness', layer: 'waterline-track-wrap', label: 'Waterline thickness (px)', prop: 'Svg y / height (1lh=19px clip)', sub: 'Visible bar thickness in px after Desktop 8.5px bottom clip (1.5px = y="10" height="10")', scope: 'both', steps: [0.5, 1, 1.5, 2, 3, 7.5] },
+    { key: 'trackThickness', layer: 'waterline-track-wrap', label: 'Waterline thickness (px)', prop: 'Svg y / height (1lh=19px clip)', sub: 'Visible bar thickness in px after Desktop 8.5px bottom clip (2px = y="9.5" height="10.5")', scope: 'both', steps: [0.5, 1, 1.5, 2, 3, 7.5] },
     { key: 'sizerPaddingBottom', layer: 'band-sizer', label: 'Bottom clearance above track', prop: 'band-sizer.paddingBottom', sub: 'Adds space below Row 2 above the waterline track', scope: 'both', type: 'space' },
     { key: 'sizerPaddingTop', layer: 'band-sizer', label: 'Spacer top height reserve', prop: 'band-sizer.paddingTop', sub: 'Adds card height at bottom without moving text down', scope: 'both', type: 'space' },
     { key: 'sizerGap', layer: 'band-sizer', label: 'Spacer Row 1 ↔ Row 2 gap', prop: 'band-sizer.gap', sub: 'Only applies between 2 rows (0px effect on macOS 1-row)', scope: '2row', type: 'space' },
@@ -1203,14 +1203,14 @@
     'env-branch': { name: 'Branch SVG + Copy Button (env-branch)', desc: '14×14 branch outline Svg + plain dim button copying the branch name (or 7-char detached revision without @).' },
     'env-actions': { name: 'Row 1 Right: Actions Cluster (env-actions)', desc: 'Action cluster holding [ X/T | Y/T ] (env-bg) and Cache (band-cache) with gap: 1 when Row 1 is shown.' },
     'env-bg': { name: 'Background Tasks Pill [ X/T | Y/T ] (env-bg)', desc: 'Secondary pill button showing live/turn subagents and shells/monitors/previews. Sits in env-actions on Windows, or in weather-actions beside Cache on macOS. Clicking opens Background tasks (tw-background).' },
-    'band-cache': { name: 'Cache Pane Pill [Cache] (band-cache)', desc: 'Secondary pill button opening the Cache pane (tw-cache). Sits in env-actions on Windows, or in weather-actions at the end of weather-right on macOS (band-sizer.paddingBottom: 0 above the 1.5px track).' },
+    'band-cache': { name: 'Cache Pane Pill [Cache] (band-cache)', desc: 'Secondary pill button opening the Cache pane (tw-cache). Sits in env-actions on Windows, or in weather-actions at the end of weather-right on macOS (band-sizer.paddingBottom: 0 above the 2px track).' },
     'weather-row': { name: 'Row 2: Weather & Telemetry Bar (weather-row)', desc: 'Bottom row inside band-content. Holds weather-left (forecast, fill, headroom pill) and weather-right (turn telemetry + macOS weather-actions).' },
     'weather-left': { name: 'Row 2 Left: Forecast + Fill + Headroom (weather-left)', desc: 'Forecast icon/word, context fill ratio, and the translucent headroom pill. Trend arrow and 12-turn sparkline live inside Context and compaction.' },
     'weather-headroom-wrap': { name: 'Headroom Pill Wrapper <to go> (weather-headroom-wrap)', desc: 'Box wrapping weather-headroom with backgroundColor: f.wash at rest and rgba(128, 128, 128, 0.22) on hover. Clicking opens Context and compaction (tw-context).' },
     'weather-right': { name: 'Row 2 Right: Telemetry + macOS Actions (weather-right)', desc: 'Right-aligned turn cache telemetry (calls / cache / hit% · tok/s) plus dim("  ") and weather-actions ([ X/T | Y/T ] + Cache) when Row 1 is omitted.' },
     'weather-actions': { name: 'Row 2 Right: Actions Cluster (weather-actions)', desc: 'Action cluster holding [ X/T | Y/T ] (env-bg) and Cache (band-cache) with gap: 1 at the end of Row 2 when Row 1 is omitted (macOS or unknown root).' },
     'waterline-bleed': { name: 'Full-Bleed Forecast Wash (waterline-bleed)', desc: 'Absolute background tint split by flexGrow (usedW : 1000 - usedW) across waterline-tint and waterline-rest so the wash edge aligns pixel-for-pixel with the bottom track.' },
-    'waterline-track-wrap': { name: 'Bottom 1.5px Waterline Track + Tick (waterline-track-wrap)', desc: 'Absolute bottom Svg (height: 20, y="10" height="10", tick y="8" height="12") clipped at y=11.5 by Desktop outer card (1lh=19px) to render a crisp 1.5px bar.' },
+    'waterline-track-wrap': { name: 'Bottom 2px Waterline Track + Tick (waterline-track-wrap)', desc: 'Absolute bottom Svg (height: 20, y="9.5" height="10.5", tick y="7.5" height="12.5") clipped at y=11.5 by Desktop outer card (1lh=19px) to render a crisp 2px bar.' },
   };
 
   const LAYER_CONTROLS = {
