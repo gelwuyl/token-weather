@@ -8,3 +8,5 @@ node_modules/
 # rewritten on every run, and never the source of truth.
 token-weather/hooks/*.js
 token-weather/tests/*.js
+token-weather-mac/hooks/*.js
+token-weather-mac/tests/*.js
