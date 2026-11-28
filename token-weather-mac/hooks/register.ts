@@ -864,18 +864,18 @@ function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: bo
     : null
   const sweepW = Math.min(240, Math.max(40, Math.round(usedW * 0.35)))
   const style = isWorking && usedW > 0
-    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="tw-fill"><rect x="0" y="3" width="${usedW}" height="17"/></clipPath><linearGradient id="tw-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>`
+    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="tw-fill"><rect x="0" y="4" width="${usedW}" height="16"/></clipPath><linearGradient id="tw-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>`
     : ''
-  const fill = usedW > 0 ? `<rect x="0" y="3" width="${usedW}" height="17" fill="${f.mark}"/>` : ''
+  const fill = usedW > 0 ? `<rect x="0" y="4" width="${usedW}" height="16" fill="${f.mark}"/>` : ''
   const pending = isWorking && usedW > 0
-    ? `<g clip-path="url(#tw-fill)"><rect class="s" x="0" y="3" width="${sweepW}" height="17" fill="url(#tw-sweep)"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="3" width="${Math.min(7, usedW)}" height="17" fill="#ffffff"/>`
+    ? `<g clip-path="url(#tw-fill)"><rect class="s" x="0" y="4" width="${sweepW}" height="16" fill="url(#tw-sweep)"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="4" width="${Math.min(7, usedW)}" height="16" fill="#ffffff"/>`
     : ''
-  const tick = limitX != null ? `<rect x="${limitX}" y="1" width="2" height="19" fill="#ffffff"/>` : ''
+  const tick = limitX != null ? `<rect x="${limitX}" y="2" width="2" height="18" fill="#ffffff"/>` : ''
   const alt = s.compactAt != null && s.window > 0
     ? `Context ${s.percent}%, compact at ${Math.round((s.compactAt / s.window) * 100)}%`
     : `Context ${s.percent}%`
   return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none">${style}<rect x="0" y="3" width="1000" height="17" fill="#464747"/>${fill}${pending}${tick}</svg>`,
+    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none">${style}<rect x="0" y="4" width="1000" height="16" fill="#464747"/>${fill}${pending}${tick}</svg>`,
     alt,
   }
 }
@@ -986,10 +986,13 @@ async function refreshWindow(
     const live = typeof context.tokens === 'number' && context.tokens > 0 ? context.tokens : null
     const summaryTokens = summaryBd && typeof summaryBd.totalTokens === 'number' && summaryBd.totalTokens > 0 ? summaryBd.totalTokens : null
     const staleLive = preferBreakdown && summaryTokens != null && live != null && s.ctx > 0 && summaryTokens < s.ctx && live >= s.ctx
+    // Re-anchor once via breakdown: 'full' if mid-turn compaction drops summary >50% on a zero-input gateway.
+    const midTurnCompactDrop = trackGrowth && live == null && s.ctxSource === 'full'
+      && s.lastSummaryTokens > 20000 && summaryTokens != null && summaryTokens < 0.5 * s.lastSummaryTokens
 
     let breakdown = summaryBd
     let usedFull = false
-    if ((live == null || staleLive) && allowFull) {
+    if ((live == null || staleLive) && (allowFull || midTurnCompactDrop)) {
       try {
         const fullUsage = await $.session.usage({ breakdown: 'full' })
         if (s.clearGen !== expectedGen) return null
@@ -1244,6 +1247,27 @@ function effectiveEnvPref(s: State, envPref: EnvPref): EnvPref {
   return s.layoutOverride ?? envPref
 }
 
+function bgButton(
+  Text: ElementConstructor<TextProps>,
+  Button: ElementConstructor<ButtonProps>,
+  s: State,
+  openPane: (id: string, press: UiPressArgument) => Promise<void>,
+): RenderElement {
+  const { liveX, turnX, liveY, turnY } = bgCounts(s)
+  return Button({
+    key: 'env-bg',
+    variant: 'secondary',
+    onPress: press => openPane('tw-background', press),
+    children: [
+      ' ',
+      Text({ bold: true, children: liveX }),
+      Text({ dimColor: true, children: `/${turnX} | ` }),
+      Text({ bold: true, children: liveY }),
+      Text({ dimColor: true, children: `/${turnY} ` }),
+    ],
+  })
+}
+
 function cacheButton(
   Button: ElementConstructor<ButtonProps>,
   openPane: (id: string, press: UiPressArgument) => Promise<void>,
@@ -1393,18 +1417,7 @@ function envRow(
   }
   const leftBox = Box({ key: 'env-left', flexDirection: 'row', flexWrap: 'nowrap', flexShrink: 1, minWidth: 0, children: leftChildren })
   const actionButtons: RenderElement[] = [
-    Button({
-      key: 'env-bg',
-      variant: 'secondary',
-      onPress: press => openPane('tw-background', press),
-      children: [
-        ' ',
-        Text({ bold: true, children: liveX }),
-        Text({ dimColor: true, children: `/${turnX} | ` }),
-        Text({ bold: true, children: liveY }),
-        Text({ dimColor: true, children: `/${turnY} ` }),
-      ],
-    }),
+    bgButton(Text, Button, s, openPane),
     cacheButton(Button, openPane),
   ]
   const actionsBox = Box({ key: 'env-actions', flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: 1, children: actionButtons })
@@ -1488,7 +1501,7 @@ function band(
   const weatherLeft = Box({ key: 'weather-left', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', children: parts })
   const env = envRow(Box, Text, Button, Svg, columns, s, showEnv, copy, openPane)
   // Right-aligned turn telemetry: calls / cache tokens / hit% · speed tok/s.
-  // When Row 1 is omitted (macOS or unknown root), [Cache] sits at the end of Row 2.
+  // When Row 1 is omitted (macOS or unknown root), [ X/T | Y/T ] and [Cache] sit at the end of Row 2.
   const rightParts: RenderElement[] = []
   if (s.calls > 0) rightParts.push(dim(turnCacheText(s)))
   const speed = fmtSpeed(s.speedToksPerSec)
@@ -1498,7 +1511,16 @@ function band(
   }
   if (!env) {
     if (rightParts.length) rightParts.push(dim('  '))
-    rightParts.push(cacheButton(Button, openPane))
+    rightParts.push(
+      Box({
+        key: 'weather-actions',
+        flexDirection: 'row',
+        flexShrink: 0,
+        alignItems: 'center',
+        gap: 1,
+        children: [bgButton(Text, Button, s, openPane), cacheButton(Button, openPane)],
+      }),
+    )
   }
   const weather = rightParts.length
     ? Box({
@@ -1529,10 +1551,11 @@ function band(
     const leftEst = desktopCells(`${f.icon}  ${f.word}  ${fmtTok(s.ctx)} / ${fmtTok(s.window)} (${s.percent}%)`)
       + desktopCells(headroomText ? '  ·  ' + headroomText : '')
       + (headroomText ? 1 : 0)
+    const { liveX, turnX, liveY, turnY } = bgCounts(s)
+    const bgText = ` ${liveX}/${turnX} | ${liveY}/${turnY} `
     const rightEst = desktopCells(s.calls > 0 ? turnCacheText(s) : '')
       + desktopCells(speed ? (s.calls > 0 ? ' · ' : '') + speed : '')
-      + desktopCells(!env ? (rightParts.length > 1 ? '  ' : '') + 'Cache' : '')
-      + (!env ? 4 : 0)
+      + (!env ? desktopCells((rightParts.length > 1 ? '  ' : '') + bgText + ' Cache') + 8 : 0)
     const gapCells = rightParts.length > 0 ? 2 : 0
     const weatherRows = leftEst > columns
       ? Math.min(3, Math.ceil(leftEst / Math.max(20, columns)) + (rightParts.length > 0 ? 1 : 0))
@@ -1547,7 +1570,7 @@ function band(
         key: 'band-sizer',
         flexDirection: 'column',
         paddingX: 0,
-        paddingBottom: 0,
+        paddingBottom: 0.5,
         gap: 0,
         children: [
           ...(env ? [Text({ children: ' ' })] : []),

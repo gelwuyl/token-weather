@@ -80,9 +80,9 @@ The search halts once the bracket narrows to a two-minute margin, locking into t
 
 ## The band
 
-### Environment row & platform layout (0.7.1)
+### Environment row & platform layout (0.7.2)
 
-One unified `0.7.1` plugin serves both Windows and macOS using `$.session.info().platform`, an optional `environmentRow` plugin setting (`"auto" | "show" | "hide"`, default `"auto"`), and a live **Layout** (`Auto` / `Windows` / `macOS`) `Select` inside the **Cache** pane (persisted per session in `$.store` and applied immediately via `$.ui.invalidate('ui.render')` without restart):
+Two sibling plugins in `.claude-plugin/marketplace.json` serve Windows/Linux (`token-weather`, engine `2.1.330+`) and Claude for Mac `2.37337.1` (`token-weather-mac`, engine `2.1.295`), both using `environmentRow` (`"auto" | "show" | "hide"`, default `"auto"`) and a live **Layout** (`Auto` / `Windows` / `macOS`) `Select` inside the **Cache** pane (persisted per session in `$.store` and applied immediately via `$.ui.invalidate('ui.render')` without restart):
 
 - **Windows / non-macOS (`"auto"` or `"show"`, or `Layout: Windows`):** Row 1 sits above Row 2 (`paddingX: 0`, `gap: 'xs'`, `env-row` `justifyContent: 'space-between'` with `columnGap: 10`, Desktop `marginLeft: -1` on the folder button so `📁` aligns flush with `☁`):
 
@@ -91,10 +91,10 @@ One unified `0.7.1` plugin serves both Windows and macOS using `$.session.info()
 ☁  Cloudy  164.1k / 362k (45%)  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s
 ```
 
-- **macOS (`"auto"` on `platform === 'macos'`, `"hide"`, or `Layout: macOS`):** Row 1 is omitted and `[Cache]` moves to the end of Row 2 right after `<speed> tok/s`:
+- **macOS (`"auto"` on `platform === 'macos'`, `"hide"`, or `Layout: macOS`):** Row 1 is omitted. `token-weather-mac` places `[ X/T | Y/T ]` + `[Cache]` at the end of Row 2 right after `<speed> tok/s` (with `band-sizer.paddingBottom: 0.5` for clearance above the `2px` waterline track); `token-weather` places `[Cache]` at the end of Row 2:
 
 ```text
-☁  Cloudy  164.1k / 362k (45%)  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s  Cache
+☁  Cloudy  164.1k / 362k (45%)  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s  0/0 | 0/0  Cache
 ```
 
 On Row 1 (when shown):

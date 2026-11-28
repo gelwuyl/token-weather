@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>token-weather — Composer Band Design &amp; Spacing Guide</title>
+<title>token-weather — Composer Band, Panes &amp; Spacing Guide (0.7.2 / 2.1.295)</title>
 <style>
   .viz-root {
     color-scheme: light;
@@ -82,7 +82,7 @@
     background: var(--page);
     color: var(--text-primary);
   }
-  .shell { max-width: 1120px; margin: 0 auto; }
+  .shell { max-width: 1180px; margin: 0 auto; }
   h1, h2, h3, p, dl, dd { margin: 0; }
   .topbar {
     display: flex;
@@ -93,7 +93,7 @@
     margin-bottom: 18px;
   }
   .topbar h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
-  .topbar p { color: var(--text-secondary); margin-top: 4px; max-width: 78ch; }
+  .topbar p { color: var(--text-secondary); margin-top: 4px; max-width: 82ch; }
   .controls {
     display: flex;
     flex-wrap: wrap;
@@ -189,11 +189,17 @@
     border-color: var(--chip-color, var(--accent));
     box-shadow: 0 0 0 1px var(--chip-color, var(--accent));
   }
+  .layer-chip .chip-key {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
   .swatch {
     width: 10px;
     height: 10px;
     border-radius: 2px;
     display: inline-block;
+    flex: none;
   }
 
   /* Visual anatomy stage — mirrors register.ts DOM order & positioning */
@@ -239,10 +245,10 @@
     flex-direction: column;
     pointer-events: none;
   }
-  .sizer-line-1 { height: 28px; }
+  .sizer-line-1 { height: 26px; }
   .sizer-line-2 { height: 24px; }
-  .band-root[data-weather-rows="2"] .sizer-line-2 { height: 46px; }
-  .band-root[data-weather-rows="3"] .sizer-line-2 { height: 68px; }
+  .band-root[data-weather-rows="2"] .sizer-line-2 { height: 48px; }
+  .band-root[data-weather-rows="3"] .sizer-line-2 { height: 72px; }
   .band-root[data-platform="macos"] .sizer-line-1 { display: none; }
   .waterline-bleed {
     position: absolute;
@@ -255,6 +261,7 @@
     background: var(--wash);
     transition: width 240ms ease-out, background-color 200ms ease-out;
   }
+  .waterline-rest { flex-grow: 1; }
   .waterline-track-wrap {
     position: absolute;
     height: 20px;
@@ -265,7 +272,7 @@
   }
   .track-bar {
     width: 100%;
-    height: 3px;
+    height: 2px;
     background: var(--track-bg);
     border-radius: 0 0 10px 10px;
     position: relative;
@@ -297,7 +304,7 @@
     position: absolute;
     top: 0;
     width: 7px;
-    height: 4px;
+    height: 2px;
     background: #ffffff;
     transform: translateX(-100%);
     animation: pulse 1.8s ease-in-out infinite;
@@ -327,13 +334,10 @@
   }
   .env-row {
     display: flex;
-    justify-content: flex-start;
-    align-items: center;
-    min-height: 28px;
-    min-width: 0;
-  }
-  .env-row.flush-right {
     justify-content: space-between;
+    align-items: center;
+    min-height: 26px;
+    min-width: 0;
   }
   .band-root[data-platform="macos"] .env-row { display: none; }
   .env-left {
@@ -365,19 +369,11 @@
   .plain-btn:hover { background: var(--surface-3); color: var(--text-primary); }
   .folder-btn { margin-left: -4px; }
   .branch-svg { width: 14px; height: 14px; flex: none; color: var(--text-muted); }
-  .env-actions {
+  .env-actions, .weather-actions {
     display: flex;
     align-items: center;
     flex-shrink: 0;
   }
-  .env-diff-wrap {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin-left: auto;
-    flex-shrink: 0;
-  }
-  .env-diff-wrap.hidden { display: none; }
   .native-btn {
     appearance: none;
     background: var(--btn-bg);
@@ -395,14 +391,12 @@
   .bg-live { font-weight: 700; }
   .bg-den { color: var(--text-muted); font-weight: 400; }
   .bg-sep { color: var(--text-muted); font-weight: 400; }
-  .bg-green { color: var(--diff-add); font-weight: 700; }
-  .bg-red { color: var(--diff-del); font-weight: 500; }
   .weather-row {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    min-height: 24px;
+    min-height: 22px;
   }
   .weather-left {
     display: flex;
@@ -420,10 +414,18 @@
     color: var(--text-muted);
     margin-left: auto;
   }
+  .headroom-wrap {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 4px;
+    background: var(--headroom-wash, rgba(120, 188, 205, 0.10));
+    transition: background-color 120ms ease;
+  }
+  .headroom-wrap:hover { background: rgba(128, 128, 128, 0.22); }
   .headroom {
     appearance: none;
     border: 0;
-    background: var(--headroom-wash, rgba(120, 188, 205, 0.10));
+    background: transparent;
     border-radius: 4px;
     padding: 1px 6px;
     font: inherit;
@@ -433,7 +435,7 @@
     cursor: pointer;
     white-space: nowrap;
   }
-  .headroom:hover { background: rgba(128, 128, 128, 0.22); color: var(--text-primary); }
+  .headroom-wrap:hover .headroom { color: var(--text-primary); }
   .composer-mock {
     display: flex;
     align-items: center;
@@ -458,20 +460,27 @@
   }
   .footer-mock .host { color: var(--text-secondary); white-space: nowrap; }
 
-  /* Highlight overlays */
+  /* Highlight overlays for every keyed element (works across single card & all-4-states stage) */
   .hl-box {
     outline: 2px dashed transparent;
     outline-offset: 1px;
     transition: outline-color 120ms ease, background-color 120ms ease;
   }
   [data-focus="band-root"] .band-root { outline-color: var(--accent); background: rgba(57, 135, 229, 0.08); }
-  [data-focus="band-sizer"] .band-sizer { outline: 2px dashed var(--yellow); background: rgba(229, 169, 59, 0.14); }
+  [data-focus="band-sizer"] .band-sizer { outline: 2px dashed var(--yellow); background: rgba(229, 169, 59, 0.16); }
   [data-focus="band-content"] .band-content { outline-color: var(--aqua); background: rgba(25, 158, 112, 0.08); }
   [data-focus="env-row"] .env-row { outline-color: var(--orange); background: rgba(217, 89, 38, 0.10); }
   [data-focus="env-left"] .env-left { outline: 2px dashed var(--aqua); background: rgba(25, 158, 112, 0.12); border-radius: 6px; }
+  [data-focus="env-folder"] .folder-btn { outline: 2px solid var(--aqua); outline-offset: 1px; }
+  [data-focus="env-branch"] .branch-btn { outline: 2px solid var(--aqua); outline-offset: 1px; }
   [data-focus="env-actions"] .env-actions { outline: 2px dashed var(--orange); background: rgba(217, 89, 38, 0.14); border-radius: 6px; }
-  [data-focus="env-bg"] #bgBtn { outline: 2px solid var(--yellow); outline-offset: 2px; }
+  [data-focus="weather-actions"] .weather-actions { outline: 2px dashed var(--orange); background: rgba(217, 89, 38, 0.14); border-radius: 6px; }
+  [data-focus="env-bg"] .bg-btn { outline: 2px solid var(--yellow); outline-offset: 2px; }
+  [data-focus="band-cache"] .cache-btn { outline: 2px solid var(--accent); outline-offset: 2px; }
   [data-focus="weather-row"] .weather-row { outline-color: var(--yellow); background: rgba(229, 169, 59, 0.10); }
+  [data-focus="weather-left"] .weather-left { outline: 2px dashed var(--aqua); background: rgba(25, 158, 112, 0.10); border-radius: 6px; }
+  [data-focus="weather-headroom-wrap"] .headroom-wrap { outline: 2px solid var(--magenta); outline-offset: 2px; }
+  [data-focus="weather-right"] .weather-right { outline: 2px dashed var(--orange); background: rgba(217, 89, 38, 0.10); border-radius: 6px; }
   [data-focus="waterline-bleed"] .waterline-bleed { outline: 2px dashed var(--magenta); }
   [data-focus="waterline-track-wrap"] .waterline-track-wrap { outline: 2px dashed var(--accent); background: rgba(57, 135, 229, 0.12); }
 
@@ -482,8 +491,8 @@
     background: var(--surface-2);
     border: 1px solid var(--border);
     display: grid;
-    grid-template-columns: 280px 1fr;
-    gap: 12px;
+    grid-template-columns: minmax(260px, 1fr) minmax(300px, 1.15fr);
+    gap: 14px;
     align-items: start;
   }
   .inspector-card code, .code-preview code {
@@ -493,44 +502,144 @@
     padding: 2px 6px;
     border-radius: 4px;
   }
-  .replay-bar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin-top: 12px;
-  }
-  .replay-status {
+  .ins-desc {
+    margin-top: 8px;
     font-size: 12.5px;
     color: var(--text-secondary);
-    margin-left: 4px;
+  }
+  .ins-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .ins-ctrl-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+  }
+  .ins-ctrl-meta { min-width: 0; }
+  .ins-ctrl-label { font-size: 12.5px; font-weight: 600; color: var(--text-primary); }
+  .ins-ctrl-prop { font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--accent); }
+  .options-divider {
+    width: 100%;
+    height: 1px;
+    background: var(--border);
+    margin: 2px 0;
+  }
+  .replay-status {
+    font-size: 12px;
+    color: var(--text-muted);
   }
 
-  /* Comparison strip for [ X/T | Y/T ] color options */
-  .compare-grid {
+  /* Multi-state stage grid */
+  .gallery-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-    gap: 12px;
-    margin-top: 10px;
+    grid-template-columns: 1fr;
+    gap: 14px;
   }
-  .compare-card {
-    background: var(--surface-2);
+  .gallery-item {
+    background: var(--surface-1);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: 10px;
     padding: 12px;
-    cursor: pointer;
   }
-  .compare-card.active {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 1px var(--accent);
+  .gallery-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
   }
-  .compare-card h3 { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
-  .compare-card p { font-size: 12px; color: var(--text-muted); margin-top: 6px; }
+  .gallery-label span.tag {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-weight: 400;
+    color: var(--text-muted);
+  }
+
+  /* Panes gallery (from tw-mac-demo) */
+  .panes-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+    gap: 14px;
+  }
+  .pane-card {
+    background: var(--card-bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .pane-card-head {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .pane-card-head code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+  .pane-card-body {
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 12.5px;
+  }
+  .pane-subcard {
+    background: rgba(128, 128, 128, 0.10);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .pane-tiles {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .pane-tile {
+    background: rgba(128, 128, 128, 0.10);
+    border-radius: 6px;
+    padding: 6px 8px;
+  }
+  .pane-tile .k { font-size: 11px; color: var(--text-muted); }
+  .pane-tile .v { font-size: 13px; font-weight: 600; }
+  .pane-tile .s { font-size: 11px; color: var(--text-muted); }
+  .pane-row-split {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .pane-legend-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+  }
+  .pane-legend-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
 
   /* Interactive stepper grid */
   .tuner-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
     gap: 10px;
   }
   .tuner-card {
@@ -550,14 +659,34 @@
   }
   .tuner-meta { min-width: 0; }
   .tuner-title {
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 600;
+    color: var(--text-primary);
+  }
+  .tuner-prop {
+    font-size: 11px;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--accent);
+    margin-top: 1px;
   }
   .tuner-sub {
     font-size: 11px;
     color: var(--text-muted);
     margin-top: 2px;
+  }
+  .scope-tag {
+    display: inline-block;
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--surface-3);
+    color: var(--text-secondary);
+    margin-left: 4px;
+    vertical-align: middle;
+  }
+  .scope-tag.inactive {
+    opacity: 0.65;
+    text-decoration: line-through;
   }
   .stepper {
     display: inline-flex;
@@ -650,7 +779,7 @@
   .footer-dl dd { color: var(--text-secondary); }
 
   dialog {
-    width: min(500px, 100% - 26px);
+    width: min(540px, 100% - 26px);
     border: 1px solid var(--border-strong);
     border-radius: 12px;
     padding: 16px 18px;
@@ -665,14 +794,14 @@
     gap: 8px;
     margin-bottom: 10px;
   }
-  .dialog-body { font-size: 13.5px; color: var(--text-secondary); }
+  .dialog-body { font-size: 13px; color: var(--text-secondary); display: flex; flex-direction: column; gap: 10px; }
   .cache-row {
     display: flex;
     flex-wrap: wrap;
     gap: 8px 12px;
     justify-content: space-between;
     align-items: center;
-    padding: 9px 0;
+    padding: 8px 0;
     border-bottom: 1px solid var(--border);
   }
   .cache-row strong { color: var(--text-primary); display: block; }
@@ -684,48 +813,50 @@
   @media (max-width: 680px) {
     .inspector-card { grid-template-columns: 1fr; }
     .footer-dl { grid-template-columns: 1fr; }
+    .gallery-grid { grid-template-columns: 1fr; }
+    .pane-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
 </style>
 </head>
 <body>
-<div class="viz-root" id="root" data-focus="env-row" data-room="medium">
+<div class="viz-root" id="root" data-focus="band-sizer" data-room="medium">
   <div class="shell">
     <div class="topbar">
       <div>
-        <h1>token-weather — Composer Band Design &amp; Spacing Guide</h1>
-        <p>Unified interactive reference combining the composer band design study (Row 1 layout, <code>[ X/T | Y/T ]</code> color options, waterline motion, 0.7.1 translucent forecast-tint <code>&lt;to go&gt;</code> button, panes, and footer) with the live <code>register.ts</code> layer &amp; spacing anatomy.</p>
+        <h1>token-weather — Composer Band, Panes &amp; Spacing Guide</h1>
+        <p>Unified interactive reference integrating the <code>tw-mac-demo</code> multi-state &amp; pane views with the live <code>register.ts</code> layer &amp; spacing anatomy for both <strong>macOS 2.1.295</strong> (<code>token-weather-mac</code>) and <strong>Windows 2.1.330</strong> (<code>token-weather</code>).</p>
       </div>
       <div class="controls">
-        <button class="pill" id="proposedBtn" type="button">Proposed Row 1 (No diff, flush right)</button>
-        <button class="pill" id="currentBtn" type="button">Current 0.6.1 Preview</button>
+        <button class="pill" id="macPresetBtn" type="button">macOS 2.1.295 (Default: 0.5)</button>
+        <button class="pill" id="macClearanceBtn" type="button">macOS Tight (0)</button>
+        <button class="pill" id="winPresetBtn" type="button">Windows 2.1.330 (Row 1 + 2)</button>
         <button class="pill" id="themeBtn" type="button">Switch to Light</button>
       </div>
     </div>
 
     <div class="panel">
       <div class="panel-head">
-        <h2>1. Live Composer Card Preview &amp; Layer Inspector</h2>
-        <span class="status-badge" id="fitBadge">Proposed Row 1 · content fits</span>
+        <h2>1. Live Composer Card Preview &amp; Element Inspector</h2>
+        <span class="status-badge" id="fitBadge">macOS (2.1.295) · 3px bottom clearance above track</span>
       </div>
 
       <div class="options-bar" aria-label="Design controls">
-        <label>Platform
+        <label>Engine
+          <select class="ctrl-select" id="engineMode">
+            <option value="2.1.295">Mac 2.1.295 (numeric Space only)</option>
+            <option value="2.1.330">Windows 2.1.330 (number | 'xs' | 'sm' | 'md')</option>
+          </select>
+        </label>
+        <label>Platform layout
           <select class="ctrl-select" id="platform">
+            <option value="macos">macOS (Row 2 + [ X/T | Y/T ] + Cache)</option>
             <option value="windows">Windows (Row 1 + Row 2)</option>
-            <option value="macos">macOS (Row 2 + Cache)</option>
           </select>
         </label>
-        <label>Row 1 layout
-          <select class="ctrl-select" id="row1Mode">
-            <option value="flush-right">Proposed: No diff, env-actions flushed right</option>
-            <option value="current">Current 0.6.1: env-actions left + env-diff right</option>
-          </select>
-        </label>
-        <label>[ X/T | Y/T ] color
-          <select class="ctrl-select" id="bgColorMode">
-            <option value="bright-dim">Bright / Dim (0.6.1 shipped — variant: secondary)</option>
-            <option value="green-red">Green / Red | Green / Red (Desktop Button overrides color)</option>
-            <option value="active-green">Active green (&gt;0) / Muted total (Desktop Button overrides color)</option>
+        <label>Stage view
+          <select class="ctrl-select" id="stageView">
+            <option value="single">Single card</option>
+            <option value="all4">All 4 states (Default / Working / Alarm / Windows)</option>
           </select>
         </label>
         <label>Sample counts
@@ -750,32 +881,54 @@
           </select>
         </label>
         <button class="pill" id="narrowBtn" type="button" aria-pressed="false">Less room</button>
+        <div class="options-divider"></div>
+        <label>Sample
+          <select class="ctrl-select" id="sampleSelect">
+            <option value="0">Cloudy (146.5k / 512k · 29%)</option>
+            <option value="1" selected>Showers (327.5k / 512k · 64%)</option>
+            <option value="2">Storm (428.9k / 512k · 84%)</option>
+            <option value="3">Compact soon (473.2k / 512k · 92%)</option>
+            <option value="4">Past threshold (481.2k / 512k · 94%)</option>
+          </select>
+        </label>
+        <button class="pill" id="simulateBtn" type="button">Play sample steps</button>
+        <button class="pill" id="advanceBtn" type="button">Next reading</button>
+        <button class="pill" id="resetReplayBtn" type="button">Reset replay</button>
+        <span class="replay-status" id="replayStatus">Matches live Claude for Mac 2.37337.1 Showers state.</span>
       </div>
 
       <div class="legend-bar" id="chips">
-        <button class="layer-chip" type="button" data-layer="band-root" aria-pressed="false" style="--chip-color: var(--accent)"><span class="swatch" style="background: var(--accent)"></span>band-root</button>
-        <button class="layer-chip" type="button" data-layer="band-sizer" aria-pressed="false" style="--chip-color: var(--yellow)"><span class="swatch" style="background: var(--yellow)"></span>band-sizer</button>
-        <button class="layer-chip" type="button" data-layer="band-content" aria-pressed="false" style="--chip-color: var(--aqua)"><span class="swatch" style="background: var(--aqua)"></span>band-content</button>
-        <button class="layer-chip" type="button" data-layer="env-row" aria-pressed="true" style="--chip-color: var(--orange)"><span class="swatch" style="background: var(--orange)"></span>env-row (Row 1)</button>
-        <button class="layer-chip" type="button" data-layer="env-left" aria-pressed="false" style="--chip-color: var(--aqua)"><span class="swatch" style="background: var(--aqua)"></span>env-left</button>
-        <button class="layer-chip" type="button" data-layer="env-actions" aria-pressed="false" style="--chip-color: var(--orange)"><span class="swatch" style="background: var(--orange)"></span>env-actions</button>
-        <button class="layer-chip" type="button" data-layer="env-bg" aria-pressed="false" style="--chip-color: var(--yellow)"><span class="swatch" style="background: var(--yellow)"></span>env-bg ([ X/T | Y/T ])</button>
-        <button class="layer-chip" type="button" data-layer="weather-row" aria-pressed="false" style="--chip-color: var(--yellow)"><span class="swatch" style="background: var(--yellow)"></span>weather-row (Row 2)</button>
-        <button class="layer-chip" type="button" data-layer="waterline-bleed" aria-pressed="false" style="--chip-color: var(--magenta)"><span class="swatch" style="background: var(--magenta)"></span>waterline-bleed</button>
-        <button class="layer-chip" type="button" data-layer="waterline-track-wrap" aria-pressed="false" style="--chip-color: var(--accent)"><span class="swatch" style="background: var(--accent)"></span>waterline-track-wrap</button>
+        <button class="layer-chip" type="button" data-layer="band-root" aria-pressed="false" style="--chip-color: var(--accent)"><span class="swatch" style="background: var(--accent)"></span>Outer Band <span class="chip-key">band-root</span></button>
+        <button class="layer-chip" type="button" data-layer="band-sizer" aria-pressed="true" style="--chip-color: var(--yellow)"><span class="swatch" style="background: var(--yellow)"></span>Height Spacer <span class="chip-key">band-sizer</span></button>
+        <button class="layer-chip" type="button" data-layer="band-content" aria-pressed="false" style="--chip-color: var(--aqua)"><span class="swatch" style="background: var(--aqua)"></span>Rows Overlay <span class="chip-key">band-content</span></button>
+        <button class="layer-chip" type="button" data-layer="env-row" aria-pressed="false" style="--chip-color: var(--orange)"><span class="swatch" style="background: var(--orange)"></span>Row 1: Env Bar <span class="chip-key">env-row</span></button>
+        <button class="layer-chip" type="button" data-layer="env-left" aria-pressed="false" style="--chip-color: var(--aqua)"><span class="swatch" style="background: var(--aqua)"></span>Row 1 Left <span class="chip-key">env-left</span></button>
+        <button class="layer-chip" type="button" data-layer="env-folder" aria-pressed="false" style="--chip-color: var(--aqua)"><span class="swatch" style="background: var(--aqua)"></span>Folder Button <span class="chip-key">env-folder</span></button>
+        <button class="layer-chip" type="button" data-layer="env-branch" aria-pressed="false" style="--chip-color: var(--aqua)"><span class="swatch" style="background: var(--aqua)"></span>Branch Button <span class="chip-key">env-branch</span></button>
+        <button class="layer-chip" type="button" data-layer="env-actions" aria-pressed="false" style="--chip-color: var(--orange)"><span class="swatch" style="background: var(--orange)"></span>Row 1 Actions <span class="chip-key">env-actions</span></button>
+        <button class="layer-chip" type="button" data-layer="env-bg" aria-pressed="false" style="--chip-color: var(--yellow)"><span class="swatch" style="background: var(--yellow)"></span>Tasks Pill <span class="chip-key">env-bg</span></button>
+        <button class="layer-chip" type="button" data-layer="band-cache" aria-pressed="false" style="--chip-color: var(--accent)"><span class="swatch" style="background: var(--accent)"></span>Cache Pill <span class="chip-key">band-cache</span></button>
+        <button class="layer-chip" type="button" data-layer="weather-row" aria-pressed="false" style="--chip-color: var(--yellow)"><span class="swatch" style="background: var(--yellow)"></span>Row 2: Weather Bar <span class="chip-key">weather-row</span></button>
+        <button class="layer-chip" type="button" data-layer="weather-left" aria-pressed="false" style="--chip-color: var(--aqua)"><span class="swatch" style="background: var(--aqua)"></span>Row 2 Left <span class="chip-key">weather-left</span></button>
+        <button class="layer-chip" type="button" data-layer="weather-headroom-wrap" aria-pressed="false" style="--chip-color: var(--magenta)"><span class="swatch" style="background: var(--magenta)"></span>Headroom Pill <span class="chip-key">weather-headroom-wrap</span></button>
+        <button class="layer-chip" type="button" data-layer="weather-right" aria-pressed="false" style="--chip-color: var(--orange)"><span class="swatch" style="background: var(--orange)"></span>Row 2 Right <span class="chip-key">weather-right</span></button>
+        <button class="layer-chip" type="button" data-layer="weather-actions" aria-pressed="false" style="--chip-color: var(--orange)"><span class="swatch" style="background: var(--orange)"></span>Row 2 Actions <span class="chip-key">weather-actions</span></button>
+        <button class="layer-chip" type="button" data-layer="waterline-bleed" aria-pressed="false" style="--chip-color: var(--magenta)"><span class="swatch" style="background: var(--magenta)"></span>Forecast Wash <span class="chip-key">waterline-bleed</span></button>
+        <button class="layer-chip" type="button" data-layer="waterline-track-wrap" aria-pressed="false" style="--chip-color: var(--accent)"><span class="swatch" style="background: var(--accent)"></span>2px Track + Tick <span class="chip-key">waterline-track-wrap</span></button>
       </div>
 
       <div class="stage">
-        <div class="scene">
+        <div class="scene" id="singleScene">
           <div class="host-card">
-            <span class="host-tag">Desktop outer card (click folder, branch, [ X/T | Y/T ], Cache, or headroom to preview panes)</span>
-            <div class="band-root hl-box" id="bandRoot" data-platform="windows" data-working="false" data-motion="both">
+            <span class="host-tag">Desktop outer card (click folder, branch, [ X/T | Y/T ], Cache, or &lt;to go&gt; to preview panes)</span>
+            <div class="band-root hl-box" id="bandRoot" data-platform="macos" data-working="false" data-motion="both">
               <div class="band-sizer" id="bandSizer">
                 <div class="sizer-line-1"></div>
                 <div class="sizer-line-2"></div>
               </div>
               <div class="waterline-bleed" id="waterlineBleed">
                 <div class="waterline-tint" id="waterlineTint"></div>
+                <div class="waterline-rest"></div>
               </div>
               <div class="waterline-track-wrap" id="waterlineTrackWrap">
                 <div class="track-bar">
@@ -785,33 +938,32 @@
                 </div>
               </div>
               <div class="band-content hl-box" id="bandContent">
-                <div class="env-row hl-box flush-right" id="envRow">
+                <div class="env-row hl-box" id="envRow">
                   <div class="env-left hl-box" id="envLeft">
-                    <button class="plain-btn folder-btn" id="folderBtn" type="button" title="Copy full project root path">📁&nbsp;&nbsp;feat-layout-polish</button>
+                    <button class="plain-btn folder-btn" id="folderBtn" type="button" title="Copy full project root path">📁&nbsp;&nbsp;token-weather</button>
                     <span style="color: var(--text-muted);">·</span>
-                    <button class="plain-btn" id="branchBtn" type="button" title="Copy full branch name">
+                    <button class="plain-btn branch-btn" id="branchBtn" type="button" title="Copy full branch name">
                       <svg class="branch-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M4 11V5m0 5c0-3 7 0 7-5"/><circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="11" cy="3.5" r="1.5"/></svg>
-                      <span>feat/layout-polish</span>
+                      <span>feat/mac-compat</span>
                     </button>
                   </div>
                   <div class="env-actions hl-box" id="envActions">
-                    <button class="native-btn" id="bgBtn" type="button" title="Open Background tasks pane"></button>
-                    <button class="native-btn" id="cacheBtn" type="button" title="Open Cache pane (includes Band layout Select)">Cache</button>
-                  </div>
-                  <div class="env-diff-wrap hidden" id="envDiffWrap">
-                    <span style="color: var(--diff-add); font-size: 12px;">+1284</span>
-                    <span style="color: var(--diff-del); font-size: 12px;">−91</span>
+                    <button class="native-btn bg-btn" id="bgBtn" type="button" title="Open Background tasks pane"></button>
+                    <button class="native-btn cache-btn" id="cacheBtn" type="button" title="Open Cache pane (includes Band layout Select)">Cache</button>
                   </div>
                 </div>
                 <div class="weather-row hl-box" id="weatherRow">
-                  <div class="weather-left">
-                    <span id="forecastLabel" style="font-weight: 600;">☁&nbsp;&nbsp;Cloudy</span>
-                    <span id="quantityLabel">146.5k / 512k (29%)</span>
+                  <div class="weather-left hl-box" id="weatherLeft">
+                    <span id="forecastLabel" style="font-weight: 600;">☂&nbsp;&nbsp;Showers</span>
+                    <span id="quantityLabel">327.5k / 512k (64%)</span>
                     <span style="color: var(--text-muted);">·</span>
-                    <button class="headroom" id="headroomBtn" type="button">332.5k (64.9%) to go</button>
+                    <span class="headroom-wrap hl-box" id="headroomWrap">
+                      <button class="headroom" id="headroomBtn" type="button">151.5k (29.6%) to go</button>
+                    </span>
                   </div>
-                  <div class="weather-right" id="weatherRight">
+                  <div class="weather-right hl-box" id="weatherRight">
                     <span id="telemetryText">4 calls / cache 1.5M / 97% · 40 tok/s</span>
+                    <div class="weather-actions hl-box" id="weatherActions"></div>
                   </div>
                 </div>
               </div>
@@ -822,77 +974,31 @@
             <span>↵</span>
           </div>
           <div class="footer-mock">
-            <span id="footerPreview">unarmed · session 4.7M, 96% hit</span>
+            <span id="footerPreview">token-weather-mac unarmed · session 4.7M, 96% hit</span>
             <span class="host">Fable 5 &nbsp;Extra &nbsp;Bypass permissions</span>
           </div>
         </div>
-      </div>
-
-      <div class="replay-bar">
-        <button class="pill" id="simulateBtn" type="button">Play sample steps</button>
-        <button class="pill" id="advanceBtn" type="button">Next reading</button>
-        <button class="pill" id="resetReplayBtn" type="button">Reset replay</button>
-        <label style="font-size: 12.5px; color: var(--text-secondary);">Sample
-          <select class="ctrl-select" id="sampleSelect">
-            <option value="0">Cloudy (146.5k / 512k)</option>
-            <option value="1">Showers (280k / 512k)</option>
-            <option value="2">Storm (428.9k / 512k)</option>
-            <option value="3">Compact soon (473.2k / 512k)</option>
-            <option value="4">Past threshold (481.2k / 512k)</option>
-          </select>
-        </label>
-        <span class="replay-status" id="replayStatus">Last completed turn shown.</span>
+        <div class="scene gallery-grid" id="galleryGrid" hidden></div>
       </div>
 
       <div class="inspector-card" id="inspector">
         <div>
-          <strong id="insName">env-row (Row 1)</strong><br>
+          <strong id="insName">Invisible Height Spacer (band-sizer)</strong><br>
           <code id="insProps"></code>
+          <div class="ins-desc" id="insDesc"></div>
         </div>
-        <div id="insDesc"></div>
+        <div class="ins-controls" id="insControls"></div>
       </div>
     </div>
 
     <div class="panel">
       <div class="panel-head">
-        <h2>2. Side-by-Side Comparison: <code>[ X/T | Y/T ]</code> Color Options (Click to Apply Above)</h2>
-        <span style="font-size: 12px; color: var(--text-muted);">Desktop's secondary button renders <code>weight: 'bold'</code> at nearly the same stroke width as regular text, so color contrast carries the distinction.</span>
+        <h2>2. All Spacing Controls (<code>−</code> / <code>+</code>) &amp; Live <code>register.ts</code> Props</h2>
+        <span style="font-size: 12px; color: var(--text-muted);">Synced 1:1 with the Element Inspector above; each control names the exact edge/gap it moves.</span>
       </div>
-      <div class="compare-grid" id="compareGrid">
-        <div class="compare-card active" data-bg-mode="green-red">
-          <h3>Option A — Green / Red | Green / Red</h3>
-          <div>
-            <button class="native-btn" type="button">&nbsp;<span class="bg-green">0</span><span class="bg-red">/1</span><span class="bg-sep"> | </span><span class="bg-green">1</span><span class="bg-red">/1</span>&nbsp;</button>
-            &nbsp;
-            <button class="native-btn" type="button">&nbsp;<span class="bg-green">2</span><span class="bg-red">/2</span><span class="bg-sep"> | </span><span class="bg-green">1</span><span class="bg-red">/4</span>&nbsp;</button>
-          </div>
-          <p>Uses <code>#ace0b6</code> (green) for live counts and <code>#f4a8b0</code> (red) for turn totals, matching the palette previously used by diff counts.</p>
-        </div>
-        <div class="compare-card" data-bg-mode="active-green">
-          <h3>Option B — Active Green (&gt;0) / Muted Total</h3>
-          <div>
-            <button class="native-btn" type="button">&nbsp;<span class="bg-live">0</span><span class="bg-den">/1</span><span class="bg-sep"> | </span><span class="bg-green">1</span><span class="bg-den">/1</span>&nbsp;</button>
-            &nbsp;
-            <button class="native-btn" type="button">&nbsp;<span class="bg-green">2</span><span class="bg-den">/2</span><span class="bg-sep"> | </span><span class="bg-green">1</span><span class="bg-den">/4</span>&nbsp;</button>
-          </div>
-          <p>Live count turns <code>#ace0b6</code> green only when <code>&gt; 0</code> (active work running), stays neutral white at <code>0</code>, and keeps <code>/T</code> dimmed.</p>
-        </div>
-        <div class="compare-card" data-bg-mode="bright-dim">
-          <h3>Option C — Bright / Dim (Current 0.6.1)</h3>
-          <div>
-            <button class="native-btn" type="button">&nbsp;<span class="bg-live">0</span><span class="bg-den">/1</span><span class="bg-sep"> | </span><span class="bg-live">1</span><span class="bg-den">/1</span>&nbsp;</button>
-            &nbsp;
-            <button class="native-btn" type="button">&nbsp;<span class="bg-live">2</span><span class="bg-den">/2</span><span class="bg-sep"> | </span><span class="bg-live">1</span><span class="bg-den">/4</span>&nbsp;</button>
-          </div>
-          <p>Current <code>0.6.1</code> preview: live counts in bright primary text, <code>/T</code> denominators in <code>dimColor: true, weight: 'regular'</code>.</p>
-        </div>
-      </div>
-    </div>
-
-    <div class="panel">
-      <div class="panel-head">
-        <h2>3. Interactive Spacing Controls (<code>−</code> / <code>+</code>) &amp; Live <code>register.ts</code> Props</h2>
-        <span style="font-size: 12px; color: var(--text-muted);">Adjusting any control highlights its layer above and updates the live JSX props below.</span>
+      <div class="note-box" style="margin-bottom: 12px;">
+        <h3>Why <code>band-sizer.paddingBottom</code> vs <code>band-sizer.gap</code> matters under <code>[Cache]</code></h3>
+        <p><strong><code>band-sizer.gap</code></strong> only inserts space <em>between</em> flex children (Row 1 and Row 2). On macOS default (<code>layout=macOS</code>), Row 1 is omitted so <code>band-sizer</code> has only <strong>1 child</strong> — changing <code>band-sizer.gap</code> changes <strong>0px</strong> on macOS (and <code>2.1.295</code> refuses string tokens like <code>'xs'</code>/<code>'sm'</code>). <strong><code>band-sizer.paddingBottom</code></strong> adds clearance <strong>below Row 2 (under <code>[ X/T | Y/T ]</code> and <code>[Cache]</code>) above the 2px waterline track</strong> on both macOS and Windows.</p>
       </div>
       <div class="tuner-grid" id="tunerGrid"></div>
       <div class="code-preview" id="codePreview"></div>
@@ -900,87 +1006,137 @@
 
     <div class="panel">
       <div class="panel-head">
-        <h2>4. Layer Reference, <code>Space</code> Rules &amp; Footer States</h2>
+        <h2>3. Interactive Panes Gallery (<code>tw-context</code>, <code>tw-background</code>, <code>tw-cache</code>)</h2>
+        <span style="font-size: 12px; color: var(--text-muted);">Full visual panes from <code>tw-mac-demo</code>; switching <code>Band layout</code> in <code>Cache</code> updates Section 1 live.</span>
+      </div>
+      <div class="panes-grid" id="panesGrid"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>4. Complete Element Reference, Engine <code>Space</code> Rules &amp; Footer States</h2>
       </div>
       <div class="grid-2" style="margin-bottom: 14px;">
         <div class="note-box">
-          <h3>Allowed <code>Space</code> values (<code>claude-code.d.ts</code>)</h3>
-          <p><code>type Space = number | 'xs' | 'sm' | 'md' | 'lg' | 'xl'</code><br>There is <strong>no <code>'xxs'</code></strong>. Passing any string outside those five fails tree validation and causes Desktop to drop the entire band.</p>
+          <h3>Engine <code>Space</code> rules: <code>2.1.295</code> (Mac) vs <code>2.1.330</code> (Windows)</h3>
+          <p><strong>Mac <code>2.1.295</code>:</strong> <code>Box.gap</code>, <code>paddingTop</code>, <code>paddingBottom</code>, <code>marginTop</code> accept <strong>finite numbers only</strong> (<code>0</code>, <code>0.5</code>, <code>1</code>, …). Passing <code>'xs'</code> or <code>'sm'</code> fails runtime validation.<br><strong>Windows <code>2.1.330</code>:</strong> accepts <code>number | 'xs' | 'sm' | 'md' | 'lg' | 'xl'</code> (no <code>'xxs'</code>).</p>
         </div>
         <div class="note-box">
-          <h3>Why <code>'xs'</code> looks bigger in Desktop than Terminal</h3>
-          <p>In Terminal, <code>'xs'</code> rounds down to <code>0</code> rows. In Desktop, <code>'xs'</code> maps to Desktop's smallest CSS spacing step (~6–8px). Using <code>0</code> (or omitting <code>gap</code> / <code>paddingTop</code> / <code>paddingBottom</code>) removes that step completely.</p>
+          <h3>Why <code>band-sizer</code> vs <code>band-content</code> controls look similar</h3>
+          <p><code>band-content</code> is <code>position: 'absolute', top: 0</code>, so adding height to <code>band-sizer</code> (<code>paddingTop</code>, <code>paddingBottom</code>, or 2-row <code>gap</code>) grows the card downward at the bottom edge, whereas <code>band-content.paddingTop</code> pushes visible text down and <code>band-content.gap</code> pushes Row 2 down from Row 1.</p>
         </div>
       </div>
       <table>
         <thead>
           <tr>
-            <th>Layer / Key</th>
+            <th>Specific Name &amp; Key</th>
             <th>Role</th>
-            <th>Props (Current 0.6.1 vs Proposed)</th>
+            <th>Props (<code>token-weather-mac</code> 2.1.295 vs <code>token-weather</code> 2.1.330)</th>
             <th>Notes</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td><code>band-root</code></td>
-            <td>Outer plugin container</td>
+            <td><strong>Outer Band Container</strong><br><code>band-root</code></td>
+            <td>Root container returned by <code>AbovePrompt</code></td>
             <td><code>position: 'relative'</code>, <code>flexDirection: 'column'</code></td>
-            <td>Anchors the absolute bleed, track, and content layers.</td>
+            <td>Anchors the absolute wash, track, and content layers around <code>band-sizer</code>.</td>
           </tr>
           <tr>
-            <td><code>band-sizer</code></td>
-            <td>Flow height reservation</td>
-            <td><code>paddingX: 0</code>, <code>paddingBottom: 0</code>, <code>gap: 'xs'</code></td>
-            <td>Uses <code>desktopCells</code> proportional width estimation so <code>▲ +13.5k</code> does not reserve a phantom 2nd weather line.</td>
+            <td><strong>Invisible Height Spacer</strong><br><code>band-sizer</code></td>
+            <td>Normal-flow height reservation</td>
+            <td>Mac: <code>paddingX: 0, paddingBottom: 0.5, gap: 0</code><br>Win: <code>paddingX: 0, paddingBottom: 0, gap: 'xs'</code></td>
+            <td>Uses <code>desktopCells</code> width estimate. <code>paddingBottom: 0.5</code> adds clearance under <code>[ X/T | Y/T ]</code> and <code>[Cache]</code> above the track.</td>
           </tr>
           <tr>
-            <td><code>band-content</code></td>
-            <td>Interactive Row 1 + Row 2</td>
-            <td><code>position: 'absolute'</code>, <code>top: 0, left: 0, right: 0</code>, <code>paddingX: 0</code>, <code>gap: 'xs'</code></td>
-            <td>Sits last in DOM order so buttons stay clickable above <code>waterline-bleed</code>.</td>
+            <td><strong>Visible Rows Overlay</strong><br><code>band-content</code></td>
+            <td>Absolute interactive Row 1 + Row 2</td>
+            <td>Mac: <code>position: 'absolute', top: 0, left: 0, right: 0, paddingX: 0, gap: 0</code><br>Win: <code>gap: 'xs'</code></td>
+            <td>Placed last in DOM order so buttons stay clickable above <code>waterline-bleed</code>.</td>
           </tr>
           <tr>
-            <td><code>env-row</code></td>
-            <td>Row 1 container</td>
-            <td>Current: <code>justifyContent: 'flex-start', columnGap: 10</code><br>Proposed: <code>justifyContent: 'space-between', columnGap: 10</code></td>
-            <td>Proposed removes <code>env-diff-wrap</code> and flushes <code>env-actions</code> to the right edge of Row 1.</td>
+            <td><strong>Row 1: Environment Bar</strong><br><code>env-row</code></td>
+            <td>Folder/branch + actions row</td>
+            <td><code>justifyContent: 'space-between', columnGap: 10</code></td>
+            <td>Omitted on macOS default (<code>Auto</code>); shown when <code>environmentRow: 'show'</code> or Windows.</td>
           </tr>
           <tr>
-            <td><code>env-folder</code></td>
-            <td>Folder copy button</td>
+            <td><strong>Row 1 Left Group</strong><br><code>env-left</code></td>
+            <td>Holds <code>env-folder</code> + separator + <code>env-branch</code></td>
+            <td><code>flexDirection: 'row', flexWrap: 'nowrap', flexShrink: 1, minWidth: 0</code></td>
+            <td>Truncates folder/branch cleanly on narrow panes without wrapping.</td>
+          </tr>
+          <tr>
+            <td><strong>Folder Copy Button</strong><br><code>env-folder</code></td>
+            <td>Copies full project root path</td>
             <td><code>plain: true, dimColor: true</code> inside <code>marginLeft: -1</code> (Desktop)</td>
-            <td>Compensates for Desktop plain button padding so <code>📁</code> aligns flush with <code>☁</code>.</td>
+            <td>Negative 1-cell left margin aligns <code>📁</code> flush with <code>☂</code> below.</td>
           </tr>
           <tr>
-            <td><code>env-actions</code></td>
-            <td><code>[ X/T | Y/T ]</code> + <code>Cache</code></td>
-            <td><code>gap: 1</code>, <code>alignItems: 'center'</code></td>
-            <td>Holds <code>env-bg</code> and <code>band-cache</code> (moves to end of Row 2 on macOS).</td>
+            <td><strong>Branch SVG + Copy Button</strong><br><code>env-branch</code></td>
+            <td>Copies branch name or detached rev</td>
+            <td><code>Svg</code> (14×14) + <code>Button</code> (<code>plain: true, dimColor: true</code>)</td>
+            <td>Reads from <code>$.session.repo()</code> + <code>$.session.root()</code> <code>.git/HEAD</code>.</td>
           </tr>
           <tr>
-            <td><code>env-diff-wrap</code></td>
-            <td><code>+added −removed</code></td>
-            <td>Current: right-aligned diff counts<br>Proposed: <strong>removed</strong></td>
-            <td>Redundant with Claude Desktop's built-in diff indicator; removing it also eliminates <code>$.vcs.diff</code> / <code>git diff</code> calls.</td>
+            <td><strong>Row 1 Actions Cluster</strong><br><code>env-actions</code></td>
+            <td>Holds <code>env-bg</code> + <code>band-cache</code></td>
+            <td><code>flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: 1</code></td>
+            <td>Flushed right on Row 1 when Row 1 is shown.</td>
           </tr>
           <tr>
-            <td><code>weather-row</code></td>
-            <td>Row 2 (weather vs telemetry)</td>
-            <td><code>columnGap: 2</code>, <code>justifyContent: 'space-between'</code></td>
-            <td>Forecast/fill/spark/trend/headroom left; turn telemetry (+ <code>Cache</code> on macOS) right.</td>
+            <td><strong>Background Tasks Pill</strong><br><code>env-bg</code></td>
+            <td><code>[ X/T | Y/T ]</code> live/turn counter</td>
+            <td><code>variant: 'secondary'</code>, bold live counts / dim totals</td>
+            <td>Sits in <code>env-actions</code> on Windows, or in <code>weather-actions</code> beside <code>Cache</code> on macOS. Opens <code>tw-background</code>.</td>
           </tr>
           <tr>
-            <td><code>waterline-bleed</code></td>
-            <td>Full-bleed background tint</td>
-            <td><code>position: 'absolute'</code>, <code>top/bottom/left/right: -1</code></td>
-            <td>Negative 1-cell offsets reach past Desktop's outer card padding to the card border.</td>
+            <td><strong>Cache Pane Pill</strong><br><code>band-cache</code></td>
+            <td><code>Cache</code> button</td>
+            <td><code>variant: 'secondary'</code></td>
+            <td>Sits in <code>env-actions</code> on Windows, or in <code>weather-actions</code> at the end of Row 2 on macOS.</td>
           </tr>
           <tr>
-            <td><code>waterline-track-wrap</code></td>
-            <td>Bottom progress bar + tick</td>
-            <td><code>position: 'absolute'</code>, <code>bottom: -1, left: -1, right: -1</code>, <code>Svg height: 20</code> (<code>y="3" height="17"</code> → 3px visible bar)</td>
-            <td>Pins the 3px progress bar and white compaction tick flush along the bottom border.</td>
+            <td><strong>Row 2: Weather Bar</strong><br><code>weather-row</code></td>
+            <td>Weather left + telemetry right</td>
+            <td><code>flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 2</code></td>
+            <td>Always shown on both macOS and Windows.</td>
+          </tr>
+          <tr>
+            <td><strong>Row 2 Left Group</strong><br><code>weather-left</code></td>
+            <td>Forecast icon/word + fill + headroom</td>
+            <td><code>flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center'</code></td>
+            <td>Trend arrow &amp; 12-turn sparkline live inside <code>tw-context</code> (not Row 2).</td>
+          </tr>
+          <tr>
+            <td><strong>Headroom Pill Wrapper</strong><br><code>weather-headroom-wrap</code></td>
+            <td>Translucent forecast-tint <code>&lt;to go&gt;</code> pill</td>
+            <td><code>backgroundColor: f.wash</code>, <code>hover: { backgroundColor: 'rgba(128, 128, 128, 0.22)' }</code></td>
+            <td>Wraps <code>weather-headroom</code> button (native ~4px padX); opens <code>tw-context</code> pane.</td>
+          </tr>
+          <tr>
+            <td><strong>Row 2 Right Group</strong><br><code>weather-right</code></td>
+            <td>Turn cache telemetry + speed + macOS actions</td>
+            <td><code>flexDirection: 'row', flexWrap: 'wrap', flexGrow: 1, justifyContent: 'flex-end'</code></td>
+            <td>Appends <code>dim('  ')</code> + <code>weather-actions</code> when Row 1 is omitted.</td>
+          </tr>
+          <tr>
+            <td><strong>Row 2 Actions Cluster</strong><br><code>weather-actions</code></td>
+            <td>Holds <code>env-bg</code> + <code>band-cache</code> on macOS</td>
+            <td><code>flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: 1</code></td>
+            <td>Rendered at the end of <code>weather-right</code> when Row 1 is omitted (macOS or unknown root).</td>
+          </tr>
+          <tr>
+            <td><strong>Full-Bleed Forecast Wash</strong><br><code>waterline-bleed</code></td>
+            <td><code>waterline-tint</code> + <code>waterline-rest</code></td>
+            <td><code>position: 'absolute', top/bottom/left/right: -1</code>, <code>flexGrow: usedW : 1000-usedW</code></td>
+            <td>Matches the bottom track fill edge pixel-for-pixel.</td>
+          </tr>
+          <tr>
+            <td><strong>Bottom 2px Track + Tick</strong><br><code>waterline-track-wrap</code></td>
+            <td>Progress bar + white compaction tick</td>
+            <td><code>position: 'absolute', bottom: -1, left: -1, right: -1</code>, <code>Svg height: 20</code> (<code>y="4" height="16"</code>)</td>
+            <td>2px visible bar along the bottom border; pulses &amp; sweeps while working.</td>
           </tr>
         </tbody>
       </table>
@@ -1005,94 +1161,142 @@
 </dialog>
 
 <script>
-  const SPACE_STEPS = [0, 'xs', 'sm', 'md'];
-  const SPACE_PX = { 0: 0, xs: 8, sm: 12, md: 16 };
+  const SPACE_STEPS_295 = [0, 0.5, 1, 2];
+  const SPACE_STEPS_330 = [0, 'xs', 'sm', 'md'];
+  const SPACE_PX = { 0: 0, 0.5: 4, 1: 8, 2: 16, xs: 8, sm: 12, md: 16 };
   const CELL_X = 8;
   const CELL_Y = 6;
 
-  const DEFAULTS = {
+  const DEFAULTS_MAC = {
+    engineMode: '2.1.295',
+    platform: 'macos',
     sizerPaddingTop: 0,
-    sizerPaddingBottom: 0,
-    sizerGap: 'xs',
+    sizerPaddingBottom: 0.5,
+    sizerGap: 0,
     contentPaddingTop: 0,
     contentPaddingX: 0,
-    contentGap: 'xs',
+    contentGap: 0,
     envColumnGap: 10,
     envActionsGap: 1,
     weatherColumnGap: 2,
+    weatherLeftGap: 7,
+    weatherRightGap: 8,
+    headroomPadX: 4,
     bleedInset: -1,
     trackBottom: -1,
-    fillPct: 29,
+    fillPct: 64,
+  };
+
+  const DEFAULTS_WIN = {
+    ...DEFAULTS_MAC,
+    engineMode: '2.1.330',
+    platform: 'windows',
+    sizerPaddingBottom: 0,
+    sizerGap: 'xs',
+    contentGap: 'xs',
   };
 
   const CONTROLS = [
-    { key: 'sizerPaddingTop', layer: 'band-sizer', label: 'band-sizer.paddingTop', sub: 'Top air reserved in flow', steps: SPACE_STEPS },
-    { key: 'sizerPaddingBottom', layer: 'band-sizer', label: 'band-sizer.paddingBottom', sub: 'Bottom clearance above track', steps: SPACE_STEPS },
-    { key: 'sizerGap', layer: 'band-sizer', label: 'band-sizer.gap', sub: 'Flow gap between row placeholders', steps: SPACE_STEPS },
-    { key: 'contentPaddingTop', layer: 'band-content', label: 'band-content.paddingTop', sub: 'Pushes Row 1 + Row 2 down inside card', steps: SPACE_STEPS },
-    { key: 'contentPaddingX', layer: 'band-content', label: 'band-content.paddingX', sub: 'Left/right inset in cells (1 cell ≈ 8px)', steps: [0, 1, 2, 3] },
-    { key: 'contentGap', layer: 'band-content', label: 'band-content.gap', sub: 'Vertical gap between Row 1 and Row 2', steps: SPACE_STEPS },
-    { key: 'envColumnGap', layer: 'env-row', label: 'env-row.columnGap', sub: 'Min gap between env-left and env-actions (cells)', steps: [0, 2, 4, 5, 6, 8, 10, 12] },
-    { key: 'envActionsGap', layer: 'env-actions', label: 'env-actions.gap', sub: 'Gap between [ X/T | Y/T ] and Cache (cells)', steps: [0, 1, 2, 3] },
-    { key: 'weatherColumnGap', layer: 'weather-row', label: 'weather-row.columnGap', sub: 'Min gap between weather and telemetry (cells)', steps: [0, 1, 2, 3, 4] },
-    { key: 'bleedInset', layer: 'waterline-bleed', label: 'waterline-bleed inset', sub: 'top/bottom/left/right offset in cells (-1 = card edge)', steps: [-2, -1, 0, 1] },
-    { key: 'trackBottom', layer: 'waterline-track-wrap', label: 'waterline-track-wrap.bottom', sub: 'Bottom offset in cells (-1 = flush on border)', steps: [-2, -1, 0, 1] },
-    { key: 'fillPct', layer: 'waterline-bleed', label: 'Context fill %', sub: 'Moves tint edge and bottom track together', steps: [0, 15, 29, 45, 60, 75, 90, 100] },
+    { key: 'sizerPaddingBottom', layer: 'band-sizer', label: 'Bottom clearance under [ X/T | Y/T ] & [Cache] above track', prop: 'band-sizer.paddingBottom', sub: 'Adds space below Row 2 above the 2px waterline track', scope: 'both', type: 'space' },
+    { key: 'sizerPaddingTop', layer: 'band-sizer', label: 'Invisible spacer top height reserve', prop: 'band-sizer.paddingTop', sub: 'Adds card height at bottom without moving text down', scope: 'both', type: 'space' },
+    { key: 'sizerGap', layer: 'band-sizer', label: 'Spacer Row 1 ↔ Row 2 height gap', prop: 'band-sizer.gap', sub: 'Only applies between 2 rows (0px effect on macOS 1-row)', scope: '2row', type: 'space' },
+    { key: 'contentPaddingTop', layer: 'band-content', label: 'Top inner padding above visible rows', prop: 'band-content.paddingTop', sub: 'Pushes visible Row 1 / Row 2 text & buttons downward', scope: 'both', type: 'space' },
+    { key: 'contentPaddingX', layer: 'band-content', label: 'Left/right inner inset of visible rows', prop: 'band-content.paddingX', sub: 'Horizontal inset in cells (1 cell ≈ 8px)', scope: 'both', steps: [0, 1, 2, 3] },
+    { key: 'contentGap', layer: 'band-content', label: 'Visible Row 1 ↔ Row 2 vertical gap', prop: 'band-content.gap', sub: 'Pushes Row 2 down from Row 1 (0px effect on macOS 1-row)', scope: '2row', type: 'space' },
+    { key: 'envColumnGap', layer: 'env-row', label: 'Row 1 min gap: Folder/Branch ↔ Actions', prop: 'env-row.columnGap', sub: 'Minimum gap between env-left and env-actions (cells)', scope: '2row', steps: [0, 2, 4, 6, 8, 10, 12] },
+    { key: 'envActionsGap', layer: 'weather-actions', label: 'Actions gap: [ X/T | Y/T ] ↔ Cache', prop: 'env-actions.gap / weather-actions.gap', sub: 'Gap between env-bg and band-cache on Row 1 (Win) or Row 2 (macOS)', scope: 'both', steps: [0, 1, 2, 3] },
+    { key: 'weatherColumnGap', layer: 'weather-row', label: 'Row 2 min gap: Weather ↔ Telemetry', prop: 'weather-row.columnGap', sub: 'Minimum gap between weather-left and weather-right (cells)', scope: 'both', steps: [0, 1, 2, 3, 4] },
+    { key: 'weatherLeftGap', layer: 'weather-left', label: 'Row 2 left item spacing (px)', prop: 'weather-left (· separators)', sub: 'Visual spacing between forecast, fill, and headroom pill', scope: 'both', steps: [4, 7, 10, 14] },
+    { key: 'weatherRightGap', layer: 'weather-right', label: 'Row 2 right gap: Telemetry ↔ macOS Actions (px)', prop: 'weather-right (dim("  ") spacer)', sub: 'Gap before weather-actions ([ X/T | Y/T ] + Cache) when Row 1 is omitted', scope: '1row', steps: [4, 8, 12, 16] },
+    { key: 'headroomPadX', layer: 'weather-headroom-wrap', label: 'Headroom <to go> pill horizontal padding (px)', prop: 'weather-headroom-wrap / Button', sub: 'Simulated Desktop plain Button horizontal padding (native ≈ 4px)', scope: 'both', steps: [2, 4, 6, 10] },
+    { key: 'bleedInset', layer: 'waterline-bleed', label: 'Full-bleed forecast wash edge inset', prop: 'waterline-bleed.{top,bottom,left,right}', sub: 'Negative cell offset reaching outer card border (-1 = flush)', scope: 'both', steps: [-2, -1, 0, 1] },
+    { key: 'trackBottom', layer: 'waterline-track-wrap', label: 'Bottom 2px waterline track vertical offset', prop: 'waterline-track-wrap.bottom', sub: 'Bottom offset in cells (-1 = flush on card border)', scope: 'both', steps: [-2, -1, 0, 1] },
+    { key: 'fillPct', layer: 'waterline-bleed', label: 'Context fill % (wash + track)', prop: 'waterline-tint.flexGrow / track fill', sub: 'Moves forecast wash edge and bottom track together', scope: 'both', steps: [0, 29, 55, 64, 84, 92, 100] },
   ];
 
   const SAMPLES = [
-    { tokens: 146500, pct: 29, icon: '☁', word: 'Cloudy', ink: '#a5dbe8', wash: 'rgba(36, 54, 59, 0.55)', mark: '#78bccd', spark: '▂▃▄', trend: '▲ +13.5k', trendColor: '#edca8d', toGo: '332.5k (64.9%) to go' },
-    { tokens: 280000, pct: 55, icon: '☂', word: 'Showers', ink: '#abc9fa', wash: 'rgba(39, 53, 74, 0.55)', mark: '#7ca7e9', spark: '▃▄▅', trend: '▲ +24.1k', trendColor: '#edca8d', toGo: '199k (38.9%) to go' },
-    { tokens: 428900, pct: 84, icon: '☇', word: 'Storm', ink: '#f0b0d4', wash: 'rgba(59, 44, 58, 0.55)', mark: '#d587ba', spark: '▅▆▇', trend: '▲ +36.9k', trendColor: '#edca8d', toGo: '50.1k (9.8%) to go' },
-    { tokens: 473200, pct: 92, icon: '↯', word: 'Compact soon', ink: '#f6b2ad', wash: 'rgba(64, 46, 46, 0.55)', mark: '#df8e86', spark: '▆▇█', trend: '▲ +25.2k', trendColor: '#edca8d', toGo: '5.8k (1.1%) to go' },
-    { tokens: 481200, pct: 94, icon: '↯', word: 'Compact soon', ink: '#f6b2ad', wash: 'rgba(64, 46, 46, 0.55)', mark: '#df8e86', spark: '▇██', trend: '▲ +8.0k', trendColor: '#edca8d', toGo: 'compact due' },
+    { tokens: 146500, pct: 29, icon: '☁', word: 'Cloudy', ink: '#a5dbe8', wash: 'rgba(120, 188, 205, 0.10)', mark: '#78bccd', trend: '▲ +13.5k', toGo: '332.5k (64.9%) to go' },
+    { tokens: 327500, pct: 64, icon: '☂', word: 'Showers', ink: '#abc9fa', wash: 'rgba(124, 167, 233, 0.11)', mark: '#7ca7e9', trend: '▲ +24.1k', toGo: '151.5k (29.6%) to go' },
+    { tokens: 428900, pct: 84, icon: '☇', word: 'Storm', ink: '#f0b0d4', wash: 'rgba(213, 135, 186, 0.11)', mark: '#d587ba', trend: '▲ +36.9k', toGo: '50.1k (9.8%) to go' },
+    { tokens: 473200, pct: 92, icon: '↯', word: 'Compact soon', ink: '#f6b2ad', wash: 'rgba(223, 142, 134, 0.12)', mark: '#df8e86', trend: '▲ +25.2k', toGo: '5.8k (1.1%) to go' },
+    { tokens: 481200, pct: 94, icon: '↯', word: 'Compact soon', ink: '#f6b2ad', wash: 'rgba(223, 142, 134, 0.12)', mark: '#df8e86', trend: '▲ +8.0k', toGo: 'compact due' },
   ];
 
   const FOOTER_CASES = [
-    ['Off (unarmed)', 'unarmed · session 4.7M, 96% hit'],
-    ['Armed, scheduled', 'on · ends 7:00pm · ping at 1:50pm · session 4.7M, 96% hit'],
-    ['Armed, after a hit', 'on · ends 7:00pm · ping at 2:40pm (held 50m) · session 4.7M, 96% hit'],
-    ['Cold-write notice', 'cold write 200.5k · $0.00 · unarmed'],
-    ['No context yet', 'unarmed · no context yet'],
+    ['Off (unarmed)', 'token-weather-mac unarmed · session 4.7M, 96% hit'],
+    ['Armed, scheduled', 'token-weather-mac on · ends 7:00pm · ping at 1:50pm · session 4.7M, 96% hit'],
+    ['Armed, after a hit', 'token-weather-mac on · ends 7:00pm · ping at 2:40pm (held 50m) · session 4.7M, 96% hit'],
+    ['Cold-write notice', 'token-weather-mac cold write 200.5k · $0.00 · unarmed'],
+    ['No context yet', 'token-weather-mac unarmed · session 0, 0% hit'],
   ];
 
   const INFO = {
-    'band-root': { name: 'band-root', desc: 'Root container returned by AbovePrompt. Holds band-sizer in normal flow so Desktop knows how tall the card is, while anchoring the three absolute layers.' },
-    'band-sizer': { name: 'band-sizer', desc: "Normal-flow spacer box reserving card height. Uses desktopCells proportional width estimation so ▲ +13.5k does not reserve a phantom 2nd weather line." },
-    'band-content': { name: 'band-content', desc: "Absolute overlay holding Row 1 (env-row) and Row 2 (weather-row) with gap: 'xs'. Placed last in DOM order so pointer clicks hit buttons instead of waterline-bleed." },
-    'env-row': { name: 'env-row (Row 1)', desc: 'Top row inside band-content. Proposed layout removes env-diff-wrap and sets justifyContent: space-between so env-actions flushes cleanly to the right edge.' },
-    'env-left': { name: 'env-left', desc: 'Folder copy button (marginLeft: -1 on Desktop so 📁 aligns flush with ☁) + branch outline Svg + branch copy button.' },
-    'env-actions': { name: 'env-actions', desc: 'Action cluster holding [ X/T | Y/T ] (env-bg) and Cache (band-cache) with gap: 1. Flushed right in Proposed Row 1, or moved to end of Row 2 on macOS.' },
-    'env-bg': { name: 'env-bg ([ X/T | Y/T ])', desc: 'Split live/turn counter button opening Background tasks. Compare Green/Red | Green/Red vs Active green / Muted total vs Bright/Dim above.' },
-    'weather-row': { name: 'weather-row (Row 2)', desc: "Bottom text row inside band-content. Sits 'xs' below env-row, and wraps telemetry right-aligned when narrow." },
-    'waterline-bleed': { name: 'waterline-bleed', desc: "Full-bleed background tint layer. Negative 1-cell offsets extend across Desktop's outer card padding so the tint edge aligns pixel-for-pixel with the bottom track." },
-    'waterline-track-wrap': { name: 'waterline-track-wrap', desc: 'Bottom progress bar and white auto-compact threshold tick. Sits flush on the bottom border of Desktop’s outer card.' },
+    'band-root': { name: 'Outer Band Container (band-root)', desc: 'Root container returned by AbovePrompt. Holds band-sizer in normal flow so Desktop knows how tall the card is, while anchoring the three absolute layers.' },
+    'band-sizer': { name: 'Invisible Height Spacer (band-sizer)', desc: 'Normal-flow spacer box reserving card height. On macOS (1 row), band-sizer.gap has 0px effect because there is only 1 child; use band-sizer.paddingBottom to add clearance under [Cache] above the bottom waterline track.' },
+    'band-content': { name: 'Visible Rows Overlay (band-content)', desc: 'Absolute overlay pinned at top: 0 holding Row 1 (env-row, when shown) and Row 2 (weather-row). Placed last in DOM order so pointer clicks hit buttons instead of waterline-bleed.' },
+    'env-row': { name: 'Row 1: Environment Bar (env-row)', desc: 'Top row inside band-content (shown on Windows or when environmentRow is show). Uses justifyContent: space-between so env-actions flushes cleanly to the right edge.' },
+    'env-left': { name: 'Row 1 Left: Folder + Branch Group (env-left)', desc: 'Holds env-folder, separator, and env-branch with flexShrink: 1 and minWidth: 0 so long paths truncate cleanly without wrapping.' },
+    'env-folder': { name: 'Folder Copy Button (env-folder)', desc: 'Plain dim button copying the full project root path. Wrapped in marginLeft: -1 on Desktop so 📁 aligns flush with ☂ below.' },
+    'env-branch': { name: 'Branch SVG + Copy Button (env-branch)', desc: '14×14 branch outline Svg + plain dim button copying the branch name (or 7-char detached revision without @).' },
+    'env-actions': { name: 'Row 1 Right: Actions Cluster (env-actions)', desc: 'Action cluster holding [ X/T | Y/T ] (env-bg) and Cache (band-cache) with gap: 1 when Row 1 is shown.' },
+    'env-bg': { name: 'Background Tasks Pill [ X/T | Y/T ] (env-bg)', desc: 'Secondary pill button showing live/turn subagents and shells/monitors/previews. Sits in env-actions on Windows, or in weather-actions beside Cache on macOS. Clicking opens Background tasks (tw-background).' },
+    'band-cache': { name: 'Cache Pane Pill [Cache] (band-cache)', desc: 'Secondary pill button opening the Cache pane (tw-cache). Sits in env-actions on Windows, or in weather-actions at the end of weather-right on macOS (where band-sizer.paddingBottom: 0.5 adds clearance above the bottom track).' },
+    'weather-row': { name: 'Row 2: Weather & Telemetry Bar (weather-row)', desc: 'Bottom row inside band-content. Holds weather-left (forecast, fill, headroom pill) and weather-right (turn telemetry + macOS weather-actions).' },
+    'weather-left': { name: 'Row 2 Left: Forecast + Fill + Headroom (weather-left)', desc: 'Forecast icon/word, context fill ratio, and the translucent headroom pill. Trend arrow and 12-turn sparkline live inside Context and compaction.' },
+    'weather-headroom-wrap': { name: 'Headroom Pill Wrapper <to go> (weather-headroom-wrap)', desc: 'Box wrapping weather-headroom with backgroundColor: f.wash at rest and rgba(128, 128, 128, 0.22) on hover. Clicking opens Context and compaction (tw-context).' },
+    'weather-right': { name: 'Row 2 Right: Telemetry + macOS Actions (weather-right)', desc: 'Right-aligned turn cache telemetry (calls / cache / hit% · tok/s) plus dim("  ") and weather-actions ([ X/T | Y/T ] + Cache) when Row 1 is omitted.' },
+    'weather-actions': { name: 'Row 2 Right: Actions Cluster (weather-actions)', desc: 'Action cluster holding [ X/T | Y/T ] (env-bg) and Cache (band-cache) with gap: 1 at the end of Row 2 when Row 1 is omitted (macOS or unknown root).' },
+    'waterline-bleed': { name: 'Full-Bleed Forecast Wash (waterline-bleed)', desc: 'Absolute background tint split by flexGrow (usedW : 1000 - usedW) across waterline-tint and waterline-rest so the wash edge aligns pixel-for-pixel with the bottom track.' },
+    'waterline-track-wrap': { name: 'Bottom 2px Waterline Track + Tick (waterline-track-wrap)', desc: 'Absolute bottom Svg (height: 20, visible 2px bar at y="4" height="16") with white auto-compact threshold tick and working pulse+sweep.' },
+  };
+
+  const LAYER_CONTROLS = {
+    'band-root': ['fillPct'],
+    'band-sizer': ['sizerPaddingBottom', 'sizerPaddingTop', 'sizerGap', 'contentPaddingX'],
+    'band-content': ['contentPaddingTop', 'contentPaddingX', 'contentGap'],
+    'env-row': ['envColumnGap'],
+    'env-left': ['envColumnGap'],
+    'env-folder': ['contentPaddingX'],
+    'env-branch': ['envColumnGap'],
+    'env-actions': ['envActionsGap', 'envColumnGap'],
+    'env-bg': ['envActionsGap', 'sizerPaddingBottom'],
+    'band-cache': ['envActionsGap', 'sizerPaddingBottom', 'weatherRightGap'],
+    'weather-row': ['weatherColumnGap', 'sizerPaddingBottom'],
+    'weather-left': ['weatherLeftGap', 'weatherColumnGap'],
+    'weather-headroom-wrap': ['headroomPadX', 'weatherLeftGap'],
+    'weather-right': ['weatherRightGap', 'weatherColumnGap'],
+    'weather-actions': ['envActionsGap', 'weatherRightGap', 'sizerPaddingBottom'],
+    'waterline-bleed': ['bleedInset', 'fillPct'],
+    'waterline-track-wrap': ['trackBottom', 'bleedInset', 'sizerPaddingBottom'],
   };
 
   const state = {
-    ...DEFAULTS,
-    platform: 'windows',
-    row1Mode: 'flush-right',
-    bgColorMode: 'bright-dim',
+    ...DEFAULTS_MAC,
+    stageView: 'single',
     bgCounts: '0/1|1/1',
     motion: 'both',
     tint: 'forecast',
     working: false,
-    sampleIdx: 0,
+    sampleIdx: 1,
     layoutOverride: 'auto',
     warmWindow: '6h',
   };
-  let activeLayer = 'env-row';
+  let activeLayer = 'band-sizer';
   let replayTimer = null;
 
   const root = document.getElementById('root');
+  const singleScene = document.getElementById('singleScene');
   const bandRoot = document.getElementById('bandRoot');
   const bandSizer = document.getElementById('bandSizer');
   const bandContent = document.getElementById('bandContent');
   const envRow = document.getElementById('envRow');
   const envActions = document.getElementById('envActions');
-  const envDiffWrap = document.getElementById('envDiffWrap');
   const weatherRow = document.getElementById('weatherRow');
+  const weatherLeft = document.getElementById('weatherLeft');
+  const weatherRight = document.getElementById('weatherRight');
+  const weatherActions = document.getElementById('weatherActions');
+  const headroomWrap = document.getElementById('headroomWrap');
+  const headroomBtn = document.getElementById('headroomBtn');
   const waterlineBleed = document.getElementById('waterlineBleed');
   const waterlineTint = document.getElementById('waterlineTint');
   const waterlineTrackWrap = document.getElementById('waterlineTrackWrap');
@@ -1100,31 +1304,35 @@
   const trackPulse = document.getElementById('trackPulse');
   const bgBtn = document.getElementById('bgBtn');
   const cacheBtn = document.getElementById('cacheBtn');
-  const weatherRight = document.getElementById('weatherRight');
   const fitBadge = document.getElementById('fitBadge');
   const insName = document.getElementById('insName');
   const insProps = document.getElementById('insProps');
   const insDesc = document.getElementById('insDesc');
+  const insControls = document.getElementById('insControls');
   const tunerGrid = document.getElementById('tunerGrid');
   const codePreview = document.getElementById('codePreview');
+  const galleryGrid = document.getElementById('galleryGrid');
+  const panesGrid = document.getElementById('panesGrid');
   const paneDialog = document.getElementById('paneDialog');
   const paneTitle = document.getElementById('paneTitle');
   const paneBody = document.getElementById('paneBody');
   const paneMsg = document.getElementById('paneMsg');
 
+  function stepsFor(ctrl) {
+    if (ctrl.type === 'space') return state.engineMode === '2.1.295' ? SPACE_STEPS_295 : SPACE_STEPS_330;
+    return ctrl.steps;
+  }
   function fmtSpace(v) { return typeof v === 'string' ? `'${v}'` : String(v); }
-  function spacePx(v) { return typeof v === 'string' ? (SPACE_PX[v] ?? 0) : v * CELL_Y; }
+  function spacePx(v) { return typeof v === 'string' ? (SPACE_PX[v] ?? 0) : Number(v) * CELL_Y; }
+  function effectivePlatform() {
+    return state.layoutOverride === 'show' ? 'windows' : state.layoutOverride === 'hide' ? 'macos' : state.platform;
+  }
 
   function renderBgButton() {
     const [left, right] = state.bgCounts.split('|');
     const [lx, tx] = left.split('/');
     const [ly, ty] = right.split('/');
-    const clsFor = (live, isDen) => {
-      if (state.bgColorMode === 'green-red') return isDen ? 'bg-red' : 'bg-green';
-      if (state.bgColorMode === 'active-green') return isDen ? 'bg-den' : (Number(live) > 0 ? 'bg-green' : 'bg-live');
-      return isDen ? 'bg-den' : 'bg-live';
-    };
-    bgBtn.innerHTML = `&nbsp;<span class="${clsFor(lx, false)}">${lx}</span><span class="${clsFor(lx, true)}">/${tx}</span><span class="bg-sep"> | </span><span class="${clsFor(ly, false)}">${ly}</span><span class="${clsFor(ly, true)}">/${ty}</span>&nbsp;`;
+    bgBtn.innerHTML = `&nbsp;<span class="bg-live">${lx}</span><span class="bg-den">/${tx}</span><span class="bg-sep"> | </span><span class="bg-live">${ly}</span><span class="bg-den">/${ty}</span>&nbsp;`;
   }
 
   function propsForLayer(layer) {
@@ -1132,14 +1340,76 @@
       case 'band-root': return "position: 'relative', flexDirection: 'column'";
       case 'band-sizer': return `paddingX: ${state.contentPaddingX}, paddingTop: ${fmtSpace(state.sizerPaddingTop)}, paddingBottom: ${fmtSpace(state.sizerPaddingBottom)}, gap: ${fmtSpace(state.sizerGap)}`;
       case 'band-content': return `position: 'absolute', top: 0, left: 0, right: 0, paddingX: ${state.contentPaddingX}, paddingTop: ${fmtSpace(state.contentPaddingTop)}, gap: ${fmtSpace(state.contentGap)}`;
-      case 'env-row': return `flexDirection: 'row', justifyContent: '${state.row1Mode === 'flush-right' ? 'space-between' : 'flex-start'}', alignItems: 'center', columnGap: ${state.envColumnGap}`;
-      case 'env-left': return "flexDirection: 'row', flexShrink: 1, minWidth: 0 (folderBtn marginLeft: -1 on Desktop)";
+      case 'env-row': return `flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', columnGap: ${state.envColumnGap}`;
+      case 'env-left': return "flexDirection: 'row', flexWrap: 'nowrap', flexShrink: 1, minWidth: 0";
+      case 'env-folder': return "plain: true, dimColor: true (wrapper marginLeft: -1 on Desktop)";
+      case 'env-branch': return "Svg(14×14) + Button(plain: true, dimColor: true)";
       case 'env-actions': return `flexDirection: 'row', alignItems: 'center', gap: ${state.envActionsGap}`;
-      case 'env-bg': return `variant: 'secondary', colorMode: '${state.bgColorMode}'`;
+      case 'env-bg': return `variant: 'secondary' (placed in ${effectivePlatform() === 'macos' ? 'weather-actions' : 'env-actions'})`;
+      case 'band-cache': return `variant: 'secondary' (placed in ${effectivePlatform() === 'macos' ? 'weather-actions' : 'env-actions'})`;
       case 'weather-row': return `flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: ${state.weatherColumnGap}`;
+      case 'weather-left': return `flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' (gap: ${state.weatherLeftGap}px)`;
+      case 'weather-headroom-wrap': return `backgroundColor: f.wash, hover: rgba(128,128,128,0.22), padX: ${state.headroomPadX}px`;
+      case 'weather-right': return `flexDirection: 'row', flexWrap: 'wrap', flexGrow: 1, justifyContent: 'flex-end' (gap: ${state.weatherRightGap}px)`;
+      case 'weather-actions': return `flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: ${state.envActionsGap}`;
       case 'waterline-bleed': return `position: 'absolute', top/bottom/left/right: ${state.bleedInset}, fill: ${state.fillPct}%`;
       case 'waterline-track-wrap': return `position: 'absolute', bottom: ${state.trackBottom}, left/right: ${state.bleedInset}, Svg height: 20`;
       default: return '';
+    }
+  }
+
+  function renderInspectorControls() {
+    const eff = effectivePlatform();
+    const base = state.engineMode === '2.1.295' ? DEFAULTS_MAC : DEFAULTS_WIN;
+    const keys = LAYER_CONTROLS[activeLayer] ?? [];
+    insControls.innerHTML = '';
+    if (!keys.length) {
+      insControls.innerHTML = '<div class="ins-ctrl-row"><span class="tuner-sub">Structural container — select a child or spacing layer to adjust props.</span></div>';
+      return;
+    }
+    for (const key of keys) {
+      const ctrl = CONTROLS.find(c => c.key === key);
+      if (!ctrl) continue;
+      const steps = stepsFor(ctrl);
+      if (!steps.includes(state[ctrl.key])) state[ctrl.key] = steps[0];
+      const idx = steps.indexOf(state[ctrl.key]);
+      const activeForLayout = ctrl.scope === 'both' || (ctrl.scope === '2row' && eff === 'windows') || (ctrl.scope === '1row' && eff === 'macos');
+
+      const row = document.createElement('div');
+      row.className = 'ins-ctrl-row';
+      const meta = document.createElement('div');
+      meta.className = 'ins-ctrl-meta';
+      const label = document.createElement('div');
+      label.className = 'ins-ctrl-label';
+      const scopeSpan = document.createElement('span');
+      scopeSpan.className = `scope-tag${activeForLayout ? '' : ' inactive'}`;
+      scopeSpan.textContent = ctrl.scope === 'both' ? 'macOS + Win' : ctrl.scope === '2row' ? (eff === 'macos' ? '2-row only (0px on macOS)' : '2-row') : (eff === 'macos' ? 'macOS 1-row' : '1-row only');
+      label.append(document.createTextNode(ctrl.label), scopeSpan);
+      const prop = document.createElement('div');
+      prop.className = 'ins-ctrl-prop';
+      prop.textContent = ctrl.prop;
+      meta.append(label, prop);
+
+      const stepper = document.createElement('div');
+      stepper.className = 'stepper';
+      const dec = document.createElement('button');
+      dec.type = 'button';
+      dec.className = 'step-btn';
+      dec.textContent = '−';
+      dec.disabled = idx <= 0;
+      dec.onclick = () => { if (idx > 0) { state[ctrl.key] = steps[idx - 1]; render(); } };
+      const val = document.createElement('span');
+      val.className = `step-val${state[ctrl.key] !== base[ctrl.key] ? ' changed' : ''}`;
+      val.textContent = ctrl.key === 'fillPct' ? `${state[ctrl.key]}%` : fmtSpace(state[ctrl.key]);
+      const inc = document.createElement('button');
+      inc.type = 'button';
+      inc.className = 'step-btn';
+      inc.textContent = '+';
+      inc.disabled = idx >= steps.length - 1;
+      inc.onclick = () => { if (idx < steps.length - 1) { state[ctrl.key] = steps[idx + 1]; render(); } };
+      stepper.append(dec, val, inc);
+      row.append(meta, stepper);
+      insControls.append(row);
     }
   }
 
@@ -1152,20 +1422,210 @@
     insName.textContent = info.name;
     insProps.textContent = propsForLayer(layer);
     insDesc.textContent = info.desc;
+    renderInspectorControls();
+  }
+
+  function contextPaneHtml(sample) {
+    const bars = [140, 185, 220, 265, 310, sample.tokens / 1000];
+    const svgBars = bars.map((v, i) => {
+      const h = Math.max(4, Math.round((v / 512) * 34));
+      const x = 10 + i * 42;
+      const y = 38 - h;
+      const fill = v >= 460 ? '#df8e86' : v >= 350 ? '#d587ba' : '#7ca7e9';
+      return `<rect x="${x}" y="${y}" width="28" height="${h}" rx="2" fill="${fill}"/>`;
+    }).join('');
+    return `
+      <div class="pane-row-split"><strong>${(sample.tokens / 1000).toFixed(1).replace(/\.0$/, '')}k / 512k (${sample.pct}%)</strong><span style="color:var(--text-muted)">${sample.toGo.replace('to go', 'to auto-compact')}</span></div>
+      <div style="height:8px;border-radius:4px;background:rgba(128,128,128,0.25);position:relative;overflow:hidden;">
+        <div style="width:${sample.pct}%;height:100%;background:${sample.mark};border-radius:4px;"></div>
+        <div style="position:absolute;left:93.5%;top:0;width:2px;height:100%;background:#fff;"></div>
+      </div>
+      <div class="pane-row-split" style="color:var(--text-muted);font-size:12px;"><span>Cycle #1 · since load</span><span>6 turns in cycle</span></div>
+      <div class="pane-subcard">
+        <div class="pane-row-split" style="margin-bottom:4px;"><strong>Trajectory (6/12 turns)</strong><span style="color:var(--text-muted)">${sample.trend}</span></div>
+        <svg viewBox="0 0 280 42" style="width:100%;height:42px;display:block;"><line x1="0" y1="4" x2="280" y2="4" stroke="rgba(255,255,255,0.25)" stroke-dasharray="3 3"/>${svgBars}</svg>
+      </div>
+      <div>
+        <div class="pane-row-split" style="margin-bottom:4px;"><strong>Largest text additions this cycle</strong><span style="color:var(--text-muted)">Total +703.2k · resets on compact</span></div>
+        <div style="display:flex;height:8px;border-radius:4px;overflow:hidden;gap:2px;margin-bottom:6px;">
+          <div style="flex:408;background:#3987e5;"></div>
+          <div style="flex:194;background:#d95926;"></div>
+          <div style="flex:19;background:#c98500;"></div>
+          <div style="flex:11;background:#d55181;"></div>
+          <div style="flex:368;background:#0ca30c;"></div>
+        </div>
+        <div class="pane-legend-row"><span class="pane-legend-left"><span class="swatch" style="background:#3987e5"></span>Read files</span><span style="color:var(--text-muted)">+287.2k (40.8%)</span></div>
+        <div class="pane-legend-row"><span class="pane-legend-left"><span class="swatch" style="background:#d95926"></span>Bash outputs</span><span style="color:var(--text-muted)">+136.5k (19.4%)</span></div>
+        <div class="pane-legend-row"><span class="pane-legend-left"><span class="swatch" style="background:#0ca30c"></span>Other tool outputs</span><span style="color:var(--text-muted)">+258.5k (36.8%)</span></div>
+      </div>
+      <div class="pane-tiles">
+        <div class="pane-tile"><div class="k">Input</div><div class="v">12</div><div class="s">uncached</div></div>
+        <div class="pane-tile"><div class="k">Output</div><div class="v">240</div><div class="s">generated</div></div>
+        <div class="pane-tile"><div class="k">Cache read</div><div class="v">1.5M</div><div class="s">97% hit</div></div>
+        <div class="pane-tile"><div class="k">Cache write</div><div class="v">3k</div><div class="s">written</div></div>
+      </div>
+    `;
+  }
+
+  function backgroundPaneHtml() {
+    return `
+      <div style="font-size:11.5px;font-weight:600;color:var(--text-muted);">Running 1</div>
+      <div class="pane-subcard">
+        <div class="pane-row-split"><strong>▸ Stage B audit against MACOS_COMPAT.md</strong><span style="color:var(--aqua)">running</span></div>
+        <div style="font-size:11.5px;color:var(--text-muted);">judge · running</div>
+      </div>
+      <div style="font-size:11.5px;font-weight:600;color:var(--text-muted);">▾ Finished 1</div>
+      <div class="pane-subcard">
+        <div class="pane-row-split"><span>▸ Run 2.1.295 plugin test (222 pass)</span><span style="color:var(--text-muted)">9s</span></div>
+      </div>
+      <div style="font-size:11px;color:var(--text-muted);">Main-loop tasks since compaction/load · Pre-load shells, Terminal tabs, and Workflow workers excluded.</div>
+    `;
+  }
+
+  function cachePaneHtml(prefix) {
+    const eff = effectivePlatform();
+    const sub = state.layoutOverride === 'show'
+      ? 'Override: Windows (Row 1 + Row 2)'
+      : state.layoutOverride === 'hide'
+        ? 'Override: macOS (Row 2 + Cache)'
+        : `Auto · ${eff === 'macos' ? 'macOS (Row 2 + Cache)' : 'Windows (Row 1 + Row 2)'}`;
+    return `
+      <div style="font-size:11.5px;color:var(--text-muted);">Read the current cache report or check its pricing sources. Opening Cache does not arm warming.</div>
+      <div class="cache-row"><div><strong>View cache report</strong><code>/tw-cache-tax</code></div><button class="pill" data-cache-act="report" type="button">View report</button></div>
+      <div class="cache-row"><div><strong>Check pricing sources</strong><code>/tw-cache-tax-diagnostic</code></div><button class="pill" data-cache-act="diag" type="button">Run diagnostic</button></div>
+      <div class="cache-row"><div><strong>Keep the cache warm</strong><code>/tw-keepwarm</code></div><div class="cache-options"><select class="ctrl-select" id="${prefix}Win"><option value="90m">90m</option><option value="6h">6h</option></select><button class="pill" data-cache-act="warm" type="button">Review warming</button></div></div>
+      <div class="cache-row" style="border-bottom:0;"><div><strong>Band layout</strong><span class="sub">${sub}</span></div><div class="cache-options"><select class="ctrl-select" id="${prefix}Layout"><option value="auto">Auto</option><option value="show">Windows</option><option value="hide">macOS</option></select></div></div>
+    `;
+  }
+
+  function renderGalleryAndPanes() {
+    const eff = effectivePlatform();
+    const sizerTop = spacePx(state.sizerPaddingTop);
+    const sizerBottom = spacePx(state.sizerPaddingBottom);
+    const sizerGap = spacePx(state.sizerGap);
+    const contentGap = spacePx(state.contentGap);
+    const padX = state.contentPaddingX * CELL_X;
+    const bleedY = state.bleedInset * CELL_Y;
+    const bleedX = state.bleedInset * CELL_X;
+
+    singleScene.hidden = state.stageView !== 'single';
+    galleryGrid.hidden = state.stageView !== 'all4';
+
+    if (state.stageView === 'all4') {
+      const cards = [
+        { title: '1. macOS Default (Blue Showers 64%)', tag: 'Row 2 + [ X/T | Y/T ] + Cache', plat: 'macos', working: false, s: SAMPLES[1] },
+        { title: '2. macOS Working (Amber Storm 84%)', tag: 'Pulse + Sweep', plat: 'macos', working: true, s: SAMPLES[2] },
+        { title: '3. macOS Alarm (Red Compact soon 92%)', tag: 'Alarm threshold', plat: 'macos', working: false, s: SAMPLES[3] },
+        { title: '4. Windows Override (Row 1 + Row 2)', tag: 'Branch SVG + Row 1 Actions', plat: 'windows', working: false, s: SAMPLES[1] },
+      ];
+      galleryGrid.innerHTML = cards.map(c => {
+        const isMac = c.plat === 'macos';
+        const sizerH = (isMac ? 24 : 26 + 24 + sizerGap) + sizerTop + sizerBottom;
+        const washBg = state.tint === 'blue' ? 'rgba(57, 135, 229, 0.14)' : c.s.wash;
+        const fillBg = state.tint === 'blue' ? '#7ca7e9' : c.s.mark;
+        return `
+          <div class="gallery-item">
+            <div class="gallery-label"><span>${c.title}</span><span class="tag">${c.tag}</span></div>
+            <div class="host-card">
+              <div class="band-root hl-box" data-platform="${c.plat}" data-working="${c.working}" data-motion="${state.motion}">
+                <div class="band-sizer" data-base-h="${sizerH}" style="height:${sizerH}px;padding:${sizerTop}px ${padX}px ${sizerBottom}px ${padX}px;gap:${sizerGap}px;"></div>
+                <div class="waterline-bleed" style="top:${bleedY}px;bottom:${bleedY}px;left:${bleedX}px;right:${bleedX}px;">
+                  <div class="waterline-tint" style="width:${c.s.pct}%;background:${washBg};"></div>
+                  <div class="waterline-rest"></div>
+                </div>
+                <div class="waterline-track-wrap" style="bottom:${state.trackBottom * CELL_Y}px;left:${bleedX}px;right:${bleedX}px;">
+                  <div class="track-bar">
+                    <div class="track-fill" style="width:${c.s.pct}%;background:${fillBg};"><div class="pending-sweep"></div></div>
+                    <div class="pulse" style="left:${c.s.pct}%;"></div>
+                    <div class="track-tick"></div>
+                  </div>
+                </div>
+                <div class="band-content hl-box" style="padding:${spacePx(state.contentPaddingTop)}px ${padX}px 0 ${padX}px;gap:${isMac ? 0 : contentGap}px;">
+                  ${isMac ? '' : `
+                    <div class="env-row hl-box" style="column-gap:${state.envColumnGap * CELL_X}px;">
+                      <div class="env-left hl-box">
+                        <span class="plain-btn folder-btn">📁&nbsp;&nbsp;token-weather</span>
+                        <span style="color:var(--text-muted)">·</span>
+                        <span class="plain-btn branch-btn"><svg class="branch-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 11V5m0 5c0-3 7 0 7-5"/><circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="11" cy="3.5" r="1.5"/></svg>feat/mac-compat</span>
+                      </div>
+                      <div class="env-actions hl-box" style="gap:${state.envActionsGap * CELL_X}px;">
+                        <span class="native-btn bg-btn">&nbsp;<b>1</b><span class="bg-den">/1</span> | <b>0</b><span class="bg-den">/0</span>&nbsp;</span>
+                        <span class="native-btn cache-btn">Cache</span>
+                      </div>
+                    </div>
+                  `}
+                  <div class="weather-row hl-box" style="column-gap:${state.weatherColumnGap * CELL_X}px;">
+                    <div class="weather-left hl-box" style="gap:0 ${state.weatherLeftGap}px;">
+                      <span style="font-weight:600;color:${c.s.ink};">${c.s.icon}&nbsp;&nbsp;${c.s.word}</span>
+                      <span style="color:${c.s.ink};">${(c.s.tokens / 1000).toFixed(1).replace(/\.0$/, '')}k / 512k (${c.s.pct}%)</span>
+                      <span style="color:var(--text-muted)">·</span>
+                      <span class="headroom-wrap hl-box" style="--headroom-wash:${c.s.wash};"><span class="headroom" style="padding:1px ${state.headroomPadX}px;${c.s.pct >= 90 ? 'color:#df8e86;' : ''}">${c.s.toGo}</span></span>
+                    </div>
+                    <div class="weather-right hl-box" style="gap:${state.weatherRightGap}px;">
+                      <span>4 calls / cache 1.5M / 97% · 40 tok/s</span>
+                      ${isMac ? `<span class="weather-actions hl-box" style="gap:${state.envActionsGap * CELL_X}px;"><span class="native-btn bg-btn">&nbsp;<b>1</b><span class="bg-den">/1</span> | <b>0</b><span class="bg-den">/0</span>&nbsp;</span><span class="native-btn cache-btn">Cache</span></span>` : ''}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+      galleryGrid.querySelectorAll('.band-root').forEach(cardRoot => {
+        const sizer = cardRoot.querySelector('.band-sizer');
+        const content = cardRoot.querySelector('.band-content');
+        sizer.style.height = `${Math.max(Number(sizer.dataset.baseH), content.offsetHeight + sizerBottom)}px`;
+      });
+    }
+
+    const sample = SAMPLES[state.sampleIdx];
+    panesGrid.innerHTML = `
+      <div class="pane-card">
+        <div class="pane-card-head"><span>Context and compaction</span><code>tw-context</code></div>
+        <div class="pane-card-body">${contextPaneHtml(sample)}</div>
+      </div>
+      <div class="pane-card">
+        <div class="pane-card-head"><span>Background tasks</span><code>tw-background</code></div>
+        <div class="pane-card-body">${backgroundPaneHtml()}</div>
+      </div>
+      <div class="pane-card">
+        <div class="pane-card-head"><span>Cache</span><code>tw-cache</code></div>
+        <div class="pane-card-body">${cachePaneHtml('inline')}</div>
+      </div>
+    `;
+    const inlineWin = document.getElementById('inlineWin');
+    const inlineLayout = document.getElementById('inlineLayout');
+    inlineWin.value = state.warmWindow;
+    inlineLayout.value = state.layoutOverride;
+    inlineWin.onchange = e => { state.warmWindow = e.target.value; };
+    inlineLayout.onchange = e => { state.layoutOverride = e.target.value; render(); };
+    panesGrid.querySelectorAll('[data-cache-act]').forEach(btn => {
+      btn.onclick = () => {
+        const act = btn.dataset.cacheAct;
+        openPane('Cache', cachePaneHtml('dlg'));
+        wireCacheDialog(act === 'report' ? 'Sample report: 4 calls / cache 1.5M / 97% · session 4.7M, 96% hit.'
+          : act === 'diag' ? 'Diagnostic: read-only pricing provenance check (no inference).'
+          : `Two-step confirmation required before arming /tw-keepwarm ${state.warmWindow} (disabled in preview).`);
+      };
+    });
   }
 
   function render() {
     const sample = SAMPLES[state.sampleIdx];
-    const effectivePlatform = state.layoutOverride === 'show' ? 'windows' : state.layoutOverride === 'hide' ? 'macos' : state.platform;
-    bandRoot.dataset.platform = effectivePlatform;
+    const eff = effectivePlatform();
+    bandRoot.dataset.platform = eff;
     bandRoot.dataset.working = String(state.working);
     bandRoot.dataset.motion = state.motion;
 
-    if (effectivePlatform === 'macos') weatherRight.append(cacheBtn);
-    else envActions.append(cacheBtn);
-
-    envRow.classList.toggle('flush-right', state.row1Mode === 'flush-right');
-    envDiffWrap.classList.toggle('hidden', state.row1Mode === 'flush-right');
+    if (eff === 'macos') {
+      weatherActions.style.display = 'inline-flex';
+      weatherActions.style.gap = `${state.envActionsGap * CELL_X}px`;
+      weatherActions.append(bgBtn, cacheBtn);
+    } else {
+      weatherActions.style.display = 'none';
+      envActions.append(bgBtn, cacheBtn);
+    }
 
     const sizerTop = spacePx(state.sizerPaddingTop);
     const sizerBottom = spacePx(state.sizerPaddingBottom);
@@ -1181,6 +1641,9 @@
     envRow.style.columnGap = `${state.envColumnGap * CELL_X}px`;
     envActions.style.gap = `${state.envActionsGap * CELL_X}px`;
     weatherRow.style.columnGap = `${state.weatherColumnGap * CELL_X}px`;
+    weatherLeft.style.gap = `0 ${state.weatherLeftGap}px`;
+    weatherRight.style.gap = `${state.weatherRightGap}px`;
+    headroomBtn.style.padding = `1px ${state.headroomPadX}px`;
 
     const bleedY = state.bleedInset * CELL_Y;
     const bleedX = state.bleedInset * CELL_X;
@@ -1203,10 +1666,9 @@
     document.getElementById('forecastLabel').style.color = sample.ink;
     document.getElementById('quantityLabel').textContent = `${(sample.tokens / 1000).toFixed(1).replace(/\.0$/, '')}k / 512k (${sample.pct}%)`;
     document.getElementById('quantityLabel').style.color = sample.ink;
-    const headroomEl = document.getElementById('headroomBtn');
-    headroomEl.textContent = sample.toGo;
-    headroomEl.style.setProperty('--headroom-wash', sample.wash);
-    headroomEl.style.color = sample.pct >= 90 ? '#df8e86' : '';
+    headroomBtn.textContent = sample.toGo;
+    headroomWrap.style.setProperty('--headroom-wash', sample.wash);
+    headroomBtn.style.color = sample.pct >= 90 ? '#df8e86' : '';
 
     renderBgButton();
 
@@ -1214,41 +1676,42 @@
     const weatherRows = weatherWrapped ? 2 : 1;
     bandRoot.dataset.weatherRows = String(weatherRows);
 
-    const row1H = effectivePlatform === 'macos' ? 0 : 28;
-    const row2H = weatherRows === 2 ? 46 : 24;
-    const sizerHeight = row1H + row2H + sizerTop + sizerBottom + (effectivePlatform === 'macos' ? 0 : sizerGap);
-    const contentHeight = row1H + row2H + contentTop + (effectivePlatform === 'macos' ? 0 : contentGap);
+    const row1H = eff === 'macos' ? 0 : 26;
+    const row2H = weatherWrapped ? 48 : 24;
+    const sizerHeight = row1H + row2H + sizerTop + sizerBottom + (eff === 'macos' ? 0 : sizerGap);
+    const contentHeight = row1H + row2H + contentTop + (eff === 'macos' ? 0 : contentGap);
     const clearance = sizerHeight - contentHeight;
     if (clearance < 0) {
       fitBadge.className = 'status-badge warn';
       fitBadge.textContent = `Overlap warning: band-content exceeds band-sizer by ${-clearance}px`;
     } else {
       fitBadge.className = 'status-badge';
-      fitBadge.textContent = `${state.row1Mode === 'flush-right' ? 'Proposed Row 1' : 'Current 0.6.1'} · ${clearance}px bottom clearance`;
+      fitBadge.textContent = `${eff === 'macos' ? 'macOS' : 'Windows'} (${state.engineMode}) · ${clearance}px bottom clearance above track`;
     }
 
     insProps.textContent = propsForLayer(activeLayer);
     codePreview.textContent =
-`// Live register.ts props preview (${state.row1Mode === 'flush-right' ? 'Proposed Row 1: no diff, env-actions flushed right' : 'Current 0.6.1'})
-band-sizer:           { paddingX: ${state.contentPaddingX}${state.sizerPaddingTop ? `, paddingTop: ${fmtSpace(state.sizerPaddingTop)}` : ''}${state.sizerPaddingBottom ? `, paddingBottom: ${fmtSpace(state.sizerPaddingBottom)}` : ''}${state.sizerGap ? `, gap: ${fmtSpace(state.sizerGap)}` : ''} }
-band-content:         { position: 'absolute', top: 0, left: 0, right: 0, paddingX: ${state.contentPaddingX}${state.contentPaddingTop ? `, paddingTop: ${fmtSpace(state.contentPaddingTop)}` : ''}${state.contentGap ? `, gap: ${fmtSpace(state.contentGap)}` : ''} }
-env-row:              { justifyContent: '${state.row1Mode === 'flush-right' ? 'space-between' : 'flex-start'}', columnGap: ${state.envColumnGap} }
-env-actions:          { gap: ${state.envActionsGap} }
-env-bg:               { colorMode: '${state.bgColorMode}' }
-env-diff-wrap:        ${state.row1Mode === 'flush-right' ? 'omitted (removed)' : 'right-aligned (+added −removed)'}
-weather-row:          { columnGap: ${state.weatherColumnGap} }
-waterline-bleed:      { top: ${state.bleedInset}, bottom: ${state.bleedInset}, left: ${state.bleedInset}, right: ${state.bleedInset} }
-waterline-track-wrap: { bottom: ${state.trackBottom}, left: ${state.bleedInset}, right: ${state.bleedInset} }`;
+`// Live register.ts props preview (${state.engineMode} · ${eff === 'macos' ? 'macOS Row 2 + [ X/T | Y/T ] + Cache' : 'Windows Row 1 + Row 2'})
+band-sizer:            { paddingX: ${state.contentPaddingX}, paddingTop: ${fmtSpace(state.sizerPaddingTop)}, paddingBottom: ${fmtSpace(state.sizerPaddingBottom)}, gap: ${fmtSpace(state.sizerGap)} }
+band-content:          { position: 'absolute', top: 0, left: 0, right: 0, paddingX: ${state.contentPaddingX}, paddingTop: ${fmtSpace(state.contentPaddingTop)}, gap: ${fmtSpace(state.contentGap)} }
+env-row:               ${eff === 'macos' ? 'omitted (Row 1 hidden)' : `{ justifyContent: 'space-between', columnGap: ${state.envColumnGap} }`}
+env-actions:           ${eff === 'macos' ? 'omitted (moved to weather-actions)' : `{ gap: ${state.envActionsGap} }`}
+weather-row:           { columnGap: ${state.weatherColumnGap} }
+weather-actions:       ${eff === 'macos' ? `{ gap: ${state.envActionsGap}, children: [env-bg, band-cache] }` : 'omitted (actions on Row 1)'}
+weather-headroom-wrap: { backgroundColor: f.wash, hover: 'rgba(128, 128, 128, 0.22)' }
+waterline-bleed:       { top: ${state.bleedInset}, bottom: ${state.bleedInset}, left: ${state.bleedInset}, right: ${state.bleedInset} }
+waterline-track-wrap:  { bottom: ${state.trackBottom}, left: ${state.bleedInset}, right: ${state.bleedInset} }`;
 
-    document.querySelectorAll('.compare-card').forEach(c => c.classList.toggle('active', c.dataset.bgMode === state.bgColorMode));
+    document.getElementById('engineMode').value = state.engineMode;
     document.getElementById('platform').value = state.platform;
-    document.getElementById('row1Mode').value = state.row1Mode;
-    document.getElementById('bgColorMode').value = state.bgColorMode;
+    document.getElementById('stageView').value = state.stageView;
     document.getElementById('bgCounts').value = state.bgCounts;
     document.getElementById('motion').value = state.motion;
     document.getElementById('tint').value = state.tint;
     document.getElementById('sampleSelect').value = String(state.sampleIdx);
+    renderInspectorControls();
     updateTuners();
+    renderGalleryAndPanes();
   }
 
   const tunerRefs = new Map();
@@ -1264,11 +1727,18 @@ waterline-track-wrap: { bottom: ${state.trackBottom}, left: ${state.bleedInset},
       meta.className = 'tuner-meta';
       const title = document.createElement('div');
       title.className = 'tuner-title';
-      title.textContent = ctrl.label;
+      const scopeSpan = document.createElement('span');
+      scopeSpan.className = 'scope-tag';
+      title.append(document.createTextNode(ctrl.label), scopeSpan);
+
+      const prop = document.createElement('div');
+      prop.className = 'tuner-prop';
+      prop.textContent = ctrl.prop;
+
       const sub = document.createElement('div');
       sub.className = 'tuner-sub';
-      sub.textContent = `${ctrl.sub} (default: ${ctrl.key === 'fillPct' ? `${DEFAULTS[ctrl.key]}%` : fmtSpace(DEFAULTS[ctrl.key])})`;
-      meta.append(title, sub);
+      sub.textContent = ctrl.sub;
+      meta.append(title, prop, sub);
 
       const stepper = document.createElement('div');
       stepper.className = 'stepper';
@@ -1278,8 +1748,9 @@ waterline-track-wrap: { bottom: ${state.trackBottom}, left: ${state.bleedInset},
       dec.textContent = '−';
       dec.addEventListener('click', ev => {
         ev.stopPropagation();
-        const idx = ctrl.steps.indexOf(state[ctrl.key]);
-        if (idx > 0) { state[ctrl.key] = ctrl.steps[idx - 1]; setFocus(ctrl.layer); render(); }
+        const steps = stepsFor(ctrl);
+        const idx = steps.indexOf(state[ctrl.key]);
+        if (idx > 0) { state[ctrl.key] = steps[idx - 1]; setFocus(ctrl.layer); render(); }
       });
       const val = document.createElement('span');
       val.className = 'step-val';
@@ -1289,23 +1760,31 @@ waterline-track-wrap: { bottom: ${state.trackBottom}, left: ${state.bleedInset},
       inc.textContent = '+';
       inc.addEventListener('click', ev => {
         ev.stopPropagation();
-        const idx = ctrl.steps.indexOf(state[ctrl.key]);
-        if (idx < ctrl.steps.length - 1) { state[ctrl.key] = ctrl.steps[idx + 1]; setFocus(ctrl.layer); render(); }
+        const steps = stepsFor(ctrl);
+        const idx = steps.indexOf(state[ctrl.key]);
+        if (idx < steps.length - 1) { state[ctrl.key] = steps[idx + 1]; setFocus(ctrl.layer); render(); }
       });
       stepper.append(dec, val, inc);
       card.append(meta, stepper);
       tunerGrid.append(card);
-      tunerRefs.set(ctrl.key, { card, dec, val, inc, ctrl });
+      tunerRefs.set(ctrl.key, { card, dec, val, inc, ctrl, scopeSpan });
     }
   }
 
   function updateTuners() {
-    for (const { card, dec, val, inc, ctrl } of tunerRefs.values()) {
-      const idx = ctrl.steps.indexOf(state[ctrl.key]);
+    const eff = effectivePlatform();
+    const base = state.engineMode === '2.1.295' ? DEFAULTS_MAC : DEFAULTS_WIN;
+    for (const { card, dec, val, inc, ctrl, scopeSpan } of tunerRefs.values()) {
+      const steps = stepsFor(ctrl);
+      if (!steps.includes(state[ctrl.key])) state[ctrl.key] = steps[0];
+      const idx = steps.indexOf(state[ctrl.key]);
+      const activeForLayout = ctrl.scope === 'both' || (ctrl.scope === '2row' && eff === 'windows') || (ctrl.scope === '1row' && eff === 'macos');
+      scopeSpan.textContent = ctrl.scope === 'both' ? 'macOS + Win' : ctrl.scope === '2row' ? (eff === 'macos' ? '2-row only (0px on macOS)' : '2-row') : (eff === 'macos' ? 'macOS 1-row' : '1-row only');
+      scopeSpan.className = `scope-tag${activeForLayout ? '' : ' inactive'}`;
       card.classList.toggle('active', ctrl.layer === activeLayer);
       dec.disabled = idx <= 0;
-      inc.disabled = idx >= ctrl.steps.length - 1;
-      const changed = state[ctrl.key] !== DEFAULTS[ctrl.key];
+      inc.disabled = idx >= steps.length - 1;
+      const changed = state[ctrl.key] !== base[ctrl.key];
       val.className = `step-val${changed ? ' changed' : ''}`;
       val.textContent = ctrl.key === 'fillPct' ? `${state[ctrl.key]}%` : fmtSpace(state[ctrl.key]);
     }
@@ -1318,58 +1797,86 @@ waterline-track-wrap: { bottom: ${state.trackBottom}, left: ${state.bleedInset},
     paneDialog.showModal();
   }
 
+  function wireCacheDialog(initialMsg = '') {
+    const dlgWin = document.getElementById('dlgWin');
+    const dlgLayout = document.getElementById('dlgLayout');
+    dlgWin.value = state.warmWindow;
+    dlgLayout.value = state.layoutOverride;
+    paneMsg.textContent = initialMsg;
+    paneBody.querySelectorAll('[data-cache-act]').forEach(btn => {
+      btn.onclick = () => {
+        const act = btn.dataset.cacheAct;
+        paneMsg.textContent = act === 'report'
+          ? 'Sample report: 4 calls / cache 1.5M / 97% · session 4.7M, 96% hit.'
+          : act === 'diag'
+            ? 'Diagnostic: read-only pricing provenance check (no inference).'
+            : `Two-step confirmation required before arming /tw-keepwarm ${state.warmWindow} (disabled in preview).`;
+      };
+    });
+    dlgWin.onchange = e => { state.warmWindow = e.target.value; render(); };
+    dlgLayout.onchange = e => {
+      state.layoutOverride = e.target.value;
+      render();
+      paneBody.innerHTML = cachePaneHtml('dlg');
+      wireCacheDialog(`Live Layout switched to ${e.target.options[e.target.selectedIndex].text} via $.ui.invalidate('ui.render').`);
+    };
+  }
+
   document.getElementById('folderBtn').addEventListener('click', () => {
-    openPane('Project folder', '<p>Copies full session root path (e.g. <code>.../.claude/worktrees/feat-layout-polish</code>) to the surface clipboard.</p>');
+    openPane('Project folder', '<p>Copies full session root path (e.g. <code>~/Desktop/script/token-weather</code>) to the surface clipboard.</p>');
   });
   document.getElementById('branchBtn').addEventListener('click', () => {
-    openPane('Git branch', '<p>Copies full branch name (<code>feat/layout-polish</code>) or 7-char detached revision without <code>@</code>.</p>');
+    openPane('Git branch', '<p>Copies full branch name (<code>feat/mac-compat</code>) or 7-char detached revision without <code>@</code>.</p>');
   });
-  bgBtn.addEventListener('click', () => {
-    openPane('Background tasks', '<p><strong>Running</strong></p><p>Subagents from <code>$.agent.list()</code> + foreground/background shells &amp; monitors with live 1s elapsed ticker.</p><p style="margin-top:8px;"><strong>Finished</strong></p><p>Collapsible history reconstructed from <code>$.session.messages()</code> with nested subagent child calls.</p>');
-  });
-  document.getElementById('headroomBtn').addEventListener('click', () => {
-    const s = SAMPLES[state.sampleIdx];
-    openPane('Context and compaction', `<p><strong>Compaction runway:</strong> ${(s.tokens / 1000).toFixed(1)}k / 512k (${s.pct}%) · ${s.toGo}</p><p style="margin-top:8px;">Includes the relocated 12-turn trajectory chart + trend/pace summary (${s.trend}), proportional <em>Largest text additions this cycle</em>, and 4-tile session token breakdown.</p>`);
-  });
+  bgBtn.addEventListener('click', () => openPane('Background tasks (tw-background)', backgroundPaneHtml()));
+  headroomBtn.addEventListener('click', () => openPane('Context and compaction (tw-context)', contextPaneHtml(SAMPLES[state.sampleIdx])));
   cacheBtn.addEventListener('click', () => {
-    openPane('Cache', `
-      <p style="font-size:12px;color:var(--text-muted);margin-bottom:8px;">Read the current cache report or check its pricing sources. Opening Cache does not arm warming.</p>
-      <div class="cache-row"><div><strong>View cache report</strong><code>/tw-cache-tax</code></div><button class="pill" id="pReport" type="button">View report</button></div>
-      <div class="cache-row"><div><strong>Check pricing sources</strong><code>/tw-cache-tax-diagnostic</code></div><button class="pill" id="pDiag" type="button">Run diagnostic</button></div>
-      <div class="cache-row"><div><strong>Keep the cache warm</strong><code>/tw-keepwarm</code></div><div class="cache-options"><label>Window <select class="ctrl-select" id="pWin"><option value="90m">90m</option><option value="6h">6h</option></select></label><button class="pill" id="pWarm" type="button">Review warming</button></div></div>
-      <div class="cache-row"><div><strong>Band layout</strong><span class="sub" id="pLayoutSub"></span></div><div class="cache-options"><label>Layout <select class="ctrl-select" id="pLayout"><option value="auto">Auto</option><option value="show">Windows</option><option value="hide">macOS</option></select></label></div></div>
-    `);
-    document.getElementById('pWin').value = state.warmWindow;
-    document.getElementById('pLayout').value = state.layoutOverride;
-    const syncSub = () => {
-      document.getElementById('pLayoutSub').textContent = state.layoutOverride === 'show'
-        ? 'Override: Windows (Row 1 + Row 2)'
-        : state.layoutOverride === 'hide'
-          ? 'Override: macOS (Row 2 + Cache)'
-          : `Auto · ${state.platform} -> ${state.platform === 'macos' ? 'Row 2 + Cache' : 'Row 1 + Row 2'}`;
-    };
-    syncSub();
-    document.getElementById('pReport').onclick = () => { paneMsg.textContent = 'Sample report: 4 calls / cache 1.5M / 97% · session 4.7M, 96% hit.'; };
-    document.getElementById('pDiag').onclick = () => { paneMsg.textContent = 'Diagnostic: read-only pricing provenance check (no inference).'; };
-    document.getElementById('pWin').onchange = e => { state.warmWindow = e.target.value; };
-    document.getElementById('pWarm').onclick = () => { paneMsg.textContent = `Two-step confirmation required before arming /tw-keepwarm ${state.warmWindow} (disabled in preview).`; };
-    document.getElementById('pLayout').onchange = e => {
-      state.layoutOverride = e.target.value;
-      syncSub();
-      render();
-      paneMsg.textContent = `Live Layout switched to ${e.target.options[e.target.selectedIndex].text} via $.ui.invalidate('ui.render').`;
-    };
+    openPane('Cache (tw-cache)', cachePaneHtml('dlg'));
+    wireCacheDialog();
   });
 
   document.querySelectorAll('.layer-chip').forEach(btn => btn.addEventListener('click', () => setFocus(btn.dataset.layer)));
-  document.querySelectorAll('.compare-card').forEach(card => card.addEventListener('click', () => {
-    state.bgColorMode = card.dataset.bgMode;
-    render();
-  }));
 
+  function layerFromTarget(el) {
+    if (el.closest('.folder-btn')) return 'env-folder';
+    if (el.closest('.branch-btn')) return 'env-branch';
+    if (el.closest('.bg-btn')) return 'env-bg';
+    if (el.closest('.cache-btn')) return 'band-cache';
+    if (el.closest('.headroom-wrap')) return 'weather-headroom-wrap';
+    if (el.closest('.weather-actions')) return 'weather-actions';
+    if (el.closest('.env-actions')) return 'env-actions';
+    if (el.closest('.weather-right')) return 'weather-right';
+    if (el.closest('.weather-left')) return 'weather-left';
+    if (el.closest('.weather-row')) return 'weather-row';
+    if (el.closest('.env-left')) return 'env-left';
+    if (el.closest('.env-row')) return 'env-row';
+    if (el.closest('.band-content')) return 'band-content';
+    if (el.closest('.band-root')) return 'band-root';
+    return null;
+  }
+  galleryGrid.addEventListener('click', ev => {
+    const layer = layerFromTarget(ev.target);
+    if (layer) setFocus(layer);
+  });
+  bandRoot.addEventListener('click', ev => {
+    if (ev.target.closest('button')) return;
+    const layer = layerFromTarget(ev.target);
+    if (layer) setFocus(layer);
+  });
+
+  document.getElementById('engineMode').onchange = e => {
+    state.engineMode = e.target.value;
+    if (state.engineMode === '2.1.295') {
+      state.sizerGap = typeof state.sizerGap === 'string' ? 0 : state.sizerGap;
+      state.contentGap = typeof state.contentGap === 'string' ? 0 : state.contentGap;
+      state.sizerPaddingTop = typeof state.sizerPaddingTop === 'string' ? 0 : state.sizerPaddingTop;
+      state.sizerPaddingBottom = typeof state.sizerPaddingBottom === 'string' ? 0 : state.sizerPaddingBottom;
+      state.contentPaddingTop = typeof state.contentPaddingTop === 'string' ? 0 : state.contentPaddingTop;
+    }
+    render();
+  };
   document.getElementById('platform').onchange = e => { state.platform = e.target.value; state.layoutOverride = 'auto'; render(); };
-  document.getElementById('row1Mode').onchange = e => { state.row1Mode = e.target.value; render(); };
-  document.getElementById('bgColorMode').onchange = e => { state.bgColorMode = e.target.value; render(); };
+  document.getElementById('stageView').onchange = e => { state.stageView = e.target.value; render(); };
   document.getElementById('bgCounts').onchange = e => { state.bgCounts = e.target.value; render(); };
   document.getElementById('motion').onchange = e => { state.motion = e.target.value; render(); };
   document.getElementById('tint').onchange = e => { state.tint = e.target.value; render(); };
@@ -1414,18 +1921,25 @@ waterline-track-wrap: { bottom: ${state.trackBottom}, left: ${state.bleedInset},
   };
   document.getElementById('resetReplayBtn').onclick = () => {
     stopReplay();
-    state.sampleIdx = 0;
-    state.fillPct = SAMPLES[0].pct;
-    document.getElementById('replayStatus').textContent = 'Last completed turn shown.';
+    state.sampleIdx = 1;
+    state.fillPct = SAMPLES[1].pct;
+    document.getElementById('replayStatus').textContent = 'Matches live Claude for Mac 2.37337.1 Showers state.';
     render();
   };
 
-  document.getElementById('proposedBtn').onclick = () => {
-    Object.assign(state, DEFAULTS, { row1Mode: 'flush-right', bgColorMode: 'bright-dim', platform: 'windows', layoutOverride: 'auto' });
+  document.getElementById('macPresetBtn').onclick = () => {
+    Object.assign(state, DEFAULTS_MAC, { layoutOverride: 'auto', sampleIdx: 1 });
+    setFocus('band-sizer');
     render();
   };
-  document.getElementById('currentBtn').onclick = () => {
-    Object.assign(state, DEFAULTS, { row1Mode: 'current', bgColorMode: 'bright-dim', platform: 'windows', layoutOverride: 'auto' });
+  document.getElementById('macClearanceBtn').onclick = () => {
+    Object.assign(state, DEFAULTS_MAC, { layoutOverride: 'auto', sampleIdx: 1, sizerPaddingBottom: 0 });
+    setFocus('band-sizer');
+    render();
+  };
+  document.getElementById('winPresetBtn').onclick = () => {
+    Object.assign(state, DEFAULTS_WIN, { layoutOverride: 'auto', sampleIdx: 1 });
+    setFocus('env-row');
     render();
   };
   const themeBtn = document.getElementById('themeBtn');
@@ -1451,7 +1965,7 @@ waterline-track-wrap: { bottom: ${state.trackBottom}, left: ${state.bleedInset},
   };
 
   initTuners();
-  setFocus('env-row');
+  setFocus('band-sizer');
   render();
 </script>
 </body>

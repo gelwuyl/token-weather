@@ -345,6 +345,12 @@ const textElements = (node: unknown): DrawnNode[] => {
   if (node.type === 'Text') return [node]
   return (node.children ?? []).flatMap(textElements)
 }
+const rightTelemetryElements = (node: unknown): DrawnNode[] => {
+  if (!isNode(node)) return []
+  if (node.props?.key === 'weather-actions') return []
+  if (node.type === 'Text') return [node]
+  return (node.children ?? []).flatMap(rightTelemetryElements)
+}
 const shownText = (node: DrawnNode) => (node.children ?? []).filter(c => typeof c === 'string').join('')
 const findByKey = (node: unknown, key: string): DrawnNode | undefined => {
   if (!isNode(node)) return undefined
@@ -386,7 +392,7 @@ async function bandOf($: Engine, over: { surface?: RenderSurface; hasSurvey?: bo
   const leftNode = findByKey(weatherRow, 'weather-left')
   const rightNode = findByKey(weatherRow, 'weather-right')
   const leftText = textElements(leftNode ?? weatherRow).map(shownText).join('')
-  const rightText = rightNode ? textElements(rightNode).map(shownText).join('').trimEnd() : ''
+  const rightText = rightNode ? rightTelemetryElements(rightNode).map(shownText).join('').trimEnd() : ''
   const parts = textElements(weatherRow)
   return {
     text: rightText ? `${leftText}  ${rightText}` : leftText,
@@ -1226,7 +1232,7 @@ describe('the band above the prompt', () => {
       children: [
         {
           type: 'Box',
-          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 0, paddingBottom: 0, gap: 0 },
+          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 0, paddingBottom: 0.5, gap: 0 },
         },
         {
           type: 'Box',
@@ -1318,21 +1324,21 @@ describe('the band above the prompt', () => {
     expect(envShown(band)).toEqual(['📁  a-very-long-project-folder'])
   })
 
-  test('an unknown root omits the environment row and moves Cache to the weather row', { options: { environmentRow: 'show' } }, async ($, on) => {
+  test('an unknown root omits the environment row and moves [ X/T | Y/T ] and Cache to the weather row', { options: { environmentRow: 'show' } }, async ($, on) => {
     mock.clock(on, { now: START })
     world(on, { live: { tokens: 200000 }, rawMax: 362000, root: '' })
     await $.session.start(bandSession)
     await $.turn.complete(turn())
     const band = await bandOf($, { columns: 120 })
     expect(envRowOf(band)).toBeUndefined()
-    expect(band?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'band-cache'])
+    expect(band?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'env-bg', 'band-cache'])
     expect(band?.tree).toMatchObject({
       type: 'Box',
       props: { key: 'band-root', flexDirection: 'column', position: 'relative' },
       children: [
         {
           type: 'Box',
-          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 0, paddingBottom: 0, gap: 0 },
+          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 0, paddingBottom: 0.5, gap: 0 },
         },
         {
           type: 'Box',
@@ -2421,8 +2427,8 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
       { text: '0', bold: true, dimColor: undefined },
       { text: '/0 ', bold: undefined, dimColor: true },
     ])
-    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="3" width="1000" height="17"')
-    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="1" width="2" height="19"')
+    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="4" width="1000" height="16"')
+    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="2" width="2" height="18"')
     const cacheBtn = wide?.buttons.find(b => b.key === 'band-cache')
     expect(cacheBtn?.props).toMatchObject({ variant: 'secondary' })
     expect(cacheBtn?.props?.plain).toBeUndefined()
@@ -2606,16 +2612,16 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
       expect(sizerRows(veryNarrow)).toBe(4)
     })
 
-    test('macOS Row 2 with Cache button stays on one sizer line at 96 columns and wraps at 72', async ($, on) => {
+    test('macOS Row 2 with [ X/T | Y/T ] and Cache buttons stays on one sizer line at 96 columns and wraps at 72', async ($, on) => {
       await risen($, on)
       expect(sizerRows(await bandOf($, { columns: 96 }))).toBe(1)
       expect(sizerRows(await bandOf($, { columns: 72 }))).toBe(2)
     })
   })
 
-  test('macOS default omits Row 1 and places Cache at the end of Row 2 after tok/s', async ($, on) => {
+  test('macOS default omits Row 1 and places [ X/T | Y/T ] and Cache at the end of Row 2 after tok/s', async ($, on) => {
     mock.clock(on, { now: START })
-    world(on, {
+    const w = world(on, {
       live: { tokens: 200000 },
       rawMax: 512000,
       stepOutputTokens: 40,
@@ -2624,20 +2630,31 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
       files: { '/Users/dev/proj/.git/HEAD': 'ref: refs/heads/feat/mac\n' },
     })
     await $.session.start(bandSession)
-    // Even before the first turn completes, Cache is accessible on Row 2.
+    // Even before the first turn completes, [ X/T | Y/T ] and Cache are accessible on Row 2.
     const initial = await bandOf($, { columns: 120 })
     expect(findByKey(initial?.tree, 'env-row')).toBeUndefined()
-    expect(initial?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'band-cache'])
+    expect(initial?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'env-bg', 'band-cache'])
 
     await callStep($, 0)
     await $.turn.complete(turn())
     const afterTurn = await bandOf($, { columns: 120 })
     expect(findByKey(afterTurn?.tree, 'env-row')).toBeUndefined()
-    expect(afterTurn?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'band-cache'])
+    expect(afterTurn?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'env-bg', 'band-cache'])
     const rightNode = findByKey(afterTurn?.tree, 'weather-right')
     expect(rightNode?.props).toMatchObject({ flexWrap: 'wrap', flexGrow: 1, justifyContent: 'flex-end' })
     expect(afterTurn?.weatherRight).toContain('tok/s')
-    expect(rightNode?.children?.at(-1)).toMatchObject({ type: 'Button', props: { key: 'band-cache', label: 'Cache' } })
+    expect(rightNode?.children?.at(-1)).toMatchObject({
+      type: 'Box',
+      props: { key: 'weather-actions', flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: 1 },
+      children: [
+        { type: 'Button', props: { key: 'env-bg', variant: 'secondary' } },
+        { type: 'Button', props: { key: 'band-cache', label: 'Cache', variant: 'secondary' } },
+      ],
+    })
+
+    // Pressing [ X/T | Y/T ] on macOS Row 2 opens the Background pane.
+    await afterTurn?.press('env-bg')
+    expect(w.openedPanes).toEqual([{ id: 'tw-background', title: 'Background tasks' }])
   })
 
   test('userConfig environmentRow show enables Row 1 on macOS', { options: { environmentRow: 'show' } }, async ($, on) => {
@@ -2667,7 +2684,7 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     await $.session.start(bandSession)
     const band = await bandOf($, { columns: 120 })
     expect(findByKey(band?.tree, 'env-row')).toBeUndefined()
-    expect(band?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'band-cache'])
+    expect(band?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'env-bg', 'band-cache'])
   })
 })
 
@@ -3537,6 +3554,52 @@ describe('interactive panes (T9)', () => {
     summaryTokens = 295000
     await $.turn.complete(turn({ usage: usage({ input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 80 }) }))
     expect((await bandOf($))?.weatherLeft).toContain('295k / 512k (58%)')
+  })
+
+  test('mid-turn compaction on a zero-input gateway re-anchors once via breakdown full instead of jumping to raw summary', async ($, on) => {
+    mock.clock(on, { now: START })
+    let summaryTokens = 520000
+    let fullTokens: number | Error = 405700
+    const w = world(on, {
+      live: {},
+      rawMax: 512000,
+      breakdownTotalTokens: () => summaryTokens,
+      fullBreakdownTotalTokens: () => {
+        if (fullTokens instanceof Error) throw fullTokens
+        return fullTokens
+      },
+      stepUsage: () => ({
+        input_tokens: 0,
+        cache_read_input_tokens: 0,
+        cache_creation_input_tokens: 0,
+        output_tokens: 120,
+      }),
+    })
+    await $.session.start(bandSession)
+    expect((await bandOf($))?.weatherLeft).toContain('405.7k / 512k (79%)')
+    const fullCallsBefore = w.usageArgs.filter(a => a?.breakdown === 'full').length
+
+    // Mid-turn compaction drops summary >50% (520k -> 104.4k); turn.step re-anchors once via full (73.7k).
+    summaryTokens = 104400
+    fullTokens = 73700
+    await callStep($, 0)
+    expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(fullCallsBefore + 1)
+    const afterCompactStep = await bandOf($, { isWorking: true })
+    expect(afterCompactStep?.weatherLeft).toContain('73.7k / 512k (14%)')
+    expect(afterCompactStep?.weatherLeft).not.toContain('104.4k')
+
+    // Subsequent steps in the same turn scale proportionally from 73.7k without calling full again.
+    summaryTokens = 110000
+    await callStep($, 1)
+    expect(w.usageArgs.filter(a => a?.breakdown === 'full')).toHaveLength(fullCallsBefore + 1)
+    expect((await bandOf($, { isWorking: true }))?.weatherLeft).toContain('77.7k / 512k (15%)')
+
+    // turn.complete still detects the compaction against lastCompletedCtx (405.7k -> 78k).
+    fullTokens = 78000
+    await $.turn.complete(turn({ usage: usage({ input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, output_tokens: 120 }) }))
+    const pane = await paneOf($, 'tw-context')
+    expect(pane.text).toContain('Cycle #2')
+    await pane.unmount()
   })
 })
 
@@ -4496,7 +4559,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     files: { '/work/.git/HEAD': 'ref: refs/heads/main\n' },
   }
   const WINDOWS_ROW1 = ['env-folder', 'env-branch', 'env-bg', 'band-cache', 'weather-headroom']
-  const MACOS_ROW2 = ['weather-headroom', 'band-cache']
+  const MACOS_ROW2 = ['weather-headroom', 'env-bg', 'band-cache']
   const settle = async () => { for (let i = 0; i < 40; i++) await flush() }
   const keysOf = (band: Awaited<ReturnType<typeof bandOf>>) => band?.buttons.map(b => b.key)
   const layoutProps = (pane: { tree: unknown }) => findByKey(pane.tree, 'cache-layout-select')?.props as
@@ -4694,7 +4757,7 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     expect(w.deletes).toContain(LAYOUT_KEY)
     const cleared = await bandOf($)
     expect(findByKey(cleared?.tree, 'env-row')).toBeUndefined()
-    expect(keysOf(cleared)).toEqual(['band-cache'])
+    expect(keysOf(cleared)).toEqual(['env-bg', 'band-cache'])
     expect(layoutProps(await pane.read())).toMatchObject({ value: 'auto' })
     await pane.unmount()
   })

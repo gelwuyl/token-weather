@@ -2,6 +2,18 @@
 
 All notable changes to `token-weather` (formerly `token-tax-weather`) are documented in this file.
 
+## [0.7.2] — 2026-11-28 (`token-weather-mac` for Claude for Mac `2.37337.1`, Row 2 `[ X/T | Y/T ]`, & `2px` waterline)
+
+### Added
+- **Sibling `token-weather-mac` plugin (`2.1.295` compatibility):** Added `./token-weather-mac/` alongside `./token-weather/` in `.claude-plugin/marketplace.json` so Claude for Mac `2.37337.1` (bundled engine `2.1.295`) runs the full `0.7.x` feature set (`AbovePrompt` band, waterline + tint, `Context and compaction` 12-turn trajectory chart, `Background tasks` pane, `Cache` pane with live `Band layout` switcher, `/tw-*` commands, and cumulative session footer) without breaking Windows `2.1.330`.
+- **macOS Row 2 `[ X/T | Y/T ]` + `[Cache]` & bottom clearance:** When Row 1 is omitted (`layout=macOS` or unknown root) in `token-weather-mac`, placed `[ X/T | Y/T ]` (`env-bg`) beside `[Cache]` (`band-cache`) inside `weather-actions` at the end of Row 2 after turn cache + speed telemetry, and set `band-sizer.paddingBottom: 0.5` for bottom clearance above the waterline track.
+
+### Changed
+- **`2px` waterline bar (both `token-weather` and `token-weather-mac`):** Thinned the visible waterline progress bar from `3px` to `2px` (`y="4"`, `height="16"`, compaction tick `y="2"`, `height="18"` inside `Svg height: 20`), and updated [preview/composer-design-study.html](preview/composer-design-study.html) (unified `Stage view` + interactive `#inspector`, removing obsolete `preview/context-dashboard-study.html`).
+
+### Fixed
+- **Mid-turn compaction `full` re-anchor (`token-weather-mac`):** Added `midTurnCompactDrop` in `refreshWindow` so a >50% mid-turn compaction drop on a zero-input gateway triggers a single `breakdown: 'full'` (`count_tokens`) refresh instead of falling back to raw `summary` until `turn.complete`.
+
 ## [0.7.1] — 2026-11-27 (Translucent forecast-tint background on `<to go>` headroom button)
 
 ### Changed
