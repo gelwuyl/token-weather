@@ -369,7 +369,7 @@ let nextBandId = 0
 async function bandOf($: Engine, over: { surface?: RenderSurface; hasSurvey?: boolean; isCollapsed?: boolean; isWorking?: boolean; columns?: number } = {}) {
   const surface = over.surface ?? 'desktop'
   const ui = await $.ui.mount({
-    plugin: 'token-weather',
+    plugin: 'token-weather-windows',
     surface,
     component: 'AbovePrompt',
     requestId: `band-${++nextBandId}`,
@@ -2422,8 +2422,8 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
       { text: '0', weight: 'bold', dimColor: undefined },
       { text: '/0 ', weight: 'regular', dimColor: true },
     ])
-    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="8.5" width="1000" height="11.5"')
-    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="6.5" width="2" height="13.5"')
+    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="5.5" width="1000" height="14.5"')
+    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="3.5" width="2" height="16.5"')
     const cacheBtn = wide?.buttons.find(b => b.key === 'band-cache')
     expect(cacheBtn?.props).toMatchObject({ variant: 'secondary' })
     expect(cacheBtn?.props?.plain).toBeUndefined()
@@ -2675,7 +2675,7 @@ async function paneOf(
   over: { surface?: RenderSurface; placement?: 'dock' | 'inline' | 'widget'; columns?: number } = {},
 ) {
   const ui = await $.ui.mount({
-    plugin: 'token-weather',
+    plugin: 'token-weather-windows',
     surface: over.surface ?? 'desktop',
     component: 'Pane',
     requestId: id,
@@ -3293,7 +3293,7 @@ describe('interactive panes (T9)', () => {
 
     // CommandOutput for compact upgrades the cycle label to manual without double-incrementing Cycle #2.
     const cmdOut = await $.ui.mount({
-      plugin: 'token-weather',
+      plugin: 'token-weather-windows',
       surface: 'desktop',
       component: 'CommandOutput',
       requestId: 'cmd-compact-1',

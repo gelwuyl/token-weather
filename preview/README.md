@@ -8,7 +8,8 @@ the installed `token-weather` marketplace copy is not updated.
 
 `stage-native.mjs` reads the candidate hooks module and writes a new preview
 plugin folder. Pass the current plugin-authoring skill's absolute session folder
-plus `token-weather-preview` as its argument. It refuses an existing target
+plus `token-weather-preview` as its argument. It reads the candidate from
+`token-weather-windows/`. It refuses an existing target
 rather than silently overwriting another preview. Validate the generated plugin
 with the matching engine before ending the turn that stages it.
 
@@ -21,14 +22,16 @@ and clipboard handlers. The generator makes only development-safety adaptations:
   and the paid fork call is removed as a second safeguard. No preview model
   request is sent.
 - The installed status line is left alone; the preview does not write a duplicate.
-- While a valid preview band exists, an AbovePromptList hook leaves out the old
-  plugin's band in this session only. If the preview produces no band, the old
-  one is retained. Other plugins' rows are unchanged.
+- While a valid preview band exists, an AbovePromptList hook leaves out the
+  old `token-weather` and renamed `token-weather-windows` bands in this session
+  only (both Windows identities are suppressed while the preview row exists).
+  If the preview produces no band, the installed one is retained. Other
+  plugins' rows are unchanged.
 - A load toast identifies the development preview, not a completed native test.
 
 The preview manifest reads the version and `userConfig` dynamically from
-`token-weather/.claude-plugin/plugin.json` and records the candidate source
-hash for reproducibility. None of these preview-only adaptations is made to the
+`token-weather-windows/.claude-plugin/plugin.json` and records the candidate
+source hash for reproducibility. None of these preview-only adaptations is made to the
 release module.
 
 ## What counts as evidence

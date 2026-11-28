@@ -2,6 +2,13 @@
 
 All notable changes to `token-weather` (formerly `token-tax-weather`) are documented in this file.
 
+## [0.7.8] — 2026-11-29 (Windows identity rename & `4px` waterline candidate)
+
+### Changed
+- **Windows plugin identity renamed to `token-weather-windows`:** The Windows/Linux plugin and its source folder are now `token-weather-windows` (`0.7.8`); the repository and marketplace stay `token-weather`. The old Windows marketplace entry is replaced, not aliased. `/tw-*` commands, `tw-*` pane/SVG identifiers, and internal `token-weather:*` store-key prefixes are unchanged; command descriptions and the duplicate-command log label now name `token-weather-windows`. A fresh plugin identity means no automatic migration of old persisted warming state — re-arm `/tw-keepwarm` after replacing the old install (`token-weather@token-weather` → `token-weather-windows@token-weather`, never both enabled).
+- **`4px` waterline bar (Windows only, measured on Windows Desktop):** Adjusted the bottom `Svg` track (`height: 20`) from `y="8.5" height="11.5"` to `y="5.5" height="14.5"` (compaction tick `y="3.5" height="16.5"`). Windows Desktop's `2.1.330` composer clips this Svg at about `y = 9.5`, not the macOS `y = 11.5`, so `y="8.5"` had rendered as a ~`1px` sliver and the first `y="7.5"` candidate as ~`2px`; the shipped geometry renders a measured `4px` bar and `6px` tick at `2560x1440`, `scale_factor: 1.0`. Track, fill, clip-path, sweep, pulse, tint, timing, and reduced-motion behavior are unchanged; `token-weather-mac` keeps its accepted macOS `3px` geometry.
+- **Preview & design study:** [preview/stage-native.mjs](preview/stage-native.mjs) reads the new source paths, uses exact identity/store substitutions (the preview keeps `token-weather-preview` / `token-weather-preview:*` without corrupting the renamed identity), and suppresses both the still-installed `token-weather` and the renamed `token-weather-windows` bands while a preview row exists. [preview/composer-design-study.html](preview/composer-design-study.html) sets the Windows preset to `4px` (`Mac` stays `3px`), adds `4px`/`5px` thickness steps, and no longer labels the track as universally `3px`.
+
 ## [0.7.7] — 2026-11-28 (True `3px` waterline bar at `1lh = 19px` clip)
 
 ### Changed

@@ -8,14 +8,19 @@ const target = process.argv[2]
 if (!target || !path.isAbsolute(target)) throw new Error('Pass a new absolute preview folder as the only argument.')
 if (fs.existsSync(target)) throw new Error('Target already exists. Inspect it before replacing any development preview.')
 const name = 'token-weather-preview'
-const manifest = JSON.parse(fs.readFileSync(path.join(root, 'token-weather/.claude-plugin/plugin.json'), 'utf8'))
-const original = fs.readFileSync(path.join(root, 'token-weather/hooks/register.ts'), 'utf8')
+const manifest = JSON.parse(fs.readFileSync(path.join(root, 'token-weather-windows/.claude-plugin/plugin.json'), 'utf8'))
+const original = fs.readFileSync(path.join(root, 'token-weather-windows/hooks/register.ts'), 'utf8')
 const hash = crypto.createHash('sha256').update(original).digest('hex')
 function once(source, before, after) {
   if (source.split(before).length !== 2) throw new Error(`Expected one source marker: ${before}`)
   return source.replace(before, after)
 }
-let source = original.replaceAll('token-weather', name)
+let source = original
+  // Exact identity replacement first, so the renamed Windows identity maps to
+  // the preview name instead of corrupting into 'token-weather-preview-windows'.
+  .replaceAll('token-weather-windows', name)
+  // Exact store-key prefix isolation (the release module keeps 'token-weather:*').
+  .replaceAll('token-weather:', `${name}:`)
   .replaceAll('tw-', 'preview-tw-')
 source = once(source, 'export const register: Register = (on, options) => {', 'const registerCandidate: Register = (on, options) => {')
 source = once(source, "const PING_PROMPT = 'Reply with the single word: warm'\n", '')
@@ -37,7 +42,7 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'AbovePromptList' }, ($, e, next) => {
     const hasPreview = e.props.rows.some(row => row.plugin === '${name}')
     return next({ ...e, props: { ...e.props,
-      rows: hasPreview ? e.props.rows.filter(row => row.plugin !== 'token-weather') : e.props.rows,
+      rows: hasPreview ? e.props.rows.filter(row => row.plugin !== 'token-weather' && row.plugin !== 'token-weather-windows') : e.props.rows,
     } })
   })
 }

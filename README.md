@@ -12,7 +12,7 @@ Every long-running agent session lives under atmospheric pressure. Context accum
 
 ```text
 /plugin marketplace add gelwuyl/token-weather
-/plugin install token-weather@token-weather
+/plugin install token-weather-windows@token-weather
 ```
 
 **With the `claude` CLI:**
@@ -22,8 +22,16 @@ claude plugin marketplace add gelwuyl/token-weather
 ```
 
 ```bash
-claude plugin install token-weather@token-weather
+claude plugin install token-weather-windows@token-weather
 ```
+
+**Upgrading from the old Windows identity (`0.7.7` and earlier)?** A plugin update
+cannot change an installed plugin's identity. Replace the old installation rather
+than running both: disable/uninstall `token-weather@token-weather`, then install
+`token-weather-windows@token-weather`. Never enable both identities at once (the
+`/tw-*` commands would be owned twice); warming state does not migrate
+automatically — re-arm `/tw-keepwarm` in the new plugin. The macOS plugin
+(`token-weather-mac`) is separate and unaffected.
 
 **The band needs desktop or terminal.** Where no connected surface supports it, the status line carries the window facts itself — a substitution, not an extra readout beside the band.
 
@@ -82,7 +90,7 @@ The search halts once the bracket narrows to a two-minute margin, locking into t
 
 ### Environment row & platform layout (0.7.7)
 
-Two sibling plugins in `.claude-plugin/marketplace.json` serve Windows/Linux (`token-weather`, engine `2.1.330+`) and Claude for Mac `2.37337.1` (`token-weather-mac`, engine `2.1.295`), both using `environmentRow` (`"auto" | "show" | "hide"`, default `"auto"`) and a live **Layout** (`Auto` / `Windows` / `macOS`) `Select` inside the **Cache** pane (persisted per session in `$.store` and applied immediately via `$.ui.invalidate('ui.render')` without restart):
+Two sibling plugins in `.claude-plugin/marketplace.json` serve Windows/Linux (`token-weather-windows` 0.7.8, engine `2.1.330+`) and Claude for Mac `2.37337.1` (`token-weather-mac`, engine `2.1.295`), both using `environmentRow` (`"auto" | "show" | "hide"`, default `"auto"`) and a live **Layout** (`Auto` / `Windows` / `macOS`) `Select` inside the **Cache** pane (persisted per session in `$.store` and applied immediately via `$.ui.invalidate('ui.render')` without restart):
 
 - **Windows / non-macOS (`"auto"` or `"show"`, or `Layout: Windows`):** Row 1 sits above Row 2 (`paddingX: 0`, `gap: 'xs'`, `env-row` `justifyContent: 'space-between'` with `columnGap: 10`, Desktop `marginLeft: -1` on the folder button so `📁` aligns flush with `☁`):
 
@@ -91,7 +99,7 @@ Two sibling plugins in `.claude-plugin/marketplace.json` serve Windows/Linux (`t
 ☁  Cloudy  164.1k / 362k (45%)  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s
 ```
 
-- **macOS (`"auto"` on `platform === 'macos'`, `"hide"`, or `Layout: macOS`):** Row 1 is omitted. `token-weather-mac` (`0.7.7`) places `[ X/T | Y/T ]` + `[Cache]` at the end of Row 2 right after `<speed> tok/s` (`band-sizer.paddingBottom: 0` above the `3px` waterline track); `token-weather` (`0.7.7`) places `[Cache]` at the end of Row 2:
+- **macOS (`"auto"` on `platform === 'macos'`, `"hide"`, or `Layout: macOS`):** Row 1 is omitted. `token-weather-mac` (`0.7.7`) places `[ X/T | Y/T ]` + `[Cache]` at the end of Row 2 right after `<speed> tok/s` (`band-sizer.paddingBottom: 0` above the `3px` waterline track); `token-weather-windows` (`0.7.8`) places `[Cache]` at the end of Row 2:
 
 ```text
 ☁  Cloudy  164.1k / 362k (45%)  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s  0/0 | 0/0  Cache
@@ -271,7 +279,7 @@ cost        for 66.7k tokens   no cache $0.03 = 100%
 
 ### Rate configuration and discount math
 
-**Prices are user-supplied USD per million tokens**, defined in `token-weather/hooks/register.ts`:
+**Prices are user-supplied USD per million tokens**, defined in `token-weather-windows/hooks/register.ts`:
 
 ```ts
 export const RATES: Record<string, Rates> = {
@@ -298,11 +306,11 @@ Use the **2.1.330 engine executable** for these development commands; an older
 tooling, not an interactive CLI demonstration.
 
 ```powershell
-claude plugin test ./token-weather
+claude plugin test ./token-weather-windows
 ```
 
 ```powershell
-claude plugin validate ./token-weather
+claude plugin validate ./token-weather-windows
 ```
 
 **Tests mount the engine's Desktop element contract and inspect and press its

@@ -17,7 +17,7 @@ import type {
   VcsDetectResult,
 } from 'claude-code'
 
-// token-weather — supersedes the Original Mod (cache-tax 2.1.3).
+// token-weather-windows — supersedes the Original Mod (cache-tax 2.1.3).
 //
 // Ported from the Original Mod with six deliberate changes:
 //   1. the hard-coded first-party PRICES table is replaced by user-supplied rates
@@ -850,18 +850,18 @@ function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: bo
     : null
   const sweepW = Math.min(240, Math.max(40, Math.round(usedW * 0.35)))
   const style = isWorking && usedW > 0
-    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="tw-fill"><rect x="0" y="8.5" width="${usedW}" height="11.5"/></clipPath><linearGradient id="tw-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>`
+    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="tw-fill"><rect x="0" y="5.5" width="${usedW}" height="14.5"/></clipPath><linearGradient id="tw-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>`
     : ''
-  const fill = usedW > 0 ? `<rect x="0" y="8.5" width="${usedW}" height="11.5" fill="${f.mark}"/>` : ''
+  const fill = usedW > 0 ? `<rect x="0" y="5.5" width="${usedW}" height="14.5" fill="${f.mark}"/>` : ''
   const pending = isWorking && usedW > 0
-    ? `<g clip-path="url(#tw-fill)"><rect class="s" x="0" y="8.5" width="${sweepW}" height="11.5" fill="url(#tw-sweep)"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="8.5" width="${Math.min(7, usedW)}" height="11.5" fill="#ffffff"/>`
+    ? `<g clip-path="url(#tw-fill)"><rect class="s" x="0" y="5.5" width="${sweepW}" height="14.5" fill="url(#tw-sweep)"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="5.5" width="${Math.min(7, usedW)}" height="14.5" fill="#ffffff"/>`
     : ''
-  const tick = limitX != null ? `<rect x="${limitX}" y="6.5" width="2" height="13.5" fill="#ffffff"/>` : ''
+  const tick = limitX != null ? `<rect x="${limitX}" y="3.5" width="2" height="16.5" fill="#ffffff"/>` : ''
   const alt = s.compactAt != null && s.window > 0
     ? `Context ${s.percent}%, compact at ${Math.round((s.compactAt / s.window) * 100)}%`
     : `Context ${s.percent}%`
   return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none">${style}<rect x="0" y="8.5" width="1000" height="11.5" fill="#464747"/>${fill}${pending}${tick}</svg>`,
+    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none">${style}<rect x="0" y="5.5" width="1000" height="14.5" fill="#464747"/>${fill}${pending}${tick}</svg>`,
     alt,
   }
 }
@@ -3498,17 +3498,17 @@ export const register: Register = (on, options) => {
     claimed.clear()
     const specs: CommandSpec[] = [
       { name: 'tw-keepwarm',
-        description: 'Keep the prompt cache warm: bare for 6h, a window such as 90m, always, off, or status (token-weather)',
+        description: 'Keep the prompt cache warm: bare for 6h, a window such as 90m, always, off, or status (token-weather-windows)',
         argumentHint: '[6h | always | off | status]', immediate: true },
       { name: 'tw-cache-tax',
-        description: 'Prompt cache state, cold price and this session\'s cold writes (token-weather)',
+        description: 'Prompt cache state, cold price and this session\'s cold writes (token-weather-windows)',
         argumentHint: '[status]', immediate: true },
       { name: 'tw-cache-tax-diagnostic',
         description: 'Read-only pricing provenance diagnostic; no inference or warming.', immediate: true },
     ]
     for (const spec of specs) {
       if (taken.has(spec.name)) {
-        $.ui.log(`/token-weather: /${spec.name} is already registered, so this mod did not claim it.`)
+        $.ui.log(`/token-weather-windows: /${spec.name} is already registered, so this mod did not claim it.`)
         continue
       }
       await $.command.register(spec)

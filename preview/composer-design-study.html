@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>token-weather — Composer Band, Panes &amp; Spacing Guide (0.7.7 / 2.1.295)</title>
+<title>token-weather — Composer Band, Panes &amp; Spacing Guide (Mac 0.7.7 / 2.1.295 · Windows 0.7.8 / 2.1.330)</title>
 <style>
   .viz-root {
     color-scheme: light;
@@ -794,7 +794,7 @@
     <div class="topbar">
       <div>
         <h1>token-weather — Composer Band, Panes &amp; Spacing Guide</h1>
-        <p>Unified interactive reference integrating the <code>tw-mac-demo</code> multi-state &amp; pane views with the live <code>register.ts</code> layer &amp; spacing anatomy for both <strong>macOS 2.1.295</strong> (<code>token-weather-mac</code>) and <strong>Windows 2.1.330</strong> (<code>token-weather</code>).</p>
+        <p>Unified interactive reference integrating the <code>tw-mac-demo</code> multi-state &amp; pane views with the live <code>register.ts</code> layer &amp; spacing anatomy for both <strong>macOS 2.1.295</strong> (<code>token-weather-mac</code> 0.7.7) and <strong>Windows 2.1.330</strong> (<code>token-weather-windows</code> 0.7.8).</p>
       </div>
       <div class="controls">
         <button class="pill" id="macPresetBtn" type="button">macOS 2.1.295 (Default: 0)</button>
@@ -950,7 +950,7 @@
         <button class="layer-chip" type="button" data-layer="weather-right" aria-pressed="false" style="--chip-color: var(--orange)"><span class="swatch" style="background: var(--orange)"></span>Row 2 Right <span class="chip-key">weather-right</span></button>
         <button class="layer-chip" type="button" data-layer="weather-actions" aria-pressed="false" style="--chip-color: var(--orange)"><span class="swatch" style="background: var(--orange)"></span>Row 2 Actions <span class="chip-key">weather-actions</span></button>
         <button class="layer-chip" type="button" data-layer="waterline-bleed" aria-pressed="false" style="--chip-color: var(--magenta)"><span class="swatch" style="background: var(--magenta)"></span>Forecast Wash <span class="chip-key">waterline-bleed</span></button>
-        <button class="layer-chip" type="button" data-layer="waterline-track-wrap" aria-pressed="false" style="--chip-color: var(--accent)"><span class="swatch" style="background: var(--accent)"></span>3px Track + Tick <span class="chip-key">waterline-track-wrap</span></button>
+        <button class="layer-chip" type="button" data-layer="waterline-track-wrap" aria-pressed="false" style="--chip-color: var(--accent)"><span class="swatch" style="background: var(--accent)"></span>Waterline Track + Tick <span class="chip-key">waterline-track-wrap</span></button>
       </div>
 
       <div class="inspector-card" id="inspector">
@@ -992,7 +992,7 @@
           <tr>
             <th>Specific Name &amp; Key</th>
             <th>Role</th>
-            <th>Props (<code>token-weather-mac</code> 2.1.295 vs <code>token-weather</code> 2.1.330)</th>
+            <th>Props (<code>token-weather-mac</code> 2.1.295 vs <code>token-weather-windows</code> 2.1.330)</th>
             <th>Notes</th>
           </tr>
         </thead>
@@ -1096,8 +1096,8 @@
           <tr>
             <td><strong>Bottom Track + Tick</strong><br><code>waterline-track-wrap</code></td>
             <td>Progress bar + white compaction tick</td>
-            <td><code>position: 'absolute', bottom: -1, left: -1, right: -1</code>, <code>Svg height: 20</code> (<code>y="8.5" height="11.5"</code>, tick <code>y="6.5" height="13.5"</code>)</td>
-            <td>3px visible bar along the bottom border after Desktop's 8.5px bottom clip (<code>1lh=19px</code>); pulses &amp; sweeps while working (hidden when OS Reduce motion is enabled).</td>
+            <td><code>position: 'absolute', bottom: -1, left: -1, right: -1</code>, <code>Svg height: 20</code> (Mac preset <code>y="8.5" height="11.5"</code>, tick <code>y="6.5" height="13.5"</code>; Windows preset <code>y="5.5" height="14.5"</code>, tick <code>y="3.5" height="16.5"</code>)</td>
+            <td>3px visible bar on macOS (clip at y=11.5) / 4px on Windows 2.1.330 (measured clip at y≈9.5, from live 2560x1440 captures); pulses &amp; sweeps while working (hidden when OS Reduce motion is enabled).</td>
           </tr>
         </tbody>
       </table>
@@ -1156,10 +1156,11 @@
     sizerPaddingBottom: 0,
     sizerGap: 'xs',
     contentGap: 'xs',
+    trackThickness: 4,
   };
 
   const CONTROLS = [
-    { key: 'trackThickness', layer: 'waterline-track-wrap', label: 'Waterline thickness (px)', prop: 'Svg y / height (1lh=19px clip)', sub: 'Visible bar thickness in px after Desktop 8.5px bottom clip (3px = y="8.5" height="11.5")', scope: 'both', steps: [0.5, 1, 1.5, 2, 3, 7.5] },
+    { key: 'trackThickness', layer: 'waterline-track-wrap', label: 'Waterline thickness (px)', prop: 'Svg y / height (1lh=19px clip)', sub: 'Visible bar thickness after Desktop clipping (Mac clip y=11.5: 3px = y="8.5" height="11.5"; Windows 2.1.330 clip y=9.5: 4px = y="5.5" height="14.5", tick y="3.5" height="16.5")', scope: 'both', steps: [0.5, 1, 1.5, 2, 3, 4, 5, 7.5] },
     { key: 'sizerPaddingBottom', layer: 'band-sizer', label: 'Bottom clearance above track', prop: 'band-sizer.paddingBottom', sub: 'Adds space below Row 2 above the waterline track', scope: 'both', type: 'space' },
     { key: 'sizerPaddingTop', layer: 'band-sizer', label: 'Spacer top height reserve', prop: 'band-sizer.paddingTop', sub: 'Adds card height at bottom without moving text down', scope: 'both', type: 'space' },
     { key: 'sizerGap', layer: 'band-sizer', label: 'Spacer Row 1 ↔ Row 2 gap', prop: 'band-sizer.gap', sub: 'Only applies between 2 rows (0px effect on macOS 1-row)', scope: '2row', type: 'space' },
@@ -1210,7 +1211,7 @@
     'weather-right': { name: 'Row 2 Right: Telemetry + macOS Actions (weather-right)', desc: 'Right-aligned turn cache telemetry (calls / cache / hit% · tok/s) plus dim("  ") and weather-actions ([ X/T | Y/T ] + Cache) when Row 1 is omitted.' },
     'weather-actions': { name: 'Row 2 Right: Actions Cluster (weather-actions)', desc: 'Action cluster holding [ X/T | Y/T ] (env-bg) and Cache (band-cache) with gap: 1 at the end of Row 2 when Row 1 is omitted (macOS or unknown root).' },
     'waterline-bleed': { name: 'Full-Bleed Forecast Wash (waterline-bleed)', desc: 'Absolute background tint split by flexGrow (usedW : 1000 - usedW) across waterline-tint and waterline-rest so the wash edge aligns pixel-for-pixel with the bottom track.' },
-    'waterline-track-wrap': { name: 'Bottom 3px Waterline Track + Tick (waterline-track-wrap)', desc: 'Absolute bottom Svg (height: 20, y="8.5" height="11.5", tick y="6.5" height="13.5") clipped at y=11.5 by Desktop outer card (1lh=19px) to render a crisp 3px bar.' },
+    'waterline-track-wrap': { name: 'Bottom Waterline Track + Tick (waterline-track-wrap)', desc: 'Absolute bottom Svg (height: 20; Mac preset y="8.5" height="11.5", tick y="6.5" height="13.5" clipped at y=11.5; Windows preset y="5.5" height="14.5", tick y="3.5" height="16.5" clipped at y≈9.5) to render a crisp 3px (macOS) / 4px (Windows) bar.' },
   };
 
   const LAYER_CONTROLS = {
@@ -1296,8 +1297,13 @@
     bgBtn.innerHTML = `&nbsp;<span class="bg-live">${lx}</span><span class="bg-den">/${tx}</span><span class="bg-sep"> | </span><span class="bg-live">${ly}</span><span class="bg-den">/${ty}</span>&nbsp;`;
   }
 
+  // Desktop clips the height-20 Svg at y=11.5 on macOS (1lh=19px card) but at
+  // ~y=9.5 on Windows 2.1.330, measured from live 2560x1440 captures. The
+  // production y/height values are clip - thickness, so the study's drawn track
+  // matches the real plugin under whichever engine is selected.
   function svgCoordsForThickness(thickness) {
-    const y = Number((11.5 - thickness).toFixed(2));
+    const clip = state.engineMode === '2.1.330' ? 9.5 : 11.5;
+    const y = Number((clip - thickness).toFixed(2));
     const h = Number((20 - y).toFixed(2));
     const tickY = Number(Math.max(0, y - 2).toFixed(2));
     const tickH = Number((20 - tickY).toFixed(2));

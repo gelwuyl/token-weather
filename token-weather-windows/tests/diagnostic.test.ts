@@ -41,10 +41,10 @@ function world(on: On, sources: Partial<Record<SettingsSource | 'merged', Settin
 function assertNoInference(w: ReturnType<typeof world>) {
   expect(w.commands).toEqual([
     { name: 'tw-keepwarm',
-      description: 'Keep the prompt cache warm: bare for 6h, a window such as 90m, always, off, or status (token-weather)',
+      description: 'Keep the prompt cache warm: bare for 6h, a window such as 90m, always, off, or status (token-weather-windows)',
       argumentHint: '[6h | always | off | status]', immediate: true },
     { name: 'tw-cache-tax',
-      description: "Prompt cache state, cold price and this session's cold writes (token-weather)",
+      description: "Prompt cache state, cold price and this session's cold writes (token-weather-windows)",
       argumentHint: '[status]', immediate: true },
     { name: 'tw-cache-tax-diagnostic',
       description: 'Read-only pricing provenance diagnostic; no inference or warming.', immediate: true },
