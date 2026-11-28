@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>token-weather — Composer Band, Panes &amp; Spacing Guide (0.7.3 / 2.1.295)</title>
+<title>token-weather — Composer Band, Panes &amp; Spacing Guide (0.7.4 / 2.1.295)</title>
 <style>
   .viz-root {
     color-scheme: light;
@@ -797,8 +797,8 @@
         <p>Unified interactive reference integrating the <code>tw-mac-demo</code> multi-state &amp; pane views with the live <code>register.ts</code> layer &amp; spacing anatomy for both <strong>macOS 2.1.295</strong> (<code>token-weather-mac</code>) and <strong>Windows 2.1.330</strong> (<code>token-weather</code>).</p>
       </div>
       <div class="controls">
-        <button class="pill" id="macPresetBtn" type="button">macOS 2.1.295 (Default: 0.5)</button>
-        <button class="pill" id="macClearanceBtn" type="button">macOS Tight (0)</button>
+        <button class="pill" id="macPresetBtn" type="button">macOS 2.1.295 (Default: 0)</button>
+        <button class="pill" id="macClearanceBtn" type="button">macOS Clearance (0.5)</button>
         <button class="pill" id="winPresetBtn" type="button">Windows 2.1.330 (Row 1 + 2)</button>
         <button class="pill" id="themeBtn" type="button">Switch to Light</button>
       </div>
@@ -807,7 +807,7 @@
     <div class="panel">
       <div class="panel-head">
         <h2>1. Live Composer Card Preview &amp; Element Inspector</h2>
-        <span class="status-badge" id="fitBadge">macOS (2.1.295) · 9.5px bottom clearance above track</span>
+        <span class="status-badge" id="fitBadge">macOS (2.1.295) · 0px bottom clearance above track</span>
       </div>
 
       <div class="stage">
@@ -1006,8 +1006,8 @@
           <tr>
             <td><strong>Invisible Height Spacer</strong><br><code>band-sizer</code></td>
             <td>Normal-flow height reservation</td>
-            <td>Mac: <code>paddingX: 0, paddingBottom: 0.5, gap: 0</code><br>Win: <code>paddingX: 0, paddingBottom: 0, gap: 'xs'</code></td>
-            <td>Uses <code>desktopCells</code> width estimate. <code>paddingBottom: 0.5</code> adds clearance under <code>[ X/T | Y/T ]</code> and <code>[Cache]</code> above the track.</td>
+            <td>Mac: <code>paddingX: 0, paddingBottom: 0, gap: 0</code><br>Win: <code>paddingX: 0, paddingBottom: 0, gap: 'xs'</code></td>
+            <td>Uses <code>desktopCells</code> width estimate. <code>paddingBottom: 0</code> keeps Row 2 tight above the <code>1px</code> track (<code>0.5</code> adds optional clearance).</td>
           </tr>
           <tr>
             <td><strong>Visible Rows Overlay</strong><br><code>band-content</code></td>
@@ -1132,7 +1132,7 @@
     engineMode: '2.1.295',
     platform: 'macos',
     sizerPaddingTop: 0,
-    sizerPaddingBottom: 0.5,
+    sizerPaddingBottom: 0,
     sizerGap: 0,
     contentPaddingTop: 0,
     contentPaddingX: 0,
@@ -1203,7 +1203,7 @@
     'env-branch': { name: 'Branch SVG + Copy Button (env-branch)', desc: '14×14 branch outline Svg + plain dim button copying the branch name (or 7-char detached revision without @).' },
     'env-actions': { name: 'Row 1 Right: Actions Cluster (env-actions)', desc: 'Action cluster holding [ X/T | Y/T ] (env-bg) and Cache (band-cache) with gap: 1 when Row 1 is shown.' },
     'env-bg': { name: 'Background Tasks Pill [ X/T | Y/T ] (env-bg)', desc: 'Secondary pill button showing live/turn subagents and shells/monitors/previews. Sits in env-actions on Windows, or in weather-actions beside Cache on macOS. Clicking opens Background tasks (tw-background).' },
-    'band-cache': { name: 'Cache Pane Pill [Cache] (band-cache)', desc: 'Secondary pill button opening the Cache pane (tw-cache). Sits in env-actions on Windows, or in weather-actions at the end of weather-right on macOS (where band-sizer.paddingBottom: 0.5 adds clearance above the bottom track).' },
+    'band-cache': { name: 'Cache Pane Pill [Cache] (band-cache)', desc: 'Secondary pill button opening the Cache pane (tw-cache). Sits in env-actions on Windows, or in weather-actions at the end of weather-right on macOS (band-sizer.paddingBottom: 0 above the 1px track).' },
     'weather-row': { name: 'Row 2: Weather & Telemetry Bar (weather-row)', desc: 'Bottom row inside band-content. Holds weather-left (forecast, fill, headroom pill) and weather-right (turn telemetry + macOS weather-actions).' },
     'weather-left': { name: 'Row 2 Left: Forecast + Fill + Headroom (weather-left)', desc: 'Forecast icon/word, context fill ratio, and the translucent headroom pill. Trend arrow and 12-turn sparkline live inside Context and compaction.' },
     'weather-headroom-wrap': { name: 'Headroom Pill Wrapper <to go> (weather-headroom-wrap)', desc: 'Box wrapping weather-headroom with backgroundColor: f.wash at rest and rgba(128, 128, 128, 0.22) on hover. Clicking opens Context and compaction (tw-context).' },
@@ -1916,7 +1916,7 @@ waterline-track-wrap:  { bottom: ${state.trackBottom}, left: ${state.bleedInset}
     render();
   };
   document.getElementById('macClearanceBtn').onclick = () => {
-    Object.assign(state, DEFAULTS_MAC, { layoutOverride: 'auto', sampleIdx: 1, sizerPaddingBottom: 0 });
+    Object.assign(state, DEFAULTS_MAC, { layoutOverride: 'auto', sampleIdx: 1, sizerPaddingBottom: 0.5 });
     setFocus('band-sizer');
     render();
   };

@@ -91,7 +91,7 @@ Two sibling plugins in `.claude-plugin/marketplace.json` serve Windows/Linux (`t
 ☁  Cloudy  164.1k / 362k (45%)  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s
 ```
 
-- **macOS (`"auto"` on `platform === 'macos'`, `"hide"`, or `Layout: macOS`):** Row 1 is omitted. `token-weather-mac` places `[ X/T | Y/T ]` + `[Cache]` at the end of Row 2 right after `<speed> tok/s` (with `band-sizer.paddingBottom: 0.5` for clearance above the `1px` waterline track); `token-weather` places `[Cache]` at the end of Row 2:
+- **macOS (`"auto"` on `platform === 'macos'`, `"hide"`, or `Layout: macOS`):** Row 1 is omitted. `token-weather-mac` (`0.7.4`) places `[ X/T | Y/T ]` + `[Cache]` at the end of Row 2 right after `<speed> tok/s` (`band-sizer.paddingBottom: 0` above the `1px` waterline track); `token-weather` (`0.7.3`) places `[Cache]` at the end of Row 2:
 
 ```text
 ☁  Cloudy  164.1k / 362k (45%)  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s  0/0 | 0/0  Cache

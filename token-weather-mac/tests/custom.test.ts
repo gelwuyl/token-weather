@@ -1232,7 +1232,7 @@ describe('the band above the prompt', () => {
       children: [
         {
           type: 'Box',
-          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 0, paddingBottom: 0.5, gap: 0 },
+          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 0, paddingBottom: 0, gap: 0 },
         },
         {
           type: 'Box',
@@ -1338,7 +1338,7 @@ describe('the band above the prompt', () => {
       children: [
         {
           type: 'Box',
-          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 0, paddingBottom: 0.5, gap: 0 },
+          props: { key: 'band-sizer', flexDirection: 'column', paddingX: 0, paddingBottom: 0, gap: 0 },
         },
         {
           type: 'Box',

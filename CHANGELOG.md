@@ -2,6 +2,11 @@
 
 All notable changes to `token-weather` (formerly `token-tax-weather`) are documented in this file.
 
+## [0.7.4] — 2026-11-28 (`token-weather-mac` `band-sizer.paddingBottom: 0`)
+
+### Changed
+- **Tighter macOS bottom spacing (`token-weather-mac`):** Restored `band-sizer.paddingBottom` from `0.5` back to `0` now that the `1px` waterline bar leaves clean visual separation below `[ X/T | Y/T ]` and `[Cache]`, and updated [preview/composer-design-study.html](preview/composer-design-study.html) (`DEFAULTS_MAC.sizerPaddingBottom = 0`). (`token-weather` already uses `paddingBottom: 0` and stays at `0.7.3`.)
+
 ## [0.7.3] — 2026-11-28 (`1px` waterline & mid-turn zero-input parity fix)
 
 ### Changed

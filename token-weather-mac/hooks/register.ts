@@ -1585,7 +1585,7 @@ function band(
         key: 'band-sizer',
         flexDirection: 'column',
         paddingX: 0,
-        paddingBottom: 0.5,
+        paddingBottom: 0,
         gap: 0,
         children: [
           ...(env ? [Text({ children: ' ' })] : []),
