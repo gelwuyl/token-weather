@@ -2,6 +2,11 @@
 
 All notable changes to `token-weather` (formerly `token-tax-weather`) are documented in this file.
 
+## [0.7.5] — 2026-11-28 (`1.5px` waterline bar)
+
+### Changed
+- **`1.5px` waterline bar (both `token-weather` and `token-weather-mac`):** Adjusted the bottom `Svg` track (`height: 20`) from `y="10.5" height="9.5"` (`1px`) to `y="10" height="10"` (compaction tick `y="8" height="12"`) so Desktop's `1lh = 19px` outer card clip (`y = 11.5`) renders a `1.5px` visible bar (`3.5px` tick), and updated [preview/composer-design-study.html](preview/composer-design-study.html) (`trackThickness: 1.5` default, `1.5px` step added).
+
 ## [0.7.4] — 2026-11-28 (`token-weather-mac` `band-sizer.paddingBottom: 0`)
 
 ### Changed

@@ -866,18 +866,18 @@ function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: bo
     : null
   const sweepW = Math.min(240, Math.max(40, Math.round(usedW * 0.35)))
   const style = isWorking && usedW > 0
-    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="tw-fill"><rect x="0" y="10.5" width="${usedW}" height="9.5"/></clipPath><linearGradient id="tw-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>`
+    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="tw-fill"><rect x="0" y="10" width="${usedW}" height="10"/></clipPath><linearGradient id="tw-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>`
     : ''
-  const fill = usedW > 0 ? `<rect x="0" y="10.5" width="${usedW}" height="9.5" fill="${f.mark}"/>` : ''
+  const fill = usedW > 0 ? `<rect x="0" y="10" width="${usedW}" height="10" fill="${f.mark}"/>` : ''
   const pending = isWorking && usedW > 0
-    ? `<g clip-path="url(#tw-fill)"><rect class="s" x="0" y="10.5" width="${sweepW}" height="9.5" fill="url(#tw-sweep)"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="10.5" width="${Math.min(7, usedW)}" height="9.5" fill="#ffffff"/>`
+    ? `<g clip-path="url(#tw-fill)"><rect class="s" x="0" y="10" width="${sweepW}" height="10" fill="url(#tw-sweep)"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="10" width="${Math.min(7, usedW)}" height="10" fill="#ffffff"/>`
     : ''
-  const tick = limitX != null ? `<rect x="${limitX}" y="8.5" width="2" height="11.5" fill="#ffffff"/>` : ''
+  const tick = limitX != null ? `<rect x="${limitX}" y="8" width="2" height="12" fill="#ffffff"/>` : ''
   const alt = s.compactAt != null && s.window > 0
     ? `Context ${s.percent}%, compact at ${Math.round((s.compactAt / s.window) * 100)}%`
     : `Context ${s.percent}%`
   return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none">${style}<rect x="0" y="10.5" width="1000" height="9.5" fill="#464747"/>${fill}${pending}${tick}</svg>`,
+    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none">${style}<rect x="0" y="10" width="1000" height="10" fill="#464747"/>${fill}${pending}${tick}</svg>`,
     alt,
   }
 }

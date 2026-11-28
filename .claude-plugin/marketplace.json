@@ -9,14 +9,14 @@
     {
       "name": "token-weather",
       "description": "Context weather, waterline, turn cache telemetry, and generation speed in the band; warming state and cumulative session cache hit rate on the status line. Includes /tw-keepwarm, a warn-only guard, no automatic warming, and user-supplied rates.",
-      "version": "0.7.3",
+      "version": "0.7.5",
       "category": "productivity",
       "source": "./token-weather"
     },
     {
       "name": "token-weather-mac",
       "description": "macOS compatibility variant for Claude for Mac 2.37337.1 (engine 2.1.295): Row 2 + Cache layout, waterline bar + tint, Context and compaction 12-turn trajectory chart, Cache pane, /tw-keepwarm, /tw-cache-tax, /tw-cache-tax-diagnostic, and cumulative session footer.",
-      "version": "0.7.4",
+      "version": "0.7.5",
       "category": "productivity",
       "source": "./token-weather-mac"
     }
