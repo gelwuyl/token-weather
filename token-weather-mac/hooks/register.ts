@@ -986,9 +986,13 @@ async function refreshWindow(
     const live = typeof context.tokens === 'number' && context.tokens > 0 ? context.tokens : null
     const summaryTokens = summaryBd && typeof summaryBd.totalTokens === 'number' && summaryBd.totalTokens > 0 ? summaryBd.totalTokens : null
     const staleLive = preferBreakdown && summaryTokens != null && live != null && s.ctx > 0 && summaryTokens < s.ctx && live >= s.ctx
-    // Re-anchor once via breakdown: 'full' if mid-turn compaction drops summary >50% on a zero-input gateway.
-    const midTurnCompactDrop = trackGrowth && live == null && s.ctxSource === 'full'
-      && s.lastSummaryTokens > 20000 && summaryTokens != null && summaryTokens < 0.5 * s.lastSummaryTokens
+    // Re-anchor via breakdown: 'full' when context.tokens is absent on a zero-input gateway
+    // and the summary reading has materially changed (>50% drop = compaction, >25k growth).
+    const midTurnCompactDrop = trackGrowth && live == null
+      && s.lastSummaryTokens > 20000
+      && summaryTokens != null
+      && (summaryTokens < 0.5 * s.lastSummaryTokens    // >50% drop: compaction re-anchor
+          || summaryTokens > s.lastSummaryTokens + 25000)  // >25k growth: re-anchor via full
 
     let breakdown = summaryBd
     let usedFull = false

@@ -128,6 +128,19 @@
     padding: 18px;
     margin-bottom: 18px;
   }
+  .controls-panel {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+    margin-bottom: 18px;
+    max-width: 1180px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .controls-panel .panel-head { margin-bottom: 8px; }
+  .tuner-grid { max-width: 1180px; margin: 0 auto; }
+  .code-preview { max-width: 1180px; margin: 12px auto 0 auto; }
   .panel-head {
     display: flex;
     flex-wrap: wrap;
@@ -272,7 +285,8 @@
   }
   .track-bar {
     width: 100%;
-    height: 2px;
+    --track-thickness: 2px;
+    height: var(--track-thickness);
     background: var(--track-bg);
     border-radius: 0 0 10px 10px;
     position: relative;
@@ -304,7 +318,7 @@
     position: absolute;
     top: 0;
     width: 7px;
-    height: 2px;
+    height: var(--track-thickness);
     background: #ffffff;
     transform: translateX(-100%);
     animation: pulse 1.8s ease-in-out infinite;
@@ -989,19 +1003,19 @@
         </div>
         <div class="ins-controls" id="insControls"></div>
       </div>
-    </div>
 
-    <div class="panel">
-      <div class="panel-head">
-        <h2>2. All Spacing Controls (<code>−</code> / <code>+</code>) &amp; Live <code>register.ts</code> Props</h2>
-        <span style="font-size: 12px; color: var(--text-muted);">Synced 1:1 with the Element Inspector above; each control names the exact edge/gap it moves.</span>
+      <div class="controls-panel">
+        <div class="panel-head">
+          <h2>2. All Spacing Controls (<code>−</code> / <code>+</code>) &amp; Live <code>register.ts</code> Props</h2>
+          <span style="font-size: 12px; color: var(--text-muted);">Synced 1:1 with the Element Inspector above; each control names the exact edge/gap it moves.</span>
+        </div>
+        <div class="note-box" style="margin-bottom: 12px;">
+          <h3>Why <code>band-sizer.paddingBottom</code> vs <code>band-sizer.gap</code> matters under <code>[Cache]</code></h3>
+          <p><strong><code>band-sizer.gap</code></strong> only inserts space <em>between</em> flex children (Row 1 and Row 2). On macOS default (<code>layout=macOS</code>), Row 1 is omitted so <code>band-sizer</code> has only <strong>1 child</strong> — changing <code>band-sizer.gap</code> changes <strong>0px</strong> on macOS (and <code>2.1.295</code> refuses string tokens like <code>'xs'</code>/<code>'sm'</code>). <strong><code>band-sizer.paddingBottom</code></strong> adds clearance <strong>below Row 2 (under <code>[ X/T | Y/T ]</code> and <code>[Cache]</code>) above the waterline track</strong> on both macOS and Windows.</p>
+        </div>
+        <div class="tuner-grid" id="tunerGrid"></div>
+        <div class="code-preview" id="codePreview"></div>
       </div>
-      <div class="note-box" style="margin-bottom: 12px;">
-        <h3>Why <code>band-sizer.paddingBottom</code> vs <code>band-sizer.gap</code> matters under <code>[Cache]</code></h3>
-        <p><strong><code>band-sizer.gap</code></strong> only inserts space <em>between</em> flex children (Row 1 and Row 2). On macOS default (<code>layout=macOS</code>), Row 1 is omitted so <code>band-sizer</code> has only <strong>1 child</strong> — changing <code>band-sizer.gap</code> changes <strong>0px</strong> on macOS (and <code>2.1.295</code> refuses string tokens like <code>'xs'</code>/<code>'sm'</code>). <strong><code>band-sizer.paddingBottom</code></strong> adds clearance <strong>below Row 2 (under <code>[ X/T | Y/T ]</code> and <code>[Cache]</code>) above the 2px waterline track</strong> on both macOS and Windows.</p>
-      </div>
-      <div class="tuner-grid" id="tunerGrid"></div>
-      <div class="code-preview" id="codePreview"></div>
     </div>
 
     <div class="panel">
@@ -1133,10 +1147,10 @@
             <td>Matches the bottom track fill edge pixel-for-pixel.</td>
           </tr>
           <tr>
-            <td><strong>Bottom 2px Track + Tick</strong><br><code>waterline-track-wrap</code></td>
+            <td><strong>Bottom Track + Tick</strong><br><code>waterline-track-wrap</code></td>
             <td>Progress bar + white compaction tick</td>
-            <td><code>position: 'absolute', bottom: -1, left: -1, right: -1</code>, <code>Svg height: 20</code> (<code>y="4" height="16"</code>)</td>
-            <td>2px visible bar along the bottom border; pulses &amp; sweeps while working.</td>
+            <td><code>position: 'absolute', bottom: -1, left: -1, right: -1</code>, <code>Svg height: 20</code> (<code>y="4" height="16"</code>, trackBar thickness configurable)</td>
+            <td>Visible bar thickness configured via <code>trackThickness</code>; pulses &amp; sweeps while working.</td>
           </tr>
         </tbody>
       </table>
@@ -1185,6 +1199,7 @@
     bleedInset: -1,
     trackBottom: -1,
     fillPct: 64,
+    trackThickness: 2,
   };
 
   const DEFAULTS_WIN = {
@@ -1211,6 +1226,7 @@
     { key: 'headroomPadX', layer: 'weather-headroom-wrap', label: 'Headroom <to go> pill horizontal padding (px)', prop: 'weather-headroom-wrap / Button', sub: 'Simulated Desktop plain Button horizontal padding (native ≈ 4px)', scope: 'both', steps: [2, 4, 6, 10] },
     { key: 'bleedInset', layer: 'waterline-bleed', label: 'Full-bleed forecast wash edge inset', prop: 'waterline-bleed.{top,bottom,left,right}', sub: 'Negative cell offset reaching outer card border (-1 = flush)', scope: 'both', steps: [-2, -1, 0, 1] },
     { key: 'trackBottom', layer: 'waterline-track-wrap', label: 'Bottom 2px waterline track vertical offset', prop: 'waterline-track-wrap.bottom', sub: 'Bottom offset in cells (-1 = flush on card border)', scope: 'both', steps: [-2, -1, 0, 1] },
+    { key: 'trackThickness', layer: 'waterline-track-wrap', label: 'Waterline track thickness', prop: 'waterline-track-wrap height / .track-bar CSS variable', sub: 'Visible bar thickness in px (0.5px hairline on 2x Retina = 1 physical pixel)', scope: 'both', steps: [0.5, 1, 2, 3] },
     { key: 'fillPct', layer: 'waterline-bleed', label: 'Context fill % (wash + track)', prop: 'waterline-tint.flexGrow / track fill', sub: 'Moves forecast wash edge and bottom track together', scope: 'both', steps: [0, 29, 55, 64, 84, 92, 100] },
   ];
 
@@ -1661,6 +1677,8 @@
     trackFill.style.width = `${pct}%`;
     trackFill.style.background = state.tint === 'blue' ? '#7ca7e9' : sample.mark;
     trackPulse.style.left = `${pct}%`;
+    const trackBar = waterlineTrackWrap.querySelector('.track-bar');
+    if (trackBar) trackBar.style.setProperty('--track-thickness', `${state.trackThickness}px`);
 
     document.getElementById('forecastLabel').textContent = `${sample.icon}  ${sample.word}`;
     document.getElementById('forecastLabel').style.color = sample.ink;
@@ -1700,7 +1718,7 @@ weather-row:           { columnGap: ${state.weatherColumnGap} }
 weather-actions:       ${eff === 'macos' ? `{ gap: ${state.envActionsGap}, children: [env-bg, band-cache] }` : 'omitted (actions on Row 1)'}
 weather-headroom-wrap: { backgroundColor: f.wash, hover: 'rgba(128, 128, 128, 0.22)' }
 waterline-bleed:       { top: ${state.bleedInset}, bottom: ${state.bleedInset}, left: ${state.bleedInset}, right: ${state.bleedInset} }
-waterline-track-wrap:  { bottom: ${state.trackBottom}, left: ${state.bleedInset}, right: ${state.bleedInset} }`;
+waterline-track-wrap:  { bottom: ${state.trackBottom}, left: ${state.bleedInset}, right: ${state.bleedInset}, trackBar height: ${state.trackThickness}px }`;
 
     document.getElementById('engineMode').value = state.engineMode;
     document.getElementById('platform').value = state.platform;
