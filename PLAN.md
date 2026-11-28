@@ -397,3 +397,111 @@ Approved on 2026-11-26 after `advisor` review and user confirmation of
 | **T11. Live `Layout` (`Auto` / `Windows` / `macOS`) `Select` in `Cache` pane** | Selecting `Auto`, `Windows`, or `macOS` in `Cache` pane switches the band immediately via `$.ui.invalidate('ui.render')`, persists per-session in `$.store`, overrides `options?.environmentRow` when set, and resets to `Auto` to follow `userConfig.environmentRow` / `platform`. | Approval | Load `KEY_LAYOUT` in `session.start` before `refreshEnv`; add `cache-row-layout` `Select` in `renderCachePane` with non-command effective-mode subtitle; guard `$.store` writes with monotonic `layoutSeq` + nonempty SID + error resilience; trigger `clearGen`-guarded `refreshEnv($, s, '')` when switching to `Windows`; verify `desktop` + `terminal` tests and `stage-native.mjs` isolation. |
 | **T12. `band-sizer` `weatherRows` fix, right-flushed Row 1 (`columnGap: 10`, no diff), `[ X/T | Y/T ]` contrast, `3px` waterline, and Row 1/Row 2 left alignment** | Row 2 stays 1 line in `band-sizer` when `▲ +13.5k` fits in Desktop proportional text (wrapping only when genuinely narrow); Row 1 removes `+added −removed` and flushes `[ X/T \| Y/T ]` + `Cache` right (`justifyContent: 'space-between'`, `columnGap: 10`); `[ X/T \| Y/T ]` keeps `variant: 'secondary'` with dimmed `/turn` denominators; waterline bar is `3px` thick; `📁` and `☁` align cleanly on Desktop without shifting `terminal`. | Approval | Replace raw `leftLen + rightLen + 4 > columns - 2` and hardcoded `18` with actual `headroomText` weighted by `desktopCells` (+ `1` button cell) and `Cache` width (`desktopCells('Cache') + 4` chrome cells); remove `env-diff-wrap` / `$.vcs.diff` / `git diff --numstat HEAD`; set `ENV_ROW_GAP = 10` and `justifyContent: 'space-between'` in `envRow` and sync unified `preview/composer-design-study.html`; keep `variant: 'secondary'` on `env-bg` with `dimColor: true, weight: 'regular'` on `/turnX \| ` and `/turnY`; set `waterlineTrackSvg` bar to `y="3" height="17"` (`3px`); apply Desktop-only `marginLeft: -1` on `folderBtn`; update shifted narrow-width tests (`54`/`53`/`41` -> `62`/`61`/`49`) and add `weatherRows` + alignment tests. |
 | **T13. Native Desktop preview demonstration, `0.6.1` docs/version bump, and Stage B `judge` hardening** | Refreshed `token-tax-weather-preview` `0.6.1` runs in live Claude Desktop with verified layout/interactions, updated docs/manifests, and fresh `judge` PASS. | T11, T12 | Bump `0.6.1` in `plugin.json` and `marketplace.json`; update `README.md`, `CHANGELOG.md`, `preview/stage-native.mjs`; stage native preview in `dev-mods`; verify `2.1.330` `test`, `validate`, strict `tsc`, and fresh `judge` audit; notify main session. |
+
+# Windows-only release 0.7.8
+
+## Problem / Objective
+
+The Mac compatibility release is complete: `token-weather-mac` remains at `0.7.7`
+with its accepted 3px waterline. Windows Desktop's `2.1.330` renderer needs a more
+visible waterline and an explicit Windows plugin identity. Deliver
+`token-weather-windows` at `0.7.8` without changing the Mac plugin or adopting its
+new context-accounting behavior.
+
+## Approach & Implementation Decisions
+
+- Rename both the Windows plugin identity and its source directory to
+  `token-weather-windows`. Replace the old Windows marketplace entry; do not add
+  a compatibility alias. Keep the repository and marketplace named `token-weather`
+  and keep the Mac entry unchanged at `0.7.7`.
+- Preserve `/tw-*` commands, `tw-*` pane/SVG identifiers, and internal
+  `token-weather:*` store-key prefixes. The plugin identity supplies store
+  isolation; do not import the old identity's persisted state or automatically
+  restore a warming window. Command descriptions and diagnostic log labels must
+  identify the renamed Windows plugin.
+- Use the existing waterline renderer, preserving sizing, tint, clipping behavior,
+  pulse/sweep timing, and reduced-motion accessibility. The first candidate is a
+  4px bar with a tick extending 2px higher. Under the historical 19px line-height
+  clip, the deliberate geometry is: bar `y=7.5, height=12.5`, tick
+  `y=5.5, height=14.5`, in the existing 20-unit viewBox. Track, fill, animation
+  clip, sweep, and pulse must agree. Windows native observation decides whether
+  this candidate is adequate; tune to 5px if needed rather than treating Mac's
+  host metrics as Windows evidence.
+- Keep the native development preview's separate identity and warming-disabled
+  behavior. Adapt exact source/identity references, avoid substring-based identity
+  corruption, and suppress both old and renamed Windows rows only while a preview
+  row exists. Never suppress unrelated plugins or issue an inference request.
+- Keep the interactive design study useful for comparison: Windows preset follows
+  the selected Windows thickness, Mac stays 3px, and 4px/5px values must be valid
+  controls rather than silently resetting to a different step. This study is
+  supporting evidence, not a replacement for native Windows acceptance.
+- A normal update cannot change an installed plugin's identity. After release,
+  replace `token-weather@token-weather` with
+  `token-weather-windows@token-weather`, disabling the old identity before enabling
+  the new one. Retain safe defaults and avoid duplicate command ownership. Do not
+  edit or reinstall the Mac plugin, migrate warming state, or automatically
+  restart Desktop.
+- Shared changes are limited to the Windows marketplace entry, generated-output
+  ignores, preview tooling/study, release documentation, and this blueprint.
+  Adapt matching-engine type-check includes locally; no lockfile changes, new
+  runtime interfaces, compatibility adapters, or new test seams are needed.
+
+## Testing Decisions
+
+Use the existing engine Desktop element-contract mounts to inspect the emitted
+production SVG and interact with commands, Cache, Background tasks, and Context
+and compaction panes. Update plugin identity mounts while preserving existing
+store-key assertions. Check idle and working geometry, fill/clipping consistency,
+reduced-motion behavior, terminal fallback, and safety of the generated preview.
+Tests should exercise visible behavior through existing hooks, not duplicate the
+renderer or introduce a new runtime export solely for tests.
+
+Use the verified Windows `2.1.330` executable for plugin validation, marketplace
+validation, and the complete Windows test suite. Run strict no-emit TypeScript
+checking against matching engine declarations using an actual TypeScript compiler,
+not the unrelated npm `tsc` package. Keep missing-license/icon catalog-submission
+findings distinct from runtime validation failures.
+
+The unmodified baseline is 215 passing tests, zero failures, and successful plugin
+and marketplace validation. Candidate checks must run again after changes. Verify
+the entire Mac subtree and its marketplace entry are unchanged, preserve the
+annotated `v0.4.27` rollback tag, and inspect the final diff for accidental renames.
+
+### Quality bar and stopping condition
+
+Stage A requires observed native Windows rendering of the candidate and meaningful
+interaction, with screenshots and no new hook/render errors. A successful stage,
+load notice, browser reconstruction, or green test suite alone does not establish
+this milestone. If native evidence is inaccessible, stop before claiming success,
+starting Stage B, or merging.
+
+After Stage A, require the complete matching-engine Windows test suite, both
+validations, strict type-checking, invariance checks, and a fresh Stage B `judge`
+PASS for specification fidelity and code quality. No paid provider probes, secret
+reads, automatic warming, or automatic Desktop/gateway restarts are allowed.
+
+Review the actual final diff and shared surfaces for integration approval. Return
+to the main checkout for the approved merge/push, run checks after integration,
+and stop on any failure rather than fixing forward on main. Installation
+replacement is a distinct verified step; staging or restarting is not an update.
+
+## User Stories / Scope
+
+| Ticket | End-to-end behavior | Blocking edges | Acceptance; failure modes and mitigations |
+| --- | --- | --- | --- |
+| W1. Renamed Windows preview with thicker waterline | A separately named native preview of `token-weather-windows` 0.7.8 shows a more visible waterline while retaining existing band interactions. | Plan approval | Coherent folder, manifest, marketplace, mounts, and preview references; start at 4px/6px bar/tick, tune based on native Windows observation. Prevent duplicate old/new bands, keep warming disabled, and leave Mac untouched. Native evidence gates W2. |
+| W2. Harden the demonstrated candidate | The observed release candidate survives the existing regression suite, strict type-checking, manifest/hook validation, and fresh judge review. | Demonstrated W1 | All Windows checks pass; Mac subtree and entry unchanged; rollback tag preserved; release docs accurate; Stage B PASS. Exact replacements and invariance checks prevent broad rename damage. |
+| W3. Integrate and replace the Windows installation | The approved candidate is integrated, published, and installed under its new Windows identity without simultaneous old/new enablement. | W2 PASS and final diff approval | Integrate from main only, rerun checks, push, then replace the old Windows install. Stop on integration failure; do not restart automatically or affect Mac. |
+
+Use the local ticket board while the existing no-public-issues-without-designated-
+tracker authorization gate remains in force.
+
+## Out of Scope
+
+- Changes to `token-weather-mac`, its accepted geometry, engine, or installation.
+- Porting `lastFullSummaryTokens`, additive-delta growth, or mid-turn full lookups.
+- Renaming the repository, marketplace, `/tw-*` commands, or runtime pane/store IDs.
+- Migrating persisted warming state, changing rates, or making paid probes.
+- New runtime APIs, compatibility aliases, lockfile edits, or broad refactors.
+- License or catalog artwork decisions, automatic restarts, and unrelated cleanup.
+
