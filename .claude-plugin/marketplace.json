@@ -9,7 +9,7 @@
     {
       "name": "token-weather-windows",
       "description": "Windows context weather, waterline, turn cache telemetry, and generation speed in the band; warming state and cumulative session cache hit rate on the status line. Includes /tw-keepwarm, a warn-only guard, no automatic warming, and user-supplied rates.",
-      "version": "0.7.8",
+      "version": "0.7.9",
       "category": "productivity",
       "source": "./token-weather-windows"
     },

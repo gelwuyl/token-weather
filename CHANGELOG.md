@@ -2,6 +2,17 @@
 
 All notable changes to `token-weather` (formerly `token-tax-weather`) are documented in this file.
 
+## [0.7.9] — 2026-11-29 (Finished-subagent grey subtitle in Background tasks, Windows)
+
+### Added
+- **Finished-subagent grey subtitle (`token-weather-windows`):** Finished subagent cards in `Background tasks` (`tw-background`) now keep the grey (`dimColor: true`) `<type> · <model> · <status>` subtitle they had while running (e.g. `judge · Fable 5 · completed`), so subagent tasks stand out from finished `Bash` and `Monitor` rows, which stay single-line when collapsed. Added structured `agentType`/`model` to `FinishedTask` and one shared `agentSubtitle` helper used by both the `Running` cards and the `Finished` section; nested subagent child tasks are unchanged.
+
+### Changed
+- **Live async subagent completion & 50-row Finished window:** Background `Agent` launches (`async_launched`) now capture their card metadata (`label`, `agentType`, `model`, `startedAt`) at launch and record into `liveFinishedTasks` when their terminal `<task-notification>` arrives (via `prompt.submit`, `reconcileBgTasks`, or `TaskStop`), keeping finished subagents in true chronological order instead of sinking behind live `Bash` rows. Raised the `Background tasks` Finished display window from 20 to 50 rows, and read `<duration_ms>` from `<task-notification>` in `refreshTaskHistory` so async subagent durations survive restarts.
+- **Complete model attribution across restarts and async launches:** `tool.call{tool=Agent}` and the transcript reconstruction (`$.session.messages()`) now read the stored `Agent` result's `resolvedModel` / first `modelsUsed` entry and `agentType` ahead of `input.model` (with `||` so empty strings never mask fallbacks), check all candidate launch IDs against `s.agentModels`, and upgrade a first-pushed finished card whose `model`/`agentType` a later source names (preventing first-wins dedup loss). `s.agentModels` is bounded via `setBoundedRecord` plus a 60-entry roster prune, matching `token-weather-mac`.
+- **Non-redundant expanded detail:** Expanding a finished subagent card now reveals `id <agentId>` (matching the `Running` cards) plus any nested child tasks instead of repeating `<type> · <model>`, which moved into the grey subtitle.
+- **Design study:** [preview/composer-design-study.html](preview/composer-design-study.html) shows a finished subagent card with its grey `judge · Fable 5 · completed` subtitle beside a single-line finished `Bash` card, and refreshes the running/finished sample labels.
+
 ## [0.7.8] — 2026-11-29 (Windows identity rename & `4px` waterline candidate)
 
 ### Changed
