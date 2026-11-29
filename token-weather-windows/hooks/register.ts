@@ -844,6 +844,11 @@ function forecastFor(percent: number) {
   return FORECAST.find(f => percent < f.upTo) ?? FORECAST[FORECAST.length - 1]!
 }
 
+// Windows 2.1.330's composer clips this height-20 Svg at y≈9.5 (measured on a
+// 2560x1440, scale-1.0 capture), so y=5.5 renders a 4px bar with a 6px tick;
+// the macOS sibling at y=8.5 targets its y=11.5 clip for 3px. Bar, fill,
+// clipPath, sweep and pulse share the same rect; the tick extends 2 units
+// above the bar and stays bottom-anchored at 20.
 function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: boolean, usedW: number): { source: string; alt: string } {
   const limitX = s.compactAt != null && s.window > 0
     ? Math.min(998, Math.max(0, Math.round(Math.min(1, Math.max(0, s.compactAt / s.window)) * 1000) - 1))
@@ -906,7 +911,7 @@ function terminalTrack(
 
 /**
  * One bar per reading, its height the share of the window it filled — not the
- * share of the busiest reading shown, which is what token-weather scales by and
+ * share of the busiest reading shown, which is what token-weather-windows scales by and
  * which makes the same bar mean a different number of tokens in every window.
  * Scaling to the window keeps a bar comparable with the percentage beside it.
  */

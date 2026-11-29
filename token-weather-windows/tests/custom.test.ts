@@ -2346,8 +2346,15 @@ describe('waterline and mid-turn step updates (T7)', () => {
     expect(workingSvg).toContain('@keyframes sweep')
     expect(workingSvg).toContain('@keyframes pulse')
     expect(workingSvg).toContain('<linearGradient id="tw-sweep"')
-    expect(workingSvg).toContain('<g clip-path="url(#tw-fill)"><rect class="s"')
-    expect(workingSvg).toContain('fill="url(#tw-sweep)"')
+    for (const svg of [idleSvg, workingSvg]) {
+      expect(svg).toContain('<rect x="0" y="5.5" width="1000" height="14.5" fill="#464747"/>')
+      expect(svg).toContain('<rect x="0" y="5.5" width="838" height="14.5" fill="#d587ba"/>')
+      expect(svg).toMatch(/<rect x="\d+" y="3\.5" width="2" height="16\.5" fill="#ffffff"\/>/)
+    }
+    expect(workingSvg).toContain('<clipPath id="tw-fill"><rect x="0" y="5.5" width="838" height="14.5"/></clipPath>')
+    expect(workingSvg).toContain('<g clip-path="url(#tw-fill)"><rect class="s" x="0" y="5.5" width="240" height="14.5" fill="url(#tw-sweep)"/></g>')
+    expect(workingSvg).toContain('<rect class="p" x="831" y="5.5" width="7" height="14.5" fill="#ffffff"/>')
+    expect(workingSvg).toContain('@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}')
   })
 
   test('terminal surface falls back to Box/Text waterline without Svg or hex background washes', async ($, on) => {

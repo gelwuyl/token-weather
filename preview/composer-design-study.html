@@ -1127,6 +1127,8 @@
   const SPACE_PX = { 0: 0, 0.5: 4.75, 1: 9.5, 2: 19, xs: 8, sm: 12, md: 16 };
   const CELL_X = 8;
   const CELL_Y = 19;
+  const CLIP_MAC = 11.5;
+  const CLIP_WIN = 9.5;
 
   const DEFAULTS_MAC = {
     engineMode: '2.1.295',
@@ -1160,7 +1162,7 @@
   };
 
   const CONTROLS = [
-    { key: 'trackThickness', layer: 'waterline-track-wrap', label: 'Waterline thickness (px)', prop: 'Svg y / height (1lh=19px clip)', sub: 'Visible bar thickness after Desktop clipping (Mac clip y=11.5: 3px = y="8.5" height="11.5"; Windows 2.1.330 clip y=9.5: 4px = y="5.5" height="14.5", tick y="3.5" height="16.5")', scope: 'both', steps: [0.5, 1, 1.5, 2, 3, 4, 5, 7.5] },
+    { key: 'trackThickness', layer: 'waterline-track-wrap', label: 'Waterline thickness (px)', prop: 'Svg y / height (1lh=19px clip)', sub: `Visible bar thickness after Desktop clipping (Mac clip y=${CLIP_MAC}: 3px = y="8.5" height="11.5"; Windows 2.1.330 clip y=${CLIP_WIN}: 4px = y="5.5" height="14.5", tick y="3.5" height="16.5")`, scope: 'both', steps: [0.5, 1, 1.5, 2, 3, 4, 5, 7.5] },
     { key: 'sizerPaddingBottom', layer: 'band-sizer', label: 'Bottom clearance above track', prop: 'band-sizer.paddingBottom', sub: 'Adds space below Row 2 above the waterline track', scope: 'both', type: 'space' },
     { key: 'sizerPaddingTop', layer: 'band-sizer', label: 'Spacer top height reserve', prop: 'band-sizer.paddingTop', sub: 'Adds card height at bottom without moving text down', scope: 'both', type: 'space' },
     { key: 'sizerGap', layer: 'band-sizer', label: 'Spacer Row 1 ↔ Row 2 gap', prop: 'band-sizer.gap', sub: 'Only applies between 2 rows (0px effect on macOS 1-row)', scope: '2row', type: 'space' },
@@ -1211,7 +1213,7 @@
     'weather-right': { name: 'Row 2 Right: Telemetry + macOS Actions (weather-right)', desc: 'Right-aligned turn cache telemetry (calls / cache / hit% · tok/s) plus dim("  ") and weather-actions ([ X/T | Y/T ] + Cache) when Row 1 is omitted.' },
     'weather-actions': { name: 'Row 2 Right: Actions Cluster (weather-actions)', desc: 'Action cluster holding [ X/T | Y/T ] (env-bg) and Cache (band-cache) with gap: 1 at the end of Row 2 when Row 1 is omitted (macOS or unknown root).' },
     'waterline-bleed': { name: 'Full-Bleed Forecast Wash (waterline-bleed)', desc: 'Absolute background tint split by flexGrow (usedW : 1000 - usedW) across waterline-tint and waterline-rest so the wash edge aligns pixel-for-pixel with the bottom track.' },
-    'waterline-track-wrap': { name: 'Bottom Waterline Track + Tick (waterline-track-wrap)', desc: 'Absolute bottom Svg (height: 20; Mac preset y="8.5" height="11.5", tick y="6.5" height="13.5" clipped at y=11.5; Windows preset y="5.5" height="14.5", tick y="3.5" height="16.5" clipped at y≈9.5) to render a crisp 3px (macOS) / 4px (Windows) bar.' },
+    'waterline-track-wrap': { name: 'Bottom Waterline Track + Tick (waterline-track-wrap)', desc: `Absolute bottom Svg (height: 20; Mac preset y="8.5" height="11.5", tick y="6.5" height="13.5" clipped at y=${CLIP_MAC}; Windows preset y="5.5" height="14.5", tick y="3.5" height="16.5" clipped at y=${CLIP_WIN}) to render a crisp 3px (macOS) / 4px (Windows) bar.` },
   };
 
   const LAYER_CONTROLS = {
@@ -1297,17 +1299,18 @@
     bgBtn.innerHTML = `&nbsp;<span class="bg-live">${lx}</span><span class="bg-den">/${tx}</span><span class="bg-sep"> | </span><span class="bg-live">${ly}</span><span class="bg-den">/${ty}</span>&nbsp;`;
   }
 
-  // Desktop clips the height-20 Svg at y=11.5 on macOS (1lh=19px card) but at
-  // ~y=9.5 on Windows 2.1.330, measured from live 2560x1440 captures. The
-  // production y/height values are clip - thickness, so the study's drawn track
-  // matches the real plugin under whichever engine is selected.
+  // The browser card clips at CLIP_MAC; the Windows track needs the same
+  // vertical offset as the difference between the two native clip rows.
   function svgCoordsForThickness(thickness) {
-    const clip = state.engineMode === '2.1.330' ? 9.5 : 11.5;
+    const clip = state.engineMode === '2.1.330' ? CLIP_WIN : CLIP_MAC;
     const y = Number((clip - thickness).toFixed(2));
     const h = Number((20 - y).toFixed(2));
     const tickY = Number(Math.max(0, y - 2).toFixed(2));
     const tickH = Number((20 - tickY).toFixed(2));
     return { y, h, tickY, tickH };
+  }
+  function trackBottomPx() {
+    return state.trackBottom * CELL_Y - (state.engineMode === '2.1.330' ? CLIP_MAC - CLIP_WIN : 0);
   }
 
   function waterlineTrackSvgHtml(pct, mark, working, motion, thickness, uid) {
@@ -1527,7 +1530,7 @@
                   <div class="waterline-tint" style="width:${c.s.pct}%;background:${washBg};"></div>
                   <div class="waterline-rest"></div>
                 </div>
-                <div class="waterline-track-wrap" style="bottom:${state.trackBottom * CELL_Y}px;left:${bleedX}px;right:${bleedX}px;">${trackSvg}</div>
+                <div class="waterline-track-wrap" style="bottom:${trackBottomPx()}px;left:${bleedX}px;right:${bleedX}px;">${trackSvg}</div>
                 <div class="band-content hl-box" style="padding:${spacePx(state.contentPaddingTop)}px ${padX}px 0 ${padX}px;gap:${isMac ? 0 : contentGap}px;">
                   ${isMac ? '' : `
                     <div class="env-row hl-box" style="column-gap:${state.envColumnGap * CELL_X}px;">
@@ -1639,7 +1642,7 @@
     waterlineBleed.style.bottom = `${bleedY}px`;
     waterlineBleed.style.left = `${bleedX}px`;
     waterlineBleed.style.right = `${bleedX}px`;
-    waterlineTrackWrap.style.bottom = `${state.trackBottom * CELL_Y}px`;
+    waterlineTrackWrap.style.bottom = `${trackBottomPx()}px`;
     waterlineTrackWrap.style.left = `${bleedX}px`;
     waterlineTrackWrap.style.right = `${bleedX}px`;
 

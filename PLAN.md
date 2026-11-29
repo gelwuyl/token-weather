@@ -421,9 +421,11 @@ new context-accounting behavior.
   identify the renamed Windows plugin.
 - Use the existing waterline renderer, preserving sizing, tint, clipping behavior,
   pulse/sweep timing, and reduced-motion accessibility. The first candidate is a
-  4px bar with a tick extending 2px higher. Under the historical 19px line-height
-  clip, the deliberate geometry is: bar `y=7.5, height=12.5`, tick
-  `y=5.5, height=14.5`, in the existing 20-unit viewBox. Track, fill, animation
+  4px bar with a tick extending 2px higher. The macOS-derived clip (y=11.5)
+  was measured wrong for Windows: a live 2560x1440, scale-1.0 capture showed the
+  Windows composer clips this Svg at y≈9.5, so the shipped geometry is bar
+  `y=5.5, height=14.5`, tick `y=3.5, height=16.5`, in the existing 20-unit
+  viewBox (9.5 − 5.5 = 4px bar, 9.5 − 3.5 = 6px tick). Track, fill, animation
   clip, sweep, and pulse must agree. Windows native observation decides whether
   this candidate is adequate; tune to 5px if needed rather than treating Mac's
   host metrics as Windows evidence.
