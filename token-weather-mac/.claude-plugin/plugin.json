@@ -1,6 +1,6 @@
 {
   "name": "token-weather-mac",
-  "version": "0.7.7",
+  "version": "0.7.8",
   "description": "macOS compatibility variant for Claude for Mac 2.37337.1 (engine 2.1.295): Row 2 + Cache layout, waterline bar + tint, Context and compaction 12-turn trajectory chart, Cache pane, /tw-keepwarm, /tw-cache-tax, /tw-cache-tax-diagnostic, and cumulative session footer. Includes warn-only guard, no automatic warming, and user-supplied rates.",
   "author": {
     "name": "Local User"

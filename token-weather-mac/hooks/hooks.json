@@ -1,5 +1,5 @@
 {
-  "description": "token-weather-mac: session.start, session.end, ui.render{AbovePrompt,Pane,CommandOutput}, ui.close, session.measure, command.run, prompt.submit, turn.step, turn.complete, agent.spawn, tool.call. macOS 2.1.295-compatible variant of token-weather 0.7.7.",
+  "description": "token-weather-mac: session.start, session.end, ui.render{AbovePrompt,Pane,CommandOutput}, ui.close, session.measure, command.run, prompt.submit, turn.step, turn.complete, agent.spawn, tool.call. macOS 2.1.295-compatible variant of token-weather 0.7.8.",
   "modules": [
     "./register.ts"
   ]

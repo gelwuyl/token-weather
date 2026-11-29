@@ -100,6 +100,10 @@ type FinishedTask = {
   detail?: string
   status: 'completed' | 'failed' | 'killed' | 'stopped'
   durationMs?: number
+  /** Subagent type (`judge`, `Explore`, …) carried only by `kind: 'Agent'` rows, for the grey subtitle. */
+  agentType?: string
+  /** Raw model ID carried only by `kind: 'Agent'` rows, formatted by `agentSubtitle`. */
+  model?: string
 }
 
 export type State = {
@@ -281,6 +285,13 @@ export type State = {
   agentModels: Record<string, string>
   agentStartTimes: Record<string, number>
   agentChildTasks: Record<string, FinishedTask[]>
+  /**
+   * Background subagent launches awaiting their terminal task-notification, keyed
+   * by agentId. Carries the card metadata (label, type, model, startedAt) captured
+   * at the launch so the completion record is exact even if the roster has moved
+   * on; consumed and deleted when the notification arrives.
+   */
+  agentLaunches: Record<string, { label: string; agentType?: string; model?: string; startedAt: number }>
   /** Interactive Background pane UI state. */
   paneBgShowFinished: boolean
   paneBgExpandedId: string | null
@@ -645,6 +656,7 @@ export function resetForClear(s: State) {
   s.agentModels = {}
   s.agentStartTimes = {}
   s.agentChildTasks = {}
+  s.agentLaunches = {}
   s.paneBgShowFinished = true
   s.paneBgExpandedId = null
   s.paneBgVisited = false
@@ -2040,7 +2052,7 @@ export function freshState(): State {
     history: [], now: 0, surface: '', notice: null,
     rootPath: '', folder: '', branch: '', branchCopy: '',
     platform: 'macos', agentsRunning: 0, agentsList: [], turnAgentIds: [], bgTasks: [], turnShellIds: [], turnPreviewIds: [], inFlightTasks: [],
-    liveFinishedTasks: [], transcriptTasks: [], agentModels: {}, agentStartTimes: {}, agentChildTasks: {},
+    liveFinishedTasks: [], transcriptTasks: [], agentModels: {}, agentStartTimes: {}, agentChildTasks: {}, agentLaunches: {},
     paneBgShowFinished: true, paneBgExpandedId: null, paneBgVisited: false,
     paneBgOpen: false, bgTicker: null, bgTickerGen: 0, bgTickCount: 0, clearGen: 0, warmGen: 0,
     paneWarmWindowMs: DEFAULT_WINDOW_MS, paneWarmReviewSeq: 0, paneWarmConfirm: null, paneCacheOutput: null,
@@ -2214,6 +2226,17 @@ function fmtModelName(model: string | undefined): string {
   return `${family} ${ver}`
 }
 
+/**
+ * The grey subtitle a subagent card carries, on `Running` and finished alike:
+ * `<type> · <model> · <status>`, e.g. `judge · Fable 5 · completed`. An unknown
+ * type still reads as a subagent — that is the one thing a `kind: 'Agent'` row
+ * always is — and an unknown model simply drops out, so the line never shows a
+ * placeholder where a fact could still arrive.
+ */
+function agentSubtitle(agentType: string | undefined, model: string | undefined, status: string): string {
+  return [agentType || 'Subagent', fmtModelName(model), status].filter(Boolean).join(' · ')
+}
+
 function recordLiveFinished(s: State, task: FinishedTask) {
   s.liveFinishedTasks = [...s.liveFinishedTasks.filter(t => t.id !== task.id), task].slice(-60)
 }
@@ -2243,6 +2266,36 @@ function setBoundedRecord<T>(map: Record<string, T>, key: string, value: T, max 
   }
 }
 
+function recordAgentModel(s: State, id: string, model: string, keepIds?: Set<string>) {
+  const keep = keepIds ?? new Set(s.agentsList.map(a => a.id))
+  setBoundedRecord(s.agentModels, id, model, 60, keep)
+}
+
+/**
+ * Resolves a subagent's type and raw model ID in trust order: the result's own
+ * record (`resolvedModel` / first `modelsUsed` entry, which survive restarts
+ * even for async launches), then what this session learned (`knownModel`), then
+ * what the call asked for (`input`). Uses `||`, never `??`, so empty strings
+ * never mask fallbacks.
+ */
+function resolvedAgentMeta(
+  res: Record<string, unknown> | undefined,
+  input: Record<string, unknown> | undefined,
+  knownModel: string | undefined,
+): { agentType?: string; model?: string } {
+  const resAgentType = typeof res?.agentType === 'string' ? res.agentType.trim() : ''
+  const subType = typeof input?.subagent_type === 'string' ? input.subagent_type.trim() : ''
+  const resModel = typeof res?.resolvedModel === 'string' ? res.resolvedModel.trim() : ''
+  const resModels = Array.isArray(res?.modelsUsed) ? res.modelsUsed : undefined
+  const firstUsed = typeof resModels?.[0] === 'string' ? resModels[0].trim() : ''
+  const rawModel = resModel || firstUsed || (knownModel ?? '')
+    || (typeof input?.model === 'string' ? input.model.trim() : '')
+  return {
+    agentType: resAgentType || subType || undefined,
+    model: rawModel || undefined,
+  }
+}
+
 async function refreshAgents($: EngineInterface, s: State): Promise<boolean> {
   const gen = s.clearGen
   const seq = ++s.agentSeq
@@ -2266,6 +2319,9 @@ async function refreshAgents($: EngineInterface, s: State): Promise<boolean> {
       if (ACTIVE_AGENT_STATUSES.has(a.status) && s.agentStartTimes[a.id] === undefined && now > 0) {
         setBoundedRecord(s.agentStartTimes, a.id, now, 60, rosterIds)
       }
+      // `2.1.295`'s AgentInfo carries no model; the session's own readings are the source.
+      const knownModel = s.agentModels[a.id]
+      if (knownModel) recordAgentModel(s, a.id, knownModel, rosterIds)
       return {
         id: a.id,
         type: a.type,
@@ -2314,6 +2370,7 @@ type TaskNotificationInfo = {
   id: string
   status: 'completed' | 'failed' | 'killed' | 'stopped'
   summary?: string
+  durationMs?: number
 }
 
 function extractTaskNotifications(text: string, requireEnvelope = false): TaskNotificationInfo[] {
@@ -2325,11 +2382,66 @@ function extractTaskNotifications(text: string, requireEnvelope = false): TaskNo
     if (requireEnvelope && !statusMatch) continue
     const status = (statusMatch?.[1]?.toLowerCase() ?? 'completed') as TaskNotificationInfo['status']
     const summary = /<summary>([\s\S]*?)<\/summary>/i.exec(body)?.[1]?.trim()
+    const durationRaw = /<duration_ms>\s*(\d+)\s*<\/duration_ms>/i.exec(body)?.[1]
+    const durationMs = durationRaw ? Number(durationRaw) : undefined
     for (const m of body.matchAll(/<task-id>([^<]+)<\/task-id>/g)) {
-      if (m[1]) out.push({ id: m[1].trim(), status, summary })
+      if (m[1]) out.push({ id: m[1].trim(), status, summary, durationMs })
     }
   }
   return out
+}
+
+// A finished background subagent's only completion signal is its terminal
+// task-notification, so its card is recorded here — at the notification, in
+// chronological order with the shells around it — rather than left to the
+// transcript reconstruction that renders below every live row.
+const AGENT_SUMMARY_NAME = /^(?:Agent|Remote task)\s+"([\s\S]*?)"(?:\s|$)/
+
+function finishAgentLaunches(
+  s: State,
+  notifications: TaskNotificationInfo[],
+  now: number,
+  opts: { onlyPending?: boolean; excludeIds?: Set<string> } = {},
+): boolean {
+  if (!notifications.length) return false
+  const roster = new Map(s.agentsList.map(a => [a.id, a]))
+  const bgIds = opts.excludeIds ?? new Set(s.bgTasks.map(t => t.id))
+  const liveById = new Map(s.liveFinishedTasks.map(t => [t.id, t]))
+  let changed = false
+  for (const n of notifications) {
+    // A background shell's notification belongs to finishBgTasks; only ids this
+    // session knows as agents (or whose summary names an Agent) become subagent cards.
+    if (bgIds.has(n.id)) continue
+    const a = roster.get(n.id)
+    const launch = s.agentLaunches[n.id]
+    const existing = liveById.get(n.id)
+    // Reconcile scans historical messages on turn.complete; skip agents already
+    // recorded live unless a new launch is still pending, so stale roster entries
+    // or old notifications never bump finished subagents back to the top.
+    if (opts.onlyPending && existing && !launch) continue
+    // A TaskStop-stopped or killed agent must not flip back to completed if a
+    // late terminal notification arrives without a fresh launch.
+    if (existing && !launch && (existing.status === 'stopped' || existing.status === 'killed') && n.status === 'completed') continue
+    const isAgentSummary = typeof n.summary === 'string' && AGENT_SUMMARY_NAME.test(n.summary)
+    if (!a && !launch && s.agentModels[n.id] === undefined && !isAgentSummary) continue
+    const quoted = typeof n.summary === 'string' ? AGENT_SUMMARY_NAME.exec(n.summary)?.[1]?.trim() : undefined
+    const label = launch?.label || a?.description || a?.label || existing?.label || quoted || n.summary || n.id
+    const agentType = launch?.agentType || a?.type || existing?.agentType || undefined
+    const model = s.agentModels[n.id] || launch?.model || a?.model || existing?.model || undefined
+    recordLiveFinished(s, {
+      id: n.id,
+      kind: 'Agent',
+      label,
+      agentType,
+      model,
+      detail: `id ${n.id}`,
+      status: n.status,
+      durationMs: n.durationMs ?? (launch ? Math.max(0, now - launch.startedAt) : existing?.durationMs),
+    })
+    if (launch) delete s.agentLaunches[n.id]
+    changed = true
+  }
+  return changed
 }
 
 function finishBgTasks(s: State, notifications: TaskNotificationInfo[], now: number): boolean {
@@ -2358,7 +2470,8 @@ function finishBgTasks(s: State, notifications: TaskNotificationInfo[], now: num
 }
 
 async function reconcileBgTasks($: EngineInterface, s: State): Promise<boolean> {
-  if (!s.bgTasks.length) return false
+  const hasActiveAgent = s.agentsList.some(a => ACTIVE_AGENT_STATUSES.has(a.status))
+  if (!s.bgTasks.length && !Object.keys(s.agentLaunches).length && !hasActiveAgent) return false
   const gen = s.clearGen
   try {
     const msgs = await $.session.messages()
@@ -2371,7 +2484,10 @@ async function reconcileBgTasks($: EngineInterface, s: State): Promise<boolean> 
     if (!notes.length) return false
     const now = await $.clock.now()
     if (s.clearGen !== gen) return false
-    return finishBgTasks(s, notes, now)
+    const bgIds = new Set(s.bgTasks.map(t => t.id))
+    const bg = finishBgTasks(s, notes, now)
+    const ag = finishAgentLaunches(s, notes, now, { onlyPending: true, excludeIds: bgIds })
+    return bg || ag
   } catch {
     return false
   }
@@ -2413,16 +2529,24 @@ async function refreshTaskHistory($: EngineInterface, s: State): Promise<void> {
           if (isLaunch && !agentNote && !use.isError) continue
           const desc = typeof input?.description === 'string' ? input.description.trim() : ''
           const subType = typeof input?.subagent_type === 'string' ? input.subagent_type.trim() : ''
-          const rawModel = s.agentModels[id] ?? (typeof input?.model === 'string' ? input.model.trim() : '')
-          const modelLabel = fmtModelName(rawModel)
+          const known = ids.map(i => s.agentModels[i]).find(Boolean)
+          const meta = resolvedAgentMeta(res, input, known)
           const live = liveById.get(id) ?? liveById.get(use.tool_use_id)
           parsed.push({
             id,
             kind: 'Agent',
             label: desc || subType || 'Subagent',
-            detail: [subType, modelLabel, use.agentId].filter(Boolean).join(' · ') || undefined,
+            agentType: meta.agentType,
+            model: meta.model,
+            // The grey subtitle carries `<type> · <model>`; expanding shows the
+            // agent ID (matching the Running cards) and any nested child tasks.
+            detail: `id ${id}`,
             status: agentNote?.status ?? (use.isError ? 'failed' : 'completed'),
-            durationMs: typeof use.durationMs === 'number' ? use.durationMs : live?.durationMs,
+            durationMs: typeof agentNote?.durationMs === 'number'
+              ? agentNote.durationMs
+              : typeof use.durationMs === 'number'
+                ? use.durationMs
+                : live?.durationMs,
           })
           continue
         }
@@ -3221,6 +3345,8 @@ function renderBackgroundPane(
     kind: string
     label: string
     subtitle?: string
+    agentType?: string
+    model?: string
     detail?: string
     children?: FinishedTask[]
     status: 'running' | 'completed' | 'failed' | 'killed' | 'stopped'
@@ -3230,8 +3356,7 @@ function renderBackgroundPane(
   for (const a of s.agentsList) {
     if (!ACTIVE_AGENT_STATUSES.has(a.status)) continue
     const elapsed = a.startTime ? fmtElapsed(Math.max(0, s.now - a.startTime)) : ''
-    const modelLabel = fmtModelName(a.model || s.agentModels[a.id])
-    const subtitle = [a.type, modelLabel, a.status].filter(Boolean).join(' · ')
+    const subtitle = agentSubtitle(a.type, a.model || s.agentModels[a.id], a.status)
     const progress = a.label && a.label !== a.description ? a.label : ''
     running.push({
       id: a.id,
@@ -3271,7 +3396,21 @@ function renderBackgroundPane(
   const finished: BgCardItem[] = []
   const seen = new Set<string>(running.map(r => r.id))
   const pushFinished = (item: FinishedTask) => {
-    if (seen.has(item.id)) return
+    if (seen.has(item.id)) {
+      // First-wins dedup must not lose metadata: a later source (the transcript's
+      // `resolvedModel`, or the live roster) can name the subagent type or model a
+      // card first pushed without, so upgrade the incumbent in place.
+      const existing = finished.find(f => f.id === item.id)
+      if (existing && item.kind === 'Agent'
+        && ((item.agentType && !existing.agentType) || (item.model && !existing.model))) {
+        const agentType = item.agentType || existing.agentType
+        const model = item.model || existing.model
+        existing.agentType = agentType
+        existing.model = model
+        existing.subtitle = agentSubtitle(agentType, model, existing.status)
+      }
+      return
+    }
     seen.add(item.id)
     const right = item.status === 'failed'
       ? 'Failed'
@@ -3282,6 +3421,11 @@ function renderBackgroundPane(
       id: item.id,
       kind: item.kind,
       label: item.label,
+      // Subagent cards keep the grey `<type> · <model> · <status>` subtitle they
+      // had while running; shells and monitors stay single-line when collapsed.
+      subtitle: item.kind === 'Agent' ? agentSubtitle(item.agentType, item.model, item.status) : undefined,
+      agentType: item.kind === 'Agent' ? item.agentType : undefined,
+      model: item.kind === 'Agent' ? item.model : undefined,
       detail: item.detail,
       children: item.kind === 'Agent' ? s.agentChildTasks[item.id] : undefined,
       status: item.status,
@@ -3292,12 +3436,13 @@ function renderBackgroundPane(
   for (const t of s.transcriptTasks) pushFinished(t)
   for (const a of s.agentsList) {
     if (ACTIVE_AGENT_STATUSES.has(a.status)) continue
-    const modelLabel = fmtModelName(a.model || s.agentModels[a.id])
     pushFinished({
       id: a.id,
       kind: 'Agent',
       label: a.description || a.label || a.id,
-      detail: [a.type, modelLabel, a.status, `id ${a.id}`].filter(Boolean).join(' · '),
+      agentType: a.type || undefined,
+      model: a.model || s.agentModels[a.id] || undefined,
+      detail: `id ${a.id}`,
       status: a.status === 'failed' ? 'failed' : a.status === 'killed' ? 'killed' : 'completed',
     })
   }
@@ -3392,9 +3537,11 @@ function renderBackgroundPane(
       }),
     )
     if (s.paneBgShowFinished) {
-      for (const item of finished.slice(0, 20)) children.push(taskCard(item))
-      if (finished.length > 20) {
-        children.push(Text({ dimColor: true, children: `Showing 20 of ${finished.length} finished tasks.` }))
+      // A 50-row window keeps recently-finished subagents reachable even in a
+      // shell-heavy session (the 20-row window buried them past the fold).
+      for (const item of finished.slice(0, 50)) children.push(taskCard(item))
+      if (finished.length > 50) {
+        children.push(Text({ dimColor: true, children: `Showing 50 of ${finished.length} finished tasks.` }))
       }
     }
   }
@@ -4122,8 +4269,16 @@ export const register: Register = (on, options) => {
     const gen = s.clearGen
     if (e.origin.kind === 'task-notification' && typeof e.text === 'string') {
       const notes = extractTaskNotifications(e.text)
-      if (notes.length) finishBgTasks(s, notes, await $.clock.now())
+      if (notes.length) {
+        const now = await $.clock.now()
+        if (s.clearGen !== gen) return next(e)
+        const bgIds = new Set(s.bgTasks.map(t => t.id))
+        finishBgTasks(s, notes, now)
+        finishAgentLaunches(s, notes, now, { excludeIds: bgIds })
+        try { $.ui.invalidate('ui.render') } catch {}
+      }
       await refreshAgents($, s)
+      if (s.clearGen !== gen) return next(e)
     }
     const isCompactCmd = typeof e.text === 'string' && /^\s*\/compact(?:\s|$)/i.test(e.text)
     if (isCompactCmd) {
@@ -4221,7 +4376,7 @@ export const register: Register = (on, options) => {
     }
     const res = yield* next(e)
     if (s.clearGen === gen && e.agentId && res?.usage?.model) {
-      setBoundedRecord(s.agentModels, e.agentId, res.usage.model)
+      recordAgentModel(s, e.agentId, res.usage.model)
     }
     return res
   })
@@ -4231,7 +4386,7 @@ export const register: Register = (on, options) => {
     const r = await next(e)
     if (s.clearGen !== gen) return r
     if (e.agentId) {
-      if (e.usage?.model) setBoundedRecord(s.agentModels, e.agentId, e.usage.model)
+      if (e.usage?.model) recordAgentModel(s, e.agentId, e.usage.model)
       return r
     }
     s.turnCompleteSeq += 1
@@ -4416,7 +4571,7 @@ export const register: Register = (on, options) => {
           } catch {}
         }
         if ('model' in r && typeof r.model === 'string' && r.model) {
-          setBoundedRecord(s.agentModels, r.agentId, r.model)
+          recordAgentModel(s, r.agentId, r.model)
         }
       }
       if (await refreshAgents($, s) && s.clearGen === gen) {
@@ -4462,16 +4617,28 @@ export const register: Register = (on, options) => {
           if (s.agentStartTimes[agentId] === undefined) s.agentStartTimes[agentId] = startedAt
         }
         else if (!parentAgentId && s.agentsList.length === 0) pushUnique(s.turnAgentIds, e.tool_use_id)
-        const rawModel = (agentId ? s.agentModels[agentId] : '') || (typeof input?.model === 'string' ? input.model.trim() : '')
-        if (agentId && rawModel) s.agentModels[agentId] = rawModel
+        const meta = resolvedAgentMeta(res, input, agentId ? s.agentModels[agentId] : undefined)
+        if (agentId && meta.model) recordAgentModel(s, agentId, meta.model)
+        if (isBg && agentId) {
+          // Remember the card metadata now: the terminal task-notification is
+          // this launch's only completion signal, and by then the roster may no
+          // longer name it.
+          setBoundedRecord(s.agentLaunches, agentId, {
+            label,
+            agentType: meta.agentType,
+            model: meta.model,
+            startedAt,
+          })
+        }
         if (!isBg) {
-          const modelLabel = fmtModelName(rawModel)
           const durationMs = typeof res?.totalDurationMs === 'number' ? res.totalDurationMs : Math.max(0, endedAt - startedAt)
           const finished: FinishedTask = {
             id: agentId || e.tool_use_id,
             kind: 'Agent',
             label,
-            detail: [subType, modelLabel, agentId].filter(Boolean).join(' · ') || undefined,
+            agentType: meta.agentType,
+            model: meta.model,
+            detail: agentId ? `id ${agentId}` : undefined,
             status: 'isError' in r && r.isError ? 'failed' : 'completed',
             durationMs,
           }
@@ -4679,7 +4846,10 @@ export const register: Register = (on, options) => {
       if (id) {
         const now = await $.clock.now()
         if (s.clearGen !== gen) return r
-        if (finishBgTasks(s, [{ id, status: 'stopped' }], now)) {
+        const bgIds = new Set(s.bgTasks.map(t => t.id))
+        const bgStopped = finishBgTasks(s, [{ id, status: 'stopped' }], now)
+        const agStopped = finishAgentLaunches(s, [{ id, status: 'stopped' }], now, { excludeIds: bgIds })
+        if (bgStopped || agStopped) {
           scheduleBgTick($, s, gen)
           $.ui.invalidate('ui.render')
         }

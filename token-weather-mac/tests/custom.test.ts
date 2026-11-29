@@ -2825,7 +2825,7 @@ describe('interactive panes (T9)', () => {
     mock.clock(on, { now: START })
     on('tool.call', { tool: 'Bash' }, () => ({ result: { stdout: '', stderr: '', interrupted: false, backgroundTaskId: 'bash-9' } }))
     const agents: AgentInfo[] = [
-      ...Array.from({ length: 19 }, (_, i) => ({
+      ...Array.from({ length: 49 }, (_, i) => ({
         id: `done-${i}`, type: 'Explore', description: `Done ${i}`, status: 'completed' as const, name: `Done ${i}`,
       })),
       {
@@ -2882,21 +2882,23 @@ describe('interactive panes (T9)', () => {
     expect(pane.text).toContain('Inspect hooks')
     expect(pane.text).toContain('judge · running')
     expect(pane.text).toContain('Dev server')
-    expect(pane.text).toContain('▾ Finished 21')
+    expect(pane.text).toContain('▾ Finished 51')
     expect(pane.text).toContain('Stage B judge audit against PLAN.md')
     expect(pane.text).toContain('5m 11s')
     expect(pane.text).toContain('Run plugin tests')
     expect(pane.text).toContain('Failed')
     expect(pane.text).not.toContain('Pre-load watcher')
-    expect(pane.text).toContain('Showing 20 of 21 finished tasks.')
+    expect(pane.text).toContain('Showing 50 of 51 finished tasks.')
     expect(pane.text).toContain('Pre-load shells, Terminal tabs, and Workflow workers excluded')
 
     // Clicking a task card expands its detail; clicking Finished toggles collapse.
+    // The grey `judge · completed` subtitle is visible while collapsed, so
+    // expanding reveals the agent ID rather than repeating `<type> · <model>`.
     await pane.press('bg-item-a-hist')
-    expect((await pane.read()).text).toContain('judge · a-hist')
+    expect((await pane.read()).text).toContain('id a-hist')
     await pane.press('bg-toggle-finished')
     const collapsed = (await pane.read()).text
-    expect(collapsed).toContain('▸ Finished 21')
+    expect(collapsed).toContain('▸ Finished 51')
     expect(collapsed).not.toContain('Stage B judge audit against PLAN.md')
 
     await pane.press('bg-close')
@@ -5406,6 +5408,377 @@ describe('live Layout switcher in the Cache pane (T11)', () => {
     expect(w.repos).toHaveLength(1)
     expect(w.invalidations.filter(e => e === 'ui.render').length).toBeGreaterThan(before)
     expect(findByKey((await bandOf($))?.tree, 'env-branch')?.props?.label).toBe('main')
+    await pane.unmount()
+  })
+})
+
+describe('Background tasks finished-subagent subtitle (Mac 0.7.8)', () => {
+  const gitRepo = (root: string): SessionRepo => ({ root, remote: null, internal: false, name: null })
+  const envWorld = {
+    live: { tokens: 200000 },
+    rawMax: 512000,
+    root: '/work',
+    repo: gitRepo('/work'),
+    files: { '/work/.git/HEAD': 'ref: refs/heads/main\n' },
+  }
+  const settle = async () => { for (let i = 0; i < 40; i++) await flush() }
+  const latch = () => {
+    let open!: () => void
+    const gate = new Promise<void>(resolve => { open = resolve })
+    return { gate, open }
+  }
+
+  test('async Agent completion via task-notification records live in chronological order with grey subtitle, even after 25+ Bash calls', async ($, on) => {
+    const clock = mock.clock(on, { now: START })
+    on('tool.call', { tool: 'Bash' }, () => ({ result: { stdout: 'ok', stderr: '', interrupted: false } }))
+    on('tool.call', { tool: 'Agent' }, () => ({
+      result: {
+        status: 'async_launched',
+        agentId: 'ag-chrono',
+        description: 'Map token-weather-mac lines',
+        resolvedModel: 'claude-haiku-5-5',
+        prompt: 'p',
+        outputFile: '/tmp/ag-chrono.out',
+      },
+    }))
+    const messages: SessionMessage[] = []
+    world(on, { ...envWorld, messages })
+    await $.session.start(bandSession)
+
+    // 25 older Bash calls before the subagent finishes.
+    for (let i = 0; i < 25; i++) {
+      await $.tool.call({ tool: 'Bash', command: `echo old-${i}`, description: `Old shell ${i}` })
+    }
+    await $.tool.call({ tool: 'Agent', description: 'Map token-weather-mac lines', subagent_type: 'Explore', model: 'haiku', prompt: 'p' } as any)
+    await clock.advance(44622)
+    await $.prompt.submit({
+      text: '<task-notification><task-id>ag-chrono</task-id><status>completed</status><summary>Agent "Map token-weather-mac lines" finished</summary><usage><duration_ms>44622</duration_ms></usage></task-notification>',
+      wait: false,
+      origin: { kind: 'task-notification' },
+    })
+    // 5 newer Bash calls after the subagent finished, plus a turn.complete that runs reconcileBgTasks.
+    for (let i = 0; i < 5; i++) {
+      await $.tool.call({ tool: 'Bash', command: `echo new-${i}`, description: `New shell ${i}` })
+    }
+    messages.push({
+      role: 'user',
+      toolUses: [],
+      text: '<task-notification><task-id>ag-chrono</task-id><status>completed</status><summary>Agent "Map token-weather-mac lines" finished</summary><usage><duration_ms>44622</duration_ms></usage></task-notification>',
+    })
+    await $.turn.complete(turn())
+
+    await (await bandOf($))?.press('env-bg')
+    const pane = await paneOf($, 'tw-background')
+    expect(pane.text).toContain('▾ Finished 31')
+    expect(pane.text).toContain('Map token-weather-mac lines')
+    expect(pane.text).toContain('Explore · Haiku 5.5 · completed')
+    expect(pane.text).toContain('45s')
+
+    // Chronological order: New shell 4..0 appear BEFORE the subagent, Old shell 24..0 AFTER it
+    // (reconcileBgTasks on turn.complete must not bump the already-finished subagent back to index 0).
+    const new0Idx = pane.text.indexOf('New shell 0')
+    const agentIdx = pane.text.indexOf('Map token-weather-mac lines')
+    const old24Idx = pane.text.indexOf('Old shell 24')
+    expect(new0Idx).toBeGreaterThan(-1)
+    expect(agentIdx).toBeGreaterThan(new0Idx)
+    expect(old24Idx).toBeGreaterThan(agentIdx)
+
+    // Subagent card carries the dimColor subtitle; Bash card stays single-line when collapsed.
+    const agentCard = findByKey(pane.tree, 'bg-card-ag-chrono')
+    expect(agentCard?.children).toHaveLength(2)
+    const subNode = textElements(agentCard?.children?.[1])[0]
+    expect(subNode?.props?.dimColor).toBe(true)
+    expect(shownText(subNode!)).toBe('Explore · Haiku 5.5 · completed')
+
+    const bashCard = pane.buttons.find(b => b.props?.label === 'New shell 0')
+    expect(bashCard?.key).toBeDefined()
+    const bashCardBox = findByKey(pane.tree, bashCard!.key!.replace('bg-item-', 'bg-card-'))
+    expect(bashCardBox?.children).toHaveLength(1)
+    await pane.unmount()
+  })
+
+  test('finished subagent subtitle prefers resolvedModel/modelsUsed over input.model, upgrades on dedup, and keeps Bash/Monitor single-line', async ($, on) => {
+    mock.clock(on, { now: START })
+    on('tool.call', { tool: 'Agent' }, ($, e) => {
+      const desc = String((e as { description?: string }).description ?? '')
+      if (desc === 'Live resolved') {
+        return {
+          result: {
+            status: 'completed',
+            agentId: 'ag-live-res',
+            agentType: 'judge',
+            resolvedModel: 'claude-fable-5',
+            modelsUsed: ['claude-sonnet-5-5'],
+            totalDurationMs: 12000,
+            prompt: 'p',
+            content: [],
+          },
+        }
+      }
+      if (desc === 'Live empty resolved') {
+        return {
+          result: {
+            status: 'completed',
+            agentId: 'ag-live-empty',
+            resolvedModel: '',
+            modelsUsed: ['claude-opus-5-5'],
+            totalDurationMs: 5000,
+            prompt: 'p',
+            content: [],
+          },
+        }
+      }
+      return {
+        result: {
+          status: 'async_launched',
+          agentId: 'ag-reconcile',
+          description: 'Reconciled async',
+          resolvedModel: 'claude-sonnet-5-5',
+          prompt: 'p',
+          outputFile: '/tmp/ag-reconcile.out',
+        },
+      }
+    })
+    on('tool.call', { tool: 'Bash' }, () => ({ result: { stdout: 'ok', stderr: '', interrupted: false } }))
+    on('tool.call', { tool: 'Monitor' }, () => ({ result: { stdout: 'ok', stderr: '', interrupted: false } }))
+
+    const messages: SessionMessage[] = [
+      {
+        role: 'assistant',
+        text: '',
+        toolUses: [
+          {
+            tool_use_id: 'tu-hist-res',
+            tool: 'Agent',
+            input: { description: 'Transcript resolved', subagent_type: 'Explore', model: 'haiku' },
+            result: {
+              status: 'async_launched',
+              agentId: 'ag-hist-res',
+              resolvedModel: 'claude-haiku-5-5',
+              prompt: 'p',
+              outputFile: '/tmp/ag-hist-res.out',
+            },
+          } as any,
+          {
+            tool_use_id: 'tu-hist-upgrade',
+            tool: 'Agent',
+            input: { description: 'Roster upgrade', subagent_type: 'judge' },
+            result: {
+              status: 'completed',
+              agentId: 'ag-upgrade',
+              resolvedModel: 'claude-fable-5',
+              prompt: 'p',
+              content: [],
+            },
+          } as any,
+          {
+            tool_use_id: 'tu-hist-bare',
+            tool: 'Agent',
+            input: { description: 'Bare subagent' },
+            result: { status: 'completed', agentId: 'ag-bare', prompt: 'p', content: [] },
+          } as any,
+        ],
+      },
+      {
+        role: 'user',
+        toolUses: [],
+        text: '<task-notification><task-id>ag-hist-res</task-id><status>failed</status><usage><duration_ms>9000</duration_ms></usage></task-notification>',
+      },
+    ]
+    // Roster entry ag-upgrade lacks a type (transcriptTasks supplies one and is pushed first);
+    // ag-roster-only has no transcript counterpart and tests the s.agentsList fallback directly.
+    const agents: AgentInfo[] = [
+      { id: 'ag-upgrade', type: '', description: 'Roster upgrade', status: 'completed', name: 'Roster upgrade' },
+      { id: 'ag-roster-only', type: 'judge', description: 'Roster fallback only', status: 'completed', name: 'Roster fallback only' },
+    ]
+    world(on, { ...envWorld, messages, agents })
+    await $.session.start(bandSession)
+    // 2.1.295's AgentInfo carries no model, so the roster fallback's model comes from s.agentModels.
+    await $.turn.complete({ ...turn(), agentId: 'ag-roster-only', usage: usage({ model: 'claude-sonnet-5-5' }) })
+
+    await $.tool.call({ tool: 'Agent', description: 'Live resolved', subagent_type: 'Explore', model: 'haiku', prompt: 'p' } as any)
+    await $.tool.call({ tool: 'Agent', description: 'Live empty resolved', model: 'haiku', prompt: 'p' } as any)
+    await $.tool.call({ tool: 'Bash', command: 'echo hi', description: 'Single-line shell' })
+    await $.tool.call({ tool: 'Monitor', command: 'tail -f x', description: 'Single-line monitor', timeout_ms: 1000 })
+
+    // Async launch reconciled via turn.complete when prompt.submit did not fire.
+    await $.tool.call({ tool: 'Agent', description: 'Reconciled async', subagent_type: 'judge', prompt: 'p' } as any)
+    messages.push({
+      role: 'user',
+      toolUses: [],
+      text: '<task-notification><task-id>ag-reconcile</task-id><status>completed</status><summary>Agent "Reconciled async" finished</summary><usage><duration_ms>7000</duration_ms></usage></task-notification>',
+    })
+    await $.turn.complete(turn())
+
+    await (await bandOf($))?.press('env-bg')
+    const pane = await paneOf($, 'tw-background')
+
+    // Live resolvedModel + agentType override input.model + input.subagent_type.
+    expect(pane.text).toContain('judge · Fable 5 · completed')
+    // Empty resolvedModel falls through via `||` to modelsUsed[0] and defaults unknown type to Subagent.
+    expect(pane.text).toContain('Subagent · Opus 5.5 · completed')
+    // Transcript async launch reads resolvedModel + notification status (failed -> Failed).
+    expect(pane.text).toContain('Explore · Haiku 5.5 · failed')
+    expect(pane.text).toContain('Failed')
+    // Reconciled async launch appears with its resolvedModel and notification duration_ms.
+    expect(pane.text).toContain('judge · Sonnet 5.5 · completed')
+    expect(pane.text).toContain('7s')
+    // Unknown type + unknown model drops model cleanly without placeholder.
+    expect(pane.text).toContain('Subagent · completed')
+
+    // Dedup-upgrade: ag-upgrade was in transcriptTasks before agentsList,
+    // and roster entry lacking type/model does not overwrite it.
+    const upgradeCard = findByKey(pane.tree, 'bg-card-ag-upgrade')
+    expect(shownText(textElements(upgradeCard?.children?.[1])[0]!)).toBe('judge · Fable 5 · completed')
+    // Non-active s.agentsList fallback with no transcript counterpart renders its own subtitle.
+    const rosterOnlyCard = findByKey(pane.tree, 'bg-card-ag-roster-only')
+    expect(shownText(textElements(rosterOnlyCard?.children?.[1])[0]!)).toBe('judge · Sonnet 5.5 · completed')
+
+    // Bash and Monitor finished cards stay single-line when collapsed.
+    const bashBtn = pane.buttons.find(b => b.props?.label === 'Single-line shell')!
+    const monBtn = pane.buttons.find(b => b.props?.label === 'Single-line monitor')!
+    expect(findByKey(pane.tree, bashBtn.key!.replace('bg-item-', 'bg-card-'))?.children).toHaveLength(1)
+    expect(findByKey(pane.tree, monBtn.key!.replace('bg-item-', 'bg-card-'))?.children).toHaveLength(1)
+    await pane.unmount()
+  })
+
+  test('pushFinished upgrades liveFinishedTasks missing model/type from transcriptTasks, TaskStop stops async Agent without flipping back, and agentModels stays bounded at 60 while preserving roster', async ($, on) => {
+    mock.clock(on, { now: START })
+    on('tool.call', { tool: 'Agent' }, ($, e) => {
+      const desc = String((e as { description?: string }).description ?? '')
+      if (desc === 'Stoppable async') {
+        return {
+          result: {
+            status: 'async_launched',
+            agentId: 'ag-stop-live',
+            description: 'Stoppable async',
+            resolvedModel: 'claude-haiku-5-5',
+            prompt: 'p',
+            outputFile: '/tmp/ag-stop-live.out',
+          },
+        }
+      }
+      return {
+        result: {
+          status: 'completed',
+          agentId: desc,
+          resolvedModel: 'claude-fable-5',
+          prompt: 'p',
+          content: [],
+        },
+      }
+    })
+    on('tool.call', { tool: 'TaskStop' }, ($, e) => ({
+      result: { task_id: (e as { task_id?: string }).task_id },
+    }))
+    const messages: SessionMessage[] = [
+      {
+        role: 'assistant',
+        text: '',
+        toolUses: [
+          {
+            tool_use_id: 'tu-live-bare',
+            tool: 'Agent',
+            input: { description: 'Live bare', subagent_type: 'judge' },
+            result: { status: 'completed', agentId: 'ag-live-bare', resolvedModel: 'claude-opus-5-5', prompt: 'p', content: [] },
+          } as any,
+          // Transcript rows with no resolvedModel/input.model: only entries still in s.agentModels show a model.
+          {
+            tool_use_id: 'tu-evict',
+            tool: 'Agent',
+            input: { description: 'Evicted model agent' },
+            result: { status: 'completed', agentId: 'ag-evict-0', prompt: 'p', content: [] },
+          } as any,
+          {
+            tool_use_id: 'tu-kept',
+            tool: 'Agent',
+            input: { description: 'Kept boundary agent' },
+            result: { status: 'completed', agentId: 'ag-keep-59', prompt: 'p', content: [] },
+          } as any,
+        ],
+      },
+    ]
+    // The roster entry omits a model (2.1.295's AgentInfo has none), so its Running subtitle
+    // relies on s.agentModels['ag-keep-roster'] surviving eviction.
+    const agents: AgentInfo[] = [
+      { id: 'ag-keep-roster', type: 'Explore', description: 'Active roster', status: 'running', name: 'Active roster' },
+    ]
+    world(on, { ...envWorld, messages, agents })
+    await $.session.start(bandSession)
+
+    // Seed ag-keep-roster (oldest, protected by keepIds), ag-evict-0 (61st from newest -> evicted),
+    // ag-keep-59 (60th from newest -> kept), plus 57 ag-cap-* entries and ag-stop-live below = 61 total keys.
+    await $.turn.complete({ ...turn(), agentId: 'ag-keep-roster', usage: usage({ model: 'claude-haiku-5-5' }) })
+    await $.turn.complete({ ...turn(), agentId: 'ag-evict-0', usage: usage({ model: 'claude-opus-5-5' }) })
+    await $.turn.complete({ ...turn(), agentId: 'ag-keep-59', usage: usage({ model: 'claude-opus-5-5' }) })
+    for (let i = 0; i < 57; i++) {
+      await $.turn.complete({ ...turn(), agentId: `ag-cap-${i}`, usage: usage({ model: 'claude-fable-5' }) })
+    }
+    await $.turn.complete(turn())
+
+    // Pre-restart async launch whose task-notification arrives live without model/type:
+    // liveFinishedTasks records it bare, and transcriptTasks upgrades it in place.
+    await $.prompt.submit({
+      text: '<task-notification><task-id>ag-live-bare</task-id><status>completed</status><summary>Agent "Live bare" finished</summary></task-notification>',
+      wait: false,
+      origin: { kind: 'task-notification' },
+    })
+
+    // TaskStop on a pending async Agent launch records it as stopped (61st key in s.agentModels, evicting ag-evict-0),
+    // and a late completed notification must not flip it back.
+    await $.tool.call({ tool: 'Agent', description: 'Stoppable async', subagent_type: 'Explore', prompt: 'p' } as any)
+    await $.tool.call({ tool: 'TaskStop', task_id: 'ag-stop-live' } as any)
+    await $.prompt.submit({
+      text: '<task-notification><task-id>ag-stop-live</task-id><status>completed</status><summary>Agent "Stoppable async" finished</summary></task-notification>',
+      wait: false,
+      origin: { kind: 'task-notification' },
+    })
+
+    await (await bandOf($))?.press('env-bg')
+    const pane = await paneOf($, 'tw-background')
+    expect(pane.text).toContain('Explore · Haiku 5.5 · stopped')
+    expect(pane.text).not.toContain('Explore · Haiku 5.5 · completed')
+    expect(pane.text).toContain('Explore · Haiku 5.5 · running')
+    const bareCard = findByKey(pane.tree, 'bg-card-ag-live-bare')
+    expect(shownText(textElements(bareCard?.children?.[1])[0]!)).toBe('judge · Opus 5.5 · completed')
+    // Exact 60-entry boundary: 61st-oldest ag-evict-0 was evicted, while 60th-oldest ag-keep-59 survived.
+    const evictedCard = findByKey(pane.tree, 'bg-card-ag-evict-0')
+    expect(shownText(textElements(evictedCard?.children?.[1])[0]!)).toBe('Subagent · completed')
+    const keptCard = findByKey(pane.tree, 'bg-card-ag-keep-59')
+    expect(shownText(textElements(keptCard?.children?.[1])[0]!)).toBe('Subagent · Opus 5.5 · completed')
+    await pane.unmount()
+  })
+
+  test('task-notification prompt.submit resolved after /clear cannot leak a pre-clear Agent card into the cleared session', async ($, on) => {
+    const { gate, open } = latch()
+    let holdClock = false
+    on('clock.now', async () => {
+      if (holdClock) {
+        holdClock = false
+        await gate
+      }
+      return { value: START }
+    })
+    on('clock.after', () => ({ value: undefined }))
+    world(on, { ...envWorld })
+    await $.session.start(bandSession)
+
+    holdClock = true
+    const submitting = $.prompt.submit({
+      text: '<task-notification><task-id>ag-pre-clear</task-id><status>completed</status><summary>Agent "Pre-clear agent" finished</summary></task-notification>',
+      wait: false,
+      origin: { kind: 'task-notification' },
+    })
+    await settle()
+    await $.session.end({ reason: 'clear', sessionId: 'S1', resume: {} as any })
+    open()
+    await submitting
+    await settle()
+
+    await (await bandOf($))?.press('env-bg')
+    const pane = await paneOf($, 'tw-background')
+    expect(pane.text).not.toContain('Pre-clear agent')
+    expect(pane.text).toContain('No agents, shells, or monitors recorded in this session yet.')
     await pane.unmount()
   })
 })

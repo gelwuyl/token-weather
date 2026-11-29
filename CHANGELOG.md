@@ -2,6 +2,13 @@
 
 All notable changes to `token-weather` (formerly `token-tax-weather`) are documented in this file.
 
+## [Mac 0.7.8] — 2026-11-29 (Finished-subagent grey subtitle in Background tasks, macOS)
+
+### Changed
+- **Finished-subagent grey subtitle (`token-weather-mac`):** Finished subagent cards in `Background tasks` (`tw-background`) now keep the grey (`dimColor: true`) `<type> · <model> · <status>` subtitle they had while running (e.g. `judge · Fable 5 · completed`), so subagent tasks stand out from finished `Bash` and `Monitor` rows, which stay single-line when collapsed. Added structured `agentType`/`model` to `FinishedTask` and one shared `agentSubtitle` helper used by both the `Running` cards and the `Finished` section; nested subagent child tasks are unchanged. Uses only `2.1.295`-safe props (`Text({ dimColor: true })`, no `Text.size`).
+- **Live async subagent completion & 50-row Finished window:** Background `Agent` launches (`async_launched`) capture their card metadata at launch (`agentLaunches`) and record into `liveFinishedTasks` when their terminal `<task-notification>` arrives (via `prompt.submit` with a `clearGen` guard, `reconcileBgTasks` with `onlyPending` + pre-captured `bgIds`, or `TaskStop` with a no-flip-back guard), keeping finished subagents in chronological order instead of sinking behind live `Bash` rows. Raised the `Background tasks` Finished display window from 20 to 50 rows, and read `<duration_ms>` from `<task-notification>` so async subagent durations survive restarts.
+- **Complete model attribution across restarts and async launches:** `tool.call{tool=Agent}` and the transcript reconstruction (`$.session.messages()`) read the stored `Agent` result's `resolvedModel` / first `modelsUsed` entry and `agentType` ahead of `input.model` (with `||` so empty strings never mask fallbacks), check all candidate launch IDs against `s.agentModels`, and upgrade a first-pushed finished card whose `model`/`agentType` a later source names. A real `2.1.295` transcript confirmed `resolvedModel` survives on `async_launched` rows, so no new `$.store` persistence is used; `s.agentModels` stays bounded via `recordAgentModel` + roster prune, preserving `agentStartTimes` `keepIds`.
+
 ## [0.7.9] — 2026-11-29 (Finished-subagent grey subtitle in Background tasks, Windows)
 
 ### Added
@@ -13,7 +20,7 @@ All notable changes to `token-weather` (formerly `token-tax-weather`) are docume
 - **Non-redundant expanded detail:** Expanding a finished subagent card now reveals `id <agentId>` (matching the `Running` cards) plus any nested child tasks instead of repeating `<type> · <model>`, which moved into the grey subtitle.
 - **Design study:** [preview/composer-design-study.html](preview/composer-design-study.html) shows a finished subagent card with its grey `judge · Fable 5 · completed` subtitle beside a single-line finished `Bash` card, and refreshes the running/finished sample labels.
 
-## [0.7.8] — 2026-11-29 (Windows identity rename & `4px` waterline candidate)
+## [Windows 0.7.8] — 2026-11-29 (Windows identity rename & `4px` waterline candidate)
 
 ### Changed
 - **Windows plugin identity renamed to `token-weather-windows`:** The Windows/Linux plugin and its source folder are now `token-weather-windows` (`0.7.8`); the repository and marketplace stay `token-weather`. The old Windows marketplace entry is replaced, not aliased. `/tw-*` commands, `tw-*` pane/SVG identifiers, and internal `token-weather:*` store-key prefixes are unchanged; command descriptions and the duplicate-command log label now name `token-weather-windows`. A fresh plugin identity means no automatic migration of old persisted warming state — re-arm `/tw-keepwarm` after replacing the old install (`token-weather@token-weather` → `token-weather-windows@token-weather`, never both enabled).

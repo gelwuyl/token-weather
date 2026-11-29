@@ -90,7 +90,7 @@ The search halts once the bracket narrows to a two-minute margin, locking into t
 
 ## The band
 
-### Environment row & platform layout (Windows 0.7.9 / Mac 0.7.7)
+### Environment row & platform layout (Windows 0.7.9 / Mac 0.7.8)
 
 Two sibling plugins in `.claude-plugin/marketplace.json` serve Windows/Linux (`token-weather-windows` 0.7.9, engine `2.1.330+`) and Claude for Mac `2.37337.1` (`token-weather-mac`, engine `2.1.295`), both using `environmentRow` (`"auto" | "show" | "hide"`, default `"auto"`) and a live **Layout** (`Auto` / `Windows` / `macOS`) `Select` inside the **Cache** pane (persisted per session in `$.store` and applied immediately via `$.ui.invalidate('ui.render')` without restart):
 
@@ -101,7 +101,7 @@ Two sibling plugins in `.claude-plugin/marketplace.json` serve Windows/Linux (`t
 ☁  Cloudy  164.1k / 362k (45%)  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s
 ```
 
-- **macOS (`"auto"` on `platform === 'macos'`, `"hide"`, or `Layout: macOS`):** Row 1 is omitted. `token-weather-mac` (`0.7.7`) places `[ X/T | Y/T ]` + `[Cache]` at the end of Row 2 right after `<speed> tok/s` (`band-sizer.paddingBottom: 0` above the `3px` waterline track); `token-weather-windows` (`0.7.9`) places `[Cache]` at the end of Row 2:
+- **macOS (`"auto"` on `platform === 'macos'`, `"hide"`, or `Layout: macOS`):** Row 1 is omitted. `token-weather-mac` (`0.7.8`) places `[ X/T | Y/T ]` + `[Cache]` at the end of Row 2 right after `<speed> tok/s` (`band-sizer.paddingBottom: 0` above the `3px` waterline track); `token-weather-windows` (`0.7.9`) places `[Cache]` at the end of Row 2:
 
 ```text
 ☁  Cloudy  164.1k / 362k (45%)  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s  0/0 | 0/0  Cache
