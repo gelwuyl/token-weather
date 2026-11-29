@@ -29,10 +29,11 @@ claude plugin install token-weather-windows@token-weather
 cannot change an installed plugin's identity. Replace the old installation rather
 than running both: disable/uninstall `token-weather@token-weather`, then install
 `token-weather-windows@token-weather`. Never enable both identities at once:
-the second one declines the shared `/tw-*` commands with a log notice while both
-bands render. Warming state does not migrate automatically — re-arm
-`/tw-keepwarm` in the new plugin. The macOS plugin (`token-weather-mac`) is
-separate and unaffected.
+the second one declines the shared `/tw-*` commands with a log notice, draws no
+band, and writes no status line (so the old identity could keep running instead
+of `0.7.8`). Warming state does not migrate automatically — re-arm `/tw-keepwarm`
+in the new plugin. The macOS plugin (`token-weather-mac`) is separate and
+unaffected.
 
 **The band needs desktop or terminal.** Where no connected surface supports it, the status line carries the window facts itself — a substitution, not an extra readout beside the band.
 
