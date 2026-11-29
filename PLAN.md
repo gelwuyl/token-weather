@@ -507,3 +507,108 @@ tracker authorization gate remains in force.
 - New runtime APIs, compatibility aliases, lockfile edits, or broad refactors.
 - License or catalog artwork decisions, automatic restarts, and unrelated cleanup.
 
+# Background tasks finished-subagent subtitle (Windows 0.7.9 / Mac 0.7.8)
+
+## Problem / Objective
+
+In the `Background tasks` pane (`tw-background`), `Running` subagent cards show a
+grey (`dimColor: true`) subtitle line (`<type> · <model> · running`), whereas
+finished subagent cards drop that subtitle and collapse to a single title row
+identical in appearance to finished `Bash` and `Monitor` rows. Users cannot tell
+at a glance which finished tasks were subagents or which model ran them, and
+restarting Desktop clears in-memory `agentModels` for async or inherited-model
+subagents. Retain the grey `<type> · <model> · <status>` subtitle on finished
+subagent cards only (keeping `Bash` and `Monitor` finished rows single-line when
+collapsed) across both `token-weather-windows` (`0.7.9`) and `token-weather-mac`
+(`0.7.8`).
+
+## Approach & Implementation Decisions
+
+- **Finished subagent subtitle (`kind === 'Agent'` only):** Extend `FinishedTask`
+  with optional `subtitle?: string` and pass it in `pushFinished` inside
+  `renderBackgroundPane` only when `item.kind === 'Agent'`. Format the subtitle
+  as `[subType || 'Subagent', modelLabel, status].filter(Boolean).join(' · ')`
+  (for example, `judge · Fable 5 · completed` or `Explore · Haiku 5.5 · failed`),
+  matching `Running` subagent cards. Render via the existing `taskCard` seam
+  (`Text({ size: 'footnote', dimColor: true, children: item.subtitle })` on
+  Windows `2.1.330`; `Text({ dimColor: true, children: item.subtitle })` on Mac
+  `2.1.295`, which rejects `Text.size`). Keep `Bash` and `Monitor` finished rows
+  without `subtitle` so they remain single-line when collapsed.
+- **Non-redundant expanded `detail`:** Trim expanded `detail` on finished `Agent`
+  cards to `id ${agentId}` (matching `Running` cards) so expanding reveals the
+  agent ID and any nested child tasks rather than repeating `<type> · <model>`.
+- **Complete model resolution across sync, async, and restart paths:**
+  - Read `res?.resolvedModel ?? res?.modelsUsed?.[0]` and `res?.agentType` in
+    both `tool.call{tool=Agent}` and `refreshTaskHistory` (`$.session.messages()`),
+    ahead of `input?.model`, covering synchronous `Agent` calls across restarts
+    with zero extra store writes.
+  - Check all candidate IDs (`[use.agentId, res?.agentId, res?.taskId, use.tool_use_id]`)
+    against `s.agentModels` in `refreshTaskHistory`.
+  - Port `setBoundedRecord` (60-entry cap) to `token-weather-windows` and persist
+    per-session `agentModels` in `$.store` (`token-weather:agentModels:${s.sid}`)
+    only when a new `(agentId, model)` pair is learned or changes. Serialize
+    writes through a monotonic `agentModelsSeq` + queue guarded by `clearGen`
+    and `sid`, swallow `store.set` errors, load on `session.start` before
+    `refreshTaskHistory`, and delete on `/clear` `session.end`.
+- **Design study mockup:** Update `backgroundPaneHtml()` in
+  `preview/composer-design-study.html` to show a finished subagent card with its
+  grey `judge · Fable 5 · completed` subtitle beside a single-line finished
+  `Bash` card.
+- **Cross-machine verification & integration sequencing:** Windows has `2.1.330`
+  only (no `2.1.295` binary or `2.1.295` `claude-code.d.ts`). Complete and
+  verify `token-weather-windows` (`0.7.9`) on Windows first, implement the
+  `2.1.295`-safe `token-weather-mac` (`0.7.8`) changes + tests on a branch,
+  merge Windows `0.7.9` into `main` after Windows Stage B PASS, and gate merging
+  `token-weather-mac` (`0.7.8`) into `main` on Mac `2.1.295` validation, tests,
+  strict `tsc`, and live Mac Desktop verification.
+
+## Testing Decisions
+
+Use the existing `claude-code/testing` element-contract mounts (`paneOf($, 'tw-background')`,
+`$.session.start`, `$.session.end`, `$.tool.call`, `$.agent.spawn`, `$.turn.step`,
+`$.turn.complete`) without adding new runtime exports or test seams. Update the
+existing `bg-item-a-hist` expanded-detail assertion (`judge · a-hist` -> `id a-hist`)
+and add focused tests covering:
+- Synchronous `Agent` `use.result.resolvedModel` and `modelsUsed[0]` attribution
+  across reload (`$.session.messages()`).
+- Async `agent.spawn` / `turn.step` `$.store` persistence across reload (`session.start`).
+- `/clear` isolation (`store.delete` + `clearGen` / `agentModelsSeq` race safety)
+  and `store.set` error resilience.
+- `Bash` and `Monitor` finished cards remaining single-line (no `subtitle` child)
+  while finished `Agent` cards render the grey `dimColor: true` subtitle.
+- `s.agentsList` non-active fallback rendering the same `Type · Model · Status`
+  subtitle.
+
+### Quality bar and stopping condition
+
+- **Windows (`0.7.9`):** Live Windows Desktop screenshot of `Background tasks`
+  showing a finished subagent card with its grey `Type · Model · Status` subtitle
+  beside a single-line finished `Bash` card, zero hook/render errors in Desktop
+  logs, `2.1.330` `plugin validate ./token-weather-windows` and `.` exit 0,
+  `plugin test ./token-weather-windows` all passing, strict `tsc --noEmit` exit 0,
+  Browser check of `preview/composer-design-study.html` clean, and fresh Stage B
+  `judge` PASS.
+- **Mac (`0.7.8`):** Do not merge `token-weather-mac` changes into `main` until
+  verified on Mac `2.1.295` (`plugin validate`, `plugin test`, strict `tsc`,
+  live Mac Desktop check, and Stage B `judge` PASS). No paid provider probes,
+  no `.env` reads, no automatic Desktop/gateway restarts.
+
+## User Stories / Scope
+
+| Ticket | End-to-end behavior | Blocking edges | Acceptance; failure modes and mitigations |
+| --- | --- | --- | --- |
+| T1. Windows finished-subagent subtitle, model persistence & design-study mockup (`token-weather-windows` `0.7.9`) | Finished subagent cards in `Background tasks` show grey `<type> · <model> · <status>` (surviving restarts and async launches) while `Bash`/`Monitor` rows stay single-line; `composer-design-study.html` shows the updated mockup. | Plan approval | Stage `token-weather-preview` in `dev-mods`, observe live Windows Desktop `Background tasks` pane with both a finished subagent card (grey subtitle) and a finished `Bash` card (single-line), zero log errors. Mitigate `store.set` races across `/clear` and concurrent spawns via `agentModelsSeq` + queue + `clearGen`/`sid` guards. |
+| T2. Windows hardening & Stage B `judge` (`token-weather-windows` `0.7.9`) | Existing and new tests pin sync `resolvedModel`/`modelsUsed`, async `$.store` reload persistence, `/clear` isolation, `store.set` error resilience, `Bash`/`Monitor` single-line invariant, and `s.agentsList` fallback. | T1 Stage A | `2.1.330` `plugin validate ./token-weather-windows` and `.` exit 0, `plugin test ./token-weather-windows` all passing, strict `tsc --noEmit` exit 0, Browser check of `composer-design-study.html` clean, fresh Stage B `judge` PASS. |
+| T3. Mac `2.1.295` port (`token-weather-mac` `0.7.8`) & Mac verification handoff | `token-weather-mac` implements the same finished-subagent subtitle and model persistence using only `2.1.295`-safe APIs (`Text({ dimColor: true })`, no `Text.size`, no `agent.report`, no `messages({ last })`). | T1 design settled; Mac verification runs on Mac `2.1.295` | Mac session runs `2.1.295 plugin validate`, `2.1.295 plugin test`, strict `tsc` against `2.1.295` `claude-code.d.ts`, live Mac Desktop check, and Stage B `judge` PASS before merging Mac `0.7.8` to `main`. |
+
+Use the local ticket board while the existing no-public-issues-without-designated-
+tracker authorization gate remains in force.
+
+## Out of Scope
+
+- Changing `Running` subagent card layout or `Bash`/`Monitor` collapsed row layout.
+- Adding new runtime APIs, lockfile edits, or changing `v0.4.27`.
+- Merging untested `token-weather-mac` changes into `main` from Windows.
+- Paid provider probes, `.env` reads, or automatic Desktop/gateway restarts.
+
+
