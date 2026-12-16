@@ -4733,36 +4733,47 @@ describe('band override store in the Cache pane (T5: two-control Band layout blo
     await pane.unmount()
   })
 
-  test('the Row 2 choice repaints the waterline with the chosen preset geometry, independent of Row 1', async ($, on) => {
+  test('the Row 2 choice swaps the wash plumbing while the shared waterline stays identical, independent of Row 1', async ($, on) => {
     mock.clock(on, { now: START })
     world(on, envWorld)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
     const pane = await paneOf($, 'tw-cache')
-    const trackOf = async () => String((await bandOf($))?.svgs.find(s => String(s.alt).startsWith('Context '))?.source ?? '')
+    const bandState = async () => (await bandOf($))!
+    const trackOf = async () => String((await bandState()).svgs.find(s => String(s.alt).startsWith('Context '))?.source ?? '')
 
-    // Default: Auto on the macOS host resolves to the macOS preset — the
-    // stretched viewBox with the Mac y-constants.
-    expect(await trackOf()).toContain('viewBox="0 0 1000 20" preserveAspectRatio="none"')
-    expect(await trackOf()).toContain('<rect x="0" y="8.5" width="1000" height="11.5" fill="#464747"/>')
-    expect(await trackOf()).toMatch(/<rect x="\d+" y="6\.5" width="2" height="13\.5" fill="#ffffff"\/>/)
+    // The waterline is the stretched source in every combination. The preset
+    // picks the bar geometry: the Windows thin line (9.5/10.5) vs the pinned
+    // classic (8.5/11.5, byte-identical to the Mac look). usedW 391 -> fill
+    // 391 units.
+    const expectTrack = async (preset: 'windows' | 'macos') => {
+      const [barY, barH, tickY, tickH] = preset === 'windows' ? ['9.5', '10.5', '7.5', '12.5'] : ['8.5', '11.5', '6.5', '13.5']
+      expect(await trackOf()).toContain('viewBox="0 0 1000 20" preserveAspectRatio="none"')
+      expect(await trackOf()).toContain(`<rect x="0" y="${barY}" width="1000" height="${barH}" fill="#464747"/>`)
+      expect(await trackOf()).toContain(`<rect x="0" y="${barY}" width="391" height="${barH}" fill="#78bccd"/>`)
+      expect(await trackOf()).toContain(`<rect x="960" y="${tickY}" width="2" height="${tickH}" fill="#ffffff"/>`)
+    }
 
-    // The Windows preset repaints with the rounded silhouette — no viewBox,
-    // percentage widths, rx 9 — but keeps the Mac host's y-constants.
+    // Default: Auto on the macOS host resolves to the macOS preset — the Box
+    // split wash (one Svg beside it) and the pinned classic bar.
+    await expectTrack('macos')
+    expect((await bandState()).svgs).toHaveLength(1)
+    expect(findByKey((await bandState()).tree, 'waterline-tint')).toBeDefined()
+
+    // The Windows preset swaps the wash to the Svg tint (two Svgs) and the bar
+    // to the thin line.
     await pane.select('cache-row2-select', 'windows')
     await settle()
-    expect(await trackOf()).toContain('<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="20">')
-    expect(await trackOf()).not.toContain('viewBox')
-    expect(await trackOf()).toContain('<clipPath id="tw-round-clip"><rect x="0" y="-100" width="100%" height="120" rx="9" ry="9"/></clipPath>')
-    expect(await trackOf()).toContain('<rect x="0" y="8.5" width="100%" height="11.5" fill="#464747"/>')
-    expect(await trackOf()).toContain('<rect x="0" y="8.5" width="39.1%" height="11.5"')
-    expect(await trackOf()).toMatch(/<rect x="[\d.]+%" y="6\.5" width="2" height="13\.5" fill="#ffffff"\/>/)
+    await expectTrack('windows')
+    expect((await bandState()).svgs).toHaveLength(2)
+    expect(findByKey((await bandState()).tree, 'waterline-tint')).toBeUndefined()
     // Geometry only: Row 1 visibility is still row1Environment's business.
-    expect(findByKey((await bandOf($))?.tree, 'env-row')).toBeUndefined()
+    expect(findByKey((await bandState()).tree, 'env-row')).toBeUndefined()
 
     await pane.select('cache-row2-select', 'macos')
     await settle()
-    expect(await trackOf()).toContain('viewBox="0 0 1000 20" preserveAspectRatio="none"')
+    await expectTrack('macos')
+    expect((await bandState()).svgs).toHaveLength(1)
     await pane.unmount()
   })
 

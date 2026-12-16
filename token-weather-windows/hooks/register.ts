@@ -922,93 +922,72 @@ const SPARK = '▁▂▃▄▅▆▇█'
  * the same ramp whatever the theme does to `warning` or `error`.
  */
 const FORECAST = [
-  { upTo: 25, icon: '☀', word: 'Clear', color: 'yellow', wash: 'rgba(208, 169, 67, 0.10)', mark: '#d0a943' },
-  { upTo: 50, icon: '☁', word: 'Cloudy', color: 'cyan', wash: 'rgba(120, 188, 205, 0.10)', mark: '#78bccd' },
-  { upTo: 75, icon: '☂', word: 'Showers', color: 'blue', wash: 'rgba(124, 167, 233, 0.11)', mark: '#7ca7e9' },
-  { upTo: 90, icon: '☇', word: 'Storm', color: 'magenta', wash: 'rgba(213, 135, 186, 0.11)', mark: '#d587ba' },
-  { upTo: Infinity, icon: '↯', word: 'Compact soon', color: 'red', wash: 'rgba(223, 142, 134, 0.12)', mark: '#df8e86' },
+  { upTo: 25, icon: '☀', word: 'Clear', color: 'yellow', wash: 'rgba(208, 169, 67, 0.05)', mark: '#d0a943' },
+  { upTo: 50, icon: '☁', word: 'Cloudy', color: 'cyan', wash: 'rgba(120, 188, 205, 0.05)', mark: '#78bccd' },
+  { upTo: 75, icon: '☂', word: 'Showers', color: 'blue', wash: 'rgba(124, 167, 233, 0.05)', mark: '#7ca7e9' },
+  { upTo: 90, icon: '☇', word: 'Storm', color: 'magenta', wash: 'rgba(213, 135, 186, 0.05)', mark: '#d587ba' },
+  { upTo: Infinity, icon: '↯', word: 'Compact soon', color: 'red', wash: 'rgba(223, 142, 134, 0.05)', mark: '#df8e86' },
 ] as const
 
 function forecastFor(percent: number) {
   return FORECAST.find(f => percent < f.upTo) ?? FORECAST[FORECAST.length - 1]!
 }
 
-// The host card's inner corner radius in CSS px, as measured on Desktop 19's
-// composer card (adjust after a live capture if the measurement differs). The
-// Windows preset rounds the wash and the track's bottom corners to it so both
-// meet the card's rounded border as one silhouette; the macOS preset keeps its
-// pinned paint and never reads this.
-const CARD_RADIUS = 9
-
-// Windows 2.1.330's composer clips this height-20 Svg at y≈9.5 (measured on a
-// 2560x1440, scale-1.0 capture), so the Windows preset at y=5.5 renders a 4px
-// bar with a 6px tick; the macOS preset at y=8.5 targets the macOS clip at
-// y≈11.5 for its 3px bar (token-weather-mac 0.7.x's measured geometry). Bar,
-// fill, clipPath, sweep and pulse share the same rect; the tick extends 2
-// units above the bar and stays bottom-anchored at 20. The preset is Row 2's
-// layout choice (`row2Layout`), independent of Row 1.
+// The band's corner rounding is the host card's own: the live check showed our
+// clip cutting a smaller arc inside the card's rounded border (a dark wedge at
+// the top-left), so the Windows preset paints no plugin-side corner clip and
+// lets the card's mask shape the silhouette.
 //
-// The two presets speak two unit systems. The macOS one keeps the stretched
-// 1000-unit viewBox — widths in viewBox units, byte-identical to the pinned
-// look. The Windows one drops the viewBox, so user units are the viewport's
-// real px and every stretch is a percentage (`usedW/10` keeps the 1/1000ths
-// split exact): that is what lets the bar's bottom corners round at
-// CARD_RADIUS and stay circular instead of going elliptical, and what turns
-// the sweep's travel into percentages of its own width — `usedW/sweepW` of
-// itself covers the fill, baked in per render because the source is rebuilt
-// every paint.
+// Bar geometry is host-owned, not preset-owned. The old 5.5/14.5 constants
+// were measured for Windows 2.1.330's composer clip at y≈9.5; Desktop 19's
+// clip sits lower with a soft edge, so that bar read as a faint gradient (the
+// live check). The 8.5/11.5 geometry renders crisp on Desktop 19 — proven by
+// the macOS preset's capture — so both presets share it; the preset chooses
+// the silhouette only. Bar, fill, sweep and pulse share the same rect; the
+// tick extends 2 units above the bar and stays bottom-anchored at 20.
+//
+// The track paints as one stretched 1000-unit viewBox source in both presets —
+// the form the live check proved crisp on Desktop 19 (the user's macOS-preset
+// capture) while the no-viewBox px paint faded through the host clip. The
+// preset picks the bar geometry only: the Windows preset is the thin ~1.5px
+// line (the user's live-check call), the macOS preset keeps the pinned
+// classic constants byte for byte. Widths are viewBox units (usedW keeps the
+// 1/1000ths split exact) and the sweep travels px across its own width —
+// `usedW/sweepW` sweeps cover the fill, baked in per render because the
+// source is rebuilt every paint.
 function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: boolean, usedW: number, preset: 'windows' | 'macos'): { source: string; alt: string } {
-  const barY = preset === 'macos' ? '8.5' : '5.5'
-  const barH = preset === 'macos' ? '11.5' : '14.5'
-  const tickY = preset === 'macos' ? '6.5' : '3.5'
-  const tickH = preset === 'macos' ? '13.5' : '16.5'
+  const barY = preset === 'windows' ? '9.5' : '8.5'
+  const barH = preset === 'windows' ? '10.5' : '11.5'
+  const tickY = preset === 'windows' ? '7.5' : '6.5'
+  const tickH = preset === 'windows' ? '12.5' : '13.5'
   const limitX = s.compactAt != null && s.window > 0
     ? Math.min(998, Math.max(0, Math.round(Math.min(1, Math.max(0, s.compactAt / s.window)) * 1000) - 1))
     : null
   const sweepW = Math.min(240, Math.max(40, Math.round(usedW * 0.35)))
-  // A width in the preset's own units: macOS keeps raw viewBox units, Windows
-  // stretches as a percentage of the viewport (the band's real px).
-  const w = preset === 'macos'
-    ? (units: number) => String(units)
-    : (units: number) => `${units / 10}%`
-  const sweepFrom = preset === 'macos' ? `-${sweepW}px` : '-100%'
-  const sweepTo = preset === 'macos'
-    ? `${usedW}px`
-    : `${Math.round(usedW / Math.max(1, sweepW) * 100)}%`
   const style = isWorking && usedW > 0
-    ? `<style>@keyframes sweep{from{transform:translateX(${sweepFrom})}to{transform:translateX(${sweepTo})}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="tw-fill"><rect x="0" y="${barY}" width="${w(usedW)}" height="${barH}"/></clipPath><linearGradient id="tw-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>`
+    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="tw-fill"><rect x="0" y="${barY}" width="${usedW}" height="${barH}"/></clipPath><linearGradient id="tw-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>`
     : ''
-  const fill = usedW > 0 ? `<rect x="0" y="${barY}" width="${w(usedW)}" height="${barH}" fill="${f.mark}"/>` : ''
+  const fill = usedW > 0 ? `<rect x="0" y="${barY}" width="${usedW}" height="${barH}" fill="${f.mark}"/>` : ''
   const pending = isWorking && usedW > 0
-    ? `<g clip-path="url(#tw-fill)"><rect class="s" x="0" y="${barY}" width="${w(sweepW)}" height="${barH}" fill="url(#tw-sweep)"/></g><rect class="p" x="${w(Math.max(0, usedW - 7))}" y="${barY}" width="${w(Math.min(7, usedW))}" height="${barH}" fill="#ffffff"/>`
+    ? `<g clip-path="url(#tw-fill)"><rect class="s" x="0" y="${barY}" width="${sweepW}" height="${barH}" fill="url(#tw-sweep)"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="${barY}" width="${Math.min(7, usedW)}" height="${barH}" fill="#ffffff"/>`
     : ''
-  const tick = limitX != null ? `<rect x="${w(limitX)}" y="${tickY}" width="2" height="${tickH}" fill="#ffffff"/>` : ''
+  const tick = limitX != null ? `<rect x="${limitX}" y="${tickY}" width="2" height="${tickH}" fill="#ffffff"/>` : ''
   const alt = s.compactAt != null && s.window > 0
     ? `Context ${s.percent}%, compact at ${Math.round((s.compactAt / s.window) * 100)}%`
     : `Context ${s.percent}%`
-  if (preset === 'macos') {
-    return {
-      source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none">${style}<rect x="0" y="${barY}" width="1000" height="${barH}" fill="#464747"/>${fill}${pending}${tick}</svg>`,
-      alt,
-    }
-  }
-  // The card-silhouette clip: a rounded rect whose top corners sit 100px above
-  // this 20px-tall viewport, so only the bottom arcs show — the bar rounds
-  // into the card's bottom edge without notching its own top.
-  const round = `<defs><clipPath id="tw-round-clip"><rect x="0" y="-100" width="100%" height="120" rx="${CARD_RADIUS}" ry="${CARD_RADIUS}"/></clipPath></defs>`
   return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="20">${round}${style}<g clip-path="url(#tw-round-clip)"><rect x="0" y="${barY}" width="100%" height="${barH}" fill="#464747"/>${fill}${pending}${tick}</g></svg>`,
+    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none">${style}<rect x="0" y="${barY}" width="1000" height="${barH}" fill="#464747"/>${fill}${pending}${tick}</svg>`,
     alt,
   }
 }
 
-// The Windows preset's wash: one full-band Svg clipped to the card's rounded
-// rectangle, the tint drawn at the same 1/1000ths split the Box paint used
-// (percentage = usedW/10, so the wash edge and the track fill still align to
-// the exact same pixel). No viewBox, for the same reason as the track.
+// The Windows preset's wash: one full-band Svg tint at the same 1/1000ths
+// split the Box paint used (percentage = usedW/10, so the wash edge and the
+// track fill still align to the exact same pixel). No viewBox, for the same
+// reason as the track; no corner clip — the host card's mask rounds it.
 function waterlineWashSvg(f: (typeof FORECAST)[number], usedW: number): { source: string; alt: string } {
   return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><defs><clipPath id="tw-wash-clip"><rect x="0" y="0" width="100%" height="100%" rx="${CARD_RADIUS}" ry="${CARD_RADIUS}"/></clipPath></defs><g clip-path="url(#tw-wash-clip)"><rect x="0" y="0" width="${usedW / 10}%" height="100%" fill="${f.wash}"/></g></svg>`,
+    source: `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><rect x="0" y="0" width="${usedW / 10}%" height="100%" fill="${f.wash}"/></svg>`,
     alt: '',
   }
 }
@@ -1673,16 +1652,18 @@ function band(
     ]
     if (usedW > 0) {
       if (row2Preset === 'windows') {
-        // The Windows preset paints the whole bleed as one Svg clipped to the
-        // card's rounded rectangle: a Layout Box cannot round a corner, and
-        // the tint's square edge is what stepped against the host border.
+        // The Windows preset paints the whole bleed as one Svg. The top/left
+        // insets over-reach past the band box on purpose: the tint must extend
+        // under the card's top/left border ring (the -1 insets stop short
+        // there and left a dark wedge at the corner), and the host card's own
+        // rounded mask cuts the excess at its border.
         const wash = waterlineWashSvg(f, usedW)
         rootChildren.push(Box({
           key: 'waterline-bleed',
           position: 'absolute',
-          top: -1,
+          top: -6,
           bottom: -1,
-          left: -1,
+          left: -6,
           right: -1,
           children: [Svg({ source: wash.source, alt: wash.alt })],
         }))

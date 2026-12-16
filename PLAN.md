@@ -45,16 +45,18 @@ on this branch, commits `a81cd66`, `503f1b7`): **Band layout** = two settings �
   end of Row 2** (weather-right action cluster), independent of Row 1 — in both
   presets and all four setting combinations (converging on the shape the Mac
   plugin already ships when Row 1 is absent).
-- **Windows preset edge — settled as flush + rounded (user's Edge-candidates
-  decision):** the wash and the track meet the card's rounded border as one
-  silhouette — the band reaches the border and rounds its own bottom corners.
-  Layout `Box` cannot round corners (engine declarations: `overflow` only;
-  `radius` exists only on theme box rules), and the stretched
-  `viewBox="0 0 1000 20" preserveAspectRatio="none"` track scales corners
-  elliptically (the plugin knows `bodyColumns`, not pixels), so both paints run
-  as **no-viewBox SVGs** (percentage widths, px-unit `rx` → true circular
-  corners) sharing one card-radius constant (9px, adjustable after the live
-  check). The macOS preset keeps its wash/track treatment byte-identical.
+- **Windows preset edge — settled as flush + rounded, shaped by the host
+  (superseded mid-build by live-check evidence; see Decision Log
+  2026-12-17):** the wash and the track meet the card's border as one
+  silhouette. The paint carries **no plugin-side corner clip** — the wash
+  over-reaches under the card's top/left border ring and the track runs under
+  the bottom edge, and the host card's own rounded mask cuts the excess at its
+  border (a plugin-side clip was tried first and left a wedge where its arc
+  met the card's). The waterline paints from one stretched
+  `viewBox="0 0 1000 20" preserveAspectRatio="none"` source in both presets
+  (the no-viewBox px paint faded through the host clip); the Windows preset is
+  the thin ~1.5px bar (9.5/10.5), the macOS preset keeps the pinned classic
+  constants (8.5/11.5) byte for byte, and the forecast wash tint is 5%.
 - **Cache pane Band layout block** (both plugins): two controls —
   "Row 1 · Environment details" and "Row 2 · Layout" — wired to the store
   override + render-invalidate (existing live-switch pattern). On the Mac

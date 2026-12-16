@@ -1315,6 +1315,7 @@
     trackBottom: -1,
     fillPct: 64,
     trackThickness: 3,
+    washAlphaPct: 5,
   };
 
   const DEFAULTS_WIN = {
@@ -1329,6 +1330,7 @@
 
   const CONTROLS = [
     { key: 'trackThickness', group: 'Waterline', layer: 'waterline-track-wrap', label: 'Waterline thickness (px)', prop: 'Svg y / height (1lh=19px clip)', sub: `Visible bar after Desktop clipping (Mac y=${CLIP_MAC} → 3px; Win y=${CLIP_WIN} → 4px)`, scope: 'both', steps: [0.5, 1, 1.5, 2, 3, 4, 5, 7.5] },
+    { key: 'washAlphaPct', group: 'Waterline', layer: 'waterline-bleed', label: 'Wash transparency (%)', prop: 'f.wash rgba alpha', sub: 'Forecast tint strength (was 10–12%; plugin now 5%)', scope: 'both', steps: [0, 2, 3, 5, 8, 11, 15, 20] },
     { key: 'sizerPaddingBottom', group: 'Card height & rows', layer: 'band-sizer', label: 'Bottom clearance above track', prop: 'band-sizer.paddingBottom', sub: 'Space under Row 2, above the track', scope: 'both', type: 'space' },
     { key: 'sizerPaddingTop', group: 'Card height & rows', layer: 'band-sizer', label: 'Spacer top height reserve', prop: 'band-sizer.paddingTop', sub: 'Extra card height at bottom; text stays put', scope: 'both', type: 'space' },
     { key: 'sizerGap', group: 'Card height & rows', layer: 'band-sizer', label: 'Spacer Row 1 ↔ Row 2 gap', prop: 'band-sizer.gap', sub: 'Height reserve between rows (0px on macOS)', scope: '2row', type: 'space' },
@@ -1395,12 +1397,16 @@
     'band-cache': ['envActionsGap', 'sizerPaddingBottom', 'weatherRightGap'],
     'weather-row': ['weatherColumnGap', 'sizerPaddingBottom'],
     'weather-left': ['weatherLeftGap', 'weatherColumnGap'],
-    'weather-headroom-wrap': ['headroomPadX', 'weatherLeftGap'],
+    'weather-headroom-wrap': ['headroomPadX', 'weatherLeftGap', 'washAlphaPct'],
     'weather-right': ['weatherRightGap', 'weatherColumnGap'],
     'weather-actions': ['envActionsGap', 'weatherRightGap', 'sizerPaddingBottom'],
-    'waterline-bleed': ['bleedInset', 'fillPct'],
+    'waterline-bleed': ['bleedInset', 'fillPct', 'washAlphaPct'],
     'waterline-track-wrap': ['trackThickness', 'trackBottom', 'bleedInset', 'sizerPaddingBottom'],
   };
+
+  // Rewrites an rgba() wash's alpha from the tuner's % (0–100), so one control
+  // dials the tint strength regardless of each sample's baked-in value.
+  const withAlpha = (rgba, pct) => rgba.replace(/,\s*[\d.]+\)$/, `, ${pct / 100})`);
 
   const state = {
     ...DEFAULTS_MAC,
@@ -1708,7 +1714,7 @@
       galleryGrid.innerHTML = cards.map((c, idx) => {
         const isMac = c.plat === 'macos';
         const sizerH = (isMac ? 20 : 26 + 20 + sizerGap) + sizerTop + sizerBottom;
-        const washBg = state.tint === 'blue' ? 'rgba(57, 135, 229, 0.14)' : c.s.wash;
+        const washBg = state.tint === 'blue' ? 'rgba(57, 135, 229, 0.14)' : withAlpha(c.s.wash, state.washAlphaPct);
         const fillBg = state.tint === 'blue' ? '#7ca7e9' : c.s.mark;
         const trackSvg = waterlineTrackSvgHtml(c.s.pct, fillBg, c.working, state.motion, state.trackThickness, `g${idx}`);
         return `
@@ -1741,7 +1747,7 @@
                       <span style="font-weight:600;color:${c.s.ink};">${c.s.icon}&nbsp;&nbsp;${c.s.word}</span>
                       <span style="color:${c.s.ink};">${(c.s.tokens / 1000).toFixed(1).replace(/\.0$/, '')}k / 512k (${c.s.pct}%)</span>
                       <span style="color:var(--text-muted)">·</span>
-                      <span class="headroom-wrap hl-box" style="--headroom-wash:${c.s.wash};"><span class="headroom" style="padding:1px ${state.headroomPadX}px;${c.s.pct >= 90 ? 'color:#df8e86;' : ''}">${c.s.toGo}</span></span>
+                      <span class="headroom-wrap hl-box" style="--headroom-wash:${withAlpha(c.s.wash, state.washAlphaPct)};"><span class="headroom" style="padding:1px ${state.headroomPadX}px;${c.s.pct >= 90 ? 'color:#df8e86;' : ''}">${c.s.toGo}</span></span>
                     </div>
                     <div class="weather-right hl-box" style="gap:${state.weatherRightGap}px;">
                       <span>4 calls / cache 1.5M / 97% · 40 tok/s</span>
@@ -1910,7 +1916,7 @@
     const pct = state.fillPct;
     const markColor = state.tint === 'blue' ? '#7ca7e9' : sample.mark;
     waterlineTint.style.width = `${pct}%`;
-    waterlineTint.style.background = state.tint === 'blue' ? 'rgba(57, 135, 229, 0.14)' : sample.wash;
+    waterlineTint.style.background = state.tint === 'blue' ? 'rgba(57, 135, 229, 0.14)' : withAlpha(sample.wash, state.washAlphaPct);
     waterlineTrackWrap.innerHTML = waterlineTrackSvgHtml(
       pct, markColor, state.working, state.motion,
       isProposal ? propThickness : state.trackThickness, 'main',
@@ -1922,7 +1928,7 @@
     document.getElementById('quantityLabel').textContent = `${(sample.tokens / 1000).toFixed(1).replace(/\.0$/, '')}k / 512k (${sample.pct}%)`;
     document.getElementById('quantityLabel').style.color = sample.ink;
     headroomBtn.textContent = sample.toGo;
-    headroomWrap.style.setProperty('--headroom-wash', sample.wash);
+    headroomWrap.style.setProperty('--headroom-wash', withAlpha(sample.wash, state.washAlphaPct));
     headroomBtn.style.color = sample.pct >= 90 ? '#df8e86' : '';
 
     renderBgButton();
