@@ -48,7 +48,14 @@ const TUNE_MARGIN_MS = 2 * 60 * 1000
 // own at session start.
 const KEY_DEADLINE = 'token-weather:deadline'
 const KEY_EVERY = 'token-weather:every'
-const KEY_LAYOUT = 'token-weather:layout'
+// The Cache pane's per-session band override lives in its own versioned
+// namespace, the payload carrying `v` plus the {row1, row2} pair. The 0.7.9
+// layout bytes under KEY_LEGACY_LAYOUT ('show' meant *Windows layout*, a meaning
+// the split settings retire) are never read again: the key is cleared on read so
+// stale values cannot be misread as Row 1 visibility.
+const KEY_BAND = 'token-weather:band'
+const KEY_LEGACY_LAYOUT = 'token-weather:layout'
+const BAND_STORE_VERSION = 1
 const KEY_GUARD = 'token-weather:guard'
 
 const rateKeys = ['input', 'cacheRead', 'cacheWrite', 'output'] as const
@@ -87,7 +94,17 @@ const RATE_SOURCE = 'user-supplied rates'
 type PingRecord = { at: number; idle: number; read: number; write: number; usd: number | null; warm: boolean }
 type Miss = { at: number; tokens: number; usd: number | null }
 type GuardMode = 'warn'
-type EnvPref = 'auto' | 'show' | 'hide'
+/**
+ * The two band settings, with deliberately disjoint value vocabularies: Row 1's
+ * visibility is `show`/`hide` (`row1Environment`), Row 2's rendering preset is
+ * `windows`/`macos`/`auto` (`row2Layout`). The old single `environmentRow` key
+ * overloaded `'show'` to mean *Windows layout*; that overload is retired so a
+ * value of one setting can never be mis-mapped onto the other.
+ */
+type Row1Pref = 'show' | 'hide'
+type Row2Pref = 'windows' | 'macos' | 'auto'
+/** The Cache pane's per-session override the band reads ahead of userConfig. */
+type BandOverride = { row1: Row1Pref | null; row2: Row2Pref }
 type AgentSnapshot = { id: string; type: string; description: string; status: string; label?: string; startTime?: number; model?: string }
 type BgTask = { id: string; kind: 'Bash' | 'Monitor'; label: string; detail?: string; startedAt: number }
 type InFlightTask = { id: string; kind: 'Agent' | 'Bash' | 'Monitor'; label: string; detail?: string; startedAt: number }
@@ -310,7 +327,13 @@ export type State = {
   paneWarmReviewSeq: number
   paneWarmConfirm: WarmConfirmToken | null
   paneCacheOutput: string | null
-  layoutOverride: EnvPref | null
+  /**
+   * The Cache pane's per-session band override: Row 1 visibility when non-null,
+   * plus Row 2's preset. userConfig holds the durable choices; this wins only
+   * while the session lasts, and there is no runtime write-back to userConfig.
+   * Null when nothing is overridden.
+   */
+  bandOverride: BandOverride | null
   layoutSeq: number
   envSeq: number
   envLoaded: boolean
@@ -337,6 +360,60 @@ export function parseDuration(text: string): number | null {
   const m = /^(?:(\d+)h)?(?:(\d+)m)?$/.exec(text.trim())
   if (!m || (m[1] === undefined && m[2] === undefined)) return null
   return (Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0)) * 60 * 1000
+}
+
+/**
+ * Maps the declared settings onto the Row 1 preference. `row1Environment` is the
+ * new key; the retired `environmentRow` is read only while `row1Environment` is
+ * absent or sitting at its default, because the manifest must keep declaring the
+ * legacy key for one release — an undeclared key is never passed to the plugin at
+ * all, and an install that configured the old key has to keep its explicit Row 1
+ * choice through the upgrade. The two `'hide'`s are indistinguishable at this
+ * boundary, so a legacy `'show'` migrates even beside an explicit new-key
+ * `'hide'`; `'auto'` — which used to show Row 1 on Windows — resolves to the new
+ * default, hidden, the one approved behavior change in this release.
+ */
+export function migrateRow1(row1Environment: unknown, legacyEnvironmentRow: unknown): Row1Pref {
+  if (row1Environment === 'show') return 'show'
+  // The legacy vocabulary was 'auto' | 'show' | 'hide'; explicit show/hide migrate.
+  if (legacyEnvironmentRow === 'show' || legacyEnvironmentRow === 'hide') return legacyEnvironmentRow
+  return 'hide'
+}
+
+/** A `row2Layout` value from settings, narrowed to the vocabulary; anything else is auto. */
+export function parseRow2Pref(value: unknown): Row2Pref {
+  return value === 'windows' || value === 'macos' ? value : 'auto'
+}
+
+/**
+ * Reads a stored band override. Only a version-1 payload object is accepted;
+ * anything else — a bare legacy `'show'`/`'hide'` string, a future version, a
+ * mangled write — is no override at all, never a Row 1 choice.
+ */
+export function parseBandOverride(raw: unknown): BandOverride | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null
+  const rec = raw as Record<string, unknown>
+  if (rec.v !== BAND_STORE_VERSION) return null
+  return {
+    row1: rec.row1 === 'show' || rec.row1 === 'hide' ? rec.row1 : null,
+    row2: rec.row2 === 'windows' || rec.row2 === 'macos' || rec.row2 === 'auto' ? rec.row2 : 'auto',
+  }
+}
+
+/** Row 1 visibility: the override wins, else the (migrated) setting. No platform term — `auto` is not in this vocabulary. */
+export function effectiveRow1(s: State, configured: Row1Pref): Row1Pref {
+  return s.bandOverride?.row1 ?? configured
+}
+export function row1Visible(pref: Row1Pref): boolean {
+  return pref === 'show'
+}
+/** Row 2's preset: the override wins, else the setting; `auto` resolves to the host platform's own look. */
+export function effectiveRow2(s: State, configured: Row2Pref): Row2Pref {
+  return s.bandOverride?.row2 ?? configured
+}
+export function resolveRow2(pref: Row2Pref, platform: string): 'windows' | 'macos' {
+  if (pref === 'windows' || pref === 'macos') return pref
+  return platform === 'macos' ? 'macos' : 'windows'
 }
 
 export function fmtDuration(ms: number): string {
@@ -656,7 +733,7 @@ export function resetForClear(s: State) {
   s.paneWarmReviewSeq += 1
   s.paneWarmConfirm = null
   s.paneCacheOutput = null
-  s.layoutOverride = null
+  s.bandOverride = null
   s.layoutSeq += 1
   s.envSeq += 1
   s.envLoaded = false
@@ -857,28 +934,34 @@ function forecastFor(percent: number) {
 }
 
 // Windows 2.1.330's composer clips this height-20 Svg at y≈9.5 (measured on a
-// 2560x1440, scale-1.0 capture), so y=5.5 renders a 4px bar with a 6px tick;
-// the macOS sibling at y=8.5 targets its y=11.5 clip for 3px. Bar, fill,
-// clipPath, sweep and pulse share the same rect; the tick extends 2 units
-// above the bar and stays bottom-anchored at 20.
-function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: boolean, usedW: number): { source: string; alt: string } {
+// 2560x1440, scale-1.0 capture), so the Windows preset at y=5.5 renders a 4px
+// bar with a 6px tick; the macOS preset at y=8.5 targets the macOS clip at
+// y≈11.5 for its 3px bar (token-weather-mac 0.7.x's measured geometry). Bar,
+// fill, clipPath, sweep and pulse share the same rect; the tick extends 2
+// units above the bar and stays bottom-anchored at 20. The preset is Row 2's
+// layout choice (`row2Layout`), independent of Row 1.
+function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: boolean, usedW: number, preset: 'windows' | 'macos'): { source: string; alt: string } {
+  const barY = preset === 'macos' ? '8.5' : '5.5'
+  const barH = preset === 'macos' ? '11.5' : '14.5'
+  const tickY = preset === 'macos' ? '6.5' : '3.5'
+  const tickH = preset === 'macos' ? '13.5' : '16.5'
   const limitX = s.compactAt != null && s.window > 0
     ? Math.min(998, Math.max(0, Math.round(Math.min(1, Math.max(0, s.compactAt / s.window)) * 1000) - 1))
     : null
   const sweepW = Math.min(240, Math.max(40, Math.round(usedW * 0.35)))
   const style = isWorking && usedW > 0
-    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="tw-fill"><rect x="0" y="5.5" width="${usedW}" height="14.5"/></clipPath><linearGradient id="tw-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>`
+    ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="tw-fill"><rect x="0" y="${barY}" width="${usedW}" height="${barH}"/></clipPath><linearGradient id="tw-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>`
     : ''
-  const fill = usedW > 0 ? `<rect x="0" y="5.5" width="${usedW}" height="14.5" fill="${f.mark}"/>` : ''
+  const fill = usedW > 0 ? `<rect x="0" y="${barY}" width="${usedW}" height="${barH}" fill="${f.mark}"/>` : ''
   const pending = isWorking && usedW > 0
-    ? `<g clip-path="url(#tw-fill)"><rect class="s" x="0" y="5.5" width="${sweepW}" height="14.5" fill="url(#tw-sweep)"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="5.5" width="${Math.min(7, usedW)}" height="14.5" fill="#ffffff"/>`
+    ? `<g clip-path="url(#tw-fill)"><rect class="s" x="0" y="${barY}" width="${sweepW}" height="${barH}" fill="url(#tw-sweep)"/></g><rect class="p" x="${Math.max(0, usedW - 7)}" y="${barY}" width="${Math.min(7, usedW)}" height="${barH}" fill="#ffffff"/>`
     : ''
-  const tick = limitX != null ? `<rect x="${limitX}" y="3.5" width="2" height="16.5" fill="#ffffff"/>` : ''
+  const tick = limitX != null ? `<rect x="${limitX}" y="${tickY}" width="2" height="${tickH}" fill="#ffffff"/>` : ''
   const alt = s.compactAt != null && s.window > 0
     ? `Context ${s.percent}%, compact at ${Math.round((s.compactAt / s.window) * 100)}%`
     : `Context ${s.percent}%`
   return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none">${style}<rect x="0" y="5.5" width="1000" height="14.5" fill="#464747"/>${fill}${pending}${tick}</svg>`,
+    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none">${style}<rect x="0" y="${barY}" width="1000" height="${barH}" fill="#464747"/>${fill}${pending}${tick}</svg>`,
     alt,
   }
 }
@@ -1222,17 +1305,6 @@ const ENV_MIN_NAME = 4
 const ENV_ROW_GAP = 10
 const BRANCH_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#c6c1ba" stroke-width="1.4"><path d="M4 11V5m0 5c0-3 7 0 7-5"/><circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="11" cy="3.5" r="1.5"/></svg>'
 
-function showEnvRow(s: State, pref: EnvPref): boolean {
-  if (pref === 'show') return true
-  if (pref === 'hide') return false
-  return s.platform !== 'macos'
-}
-
-/** The Cache pane's Layout choice wins over the configured environmentRow until it is set back to Auto. */
-function effectiveEnvPref(s: State, envPref: EnvPref): EnvPref {
-  return s.layoutOverride ?? envPref
-}
-
 function cacheButton(
   Button: ElementConstructor<ButtonProps>,
   openPane: (id: string, press: UiPressArgument) => Promise<void>,
@@ -1248,8 +1320,8 @@ function cacheButton(
 /**
  * Row 1 (Environment & actions): folder + branch on the left; bold `[ X/T | Y/T ]`
  * (live/turn subagents and shells/monitors/previews) and `Cache` left-aligned after
- * branch; optional right-aligned diff counts. Null when hidden (macOS /
- * `environmentRow: 'hide'`) or when the host reports no project root.
+ * branch; optional right-aligned diff counts. Null when hidden (`row1Environment`
+ * `'hide'`, the default) or when the host reports no project root.
  */
 function bgCounts(s: State): { liveX: number; turnX: number; liveY: number; turnY: number } {
   const inFlightAgents = s.inFlightTasks.filter(t => t.kind === 'Agent').length
@@ -1429,6 +1501,7 @@ function band(
   props: { bodyColumns: number; isWorking?: boolean },
   s: State,
   showEnv: boolean,
+  row2Preset: 'windows' | 'macos',
   copy: (text: string, press: UiPressArgument, label: string) => Promise<void>,
   openPane: (id: string, press: UiPressArgument) => Promise<void>,
 ) {
@@ -1477,7 +1550,7 @@ function band(
   const weatherLeft = Box({ key: 'weather-left', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', children: parts })
   const env = envRow(Box, Text, Button, Svg, columns, s, showEnv, copy, openPane)
   // Right-aligned turn telemetry: calls / cache tokens / hit% · speed tok/s.
-  // When Row 1 is omitted (macOS or unknown root), [Cache] sits at the end of Row 2.
+  // When Row 1 is omitted (`row1Environment: 'hide'` or unknown root), [Cache] sits at the end of Row 2.
   const rightParts: RenderElement[] = []
   if (s.calls > 0) rightParts.push(dim(turnCacheText(s)))
   const speed = fmtSpeed(s.speedToksPerSec)
@@ -1514,7 +1587,7 @@ function band(
   const ratio = s.window > 0 ? Math.min(1, Math.max(0, s.ctx / s.window)) : 0
   const usedW = Math.round(ratio * 1000)
   if (Svg) {
-    const track = waterlineTrackSvg(s, f, Boolean(props.isWorking), usedW)
+    const track = waterlineTrackSvg(s, f, Boolean(props.isWorking), usedW, row2Preset)
     const leftEst = desktopCells(`${f.icon}  ${f.word}  ${fmtTok(s.ctx)} / ${fmtTok(s.window)} (${s.percent}%)`)
       + desktopCells(headroomText ? '  ·  ' + headroomText : '')
       + (headroomText ? 1 : 0)
@@ -1679,7 +1752,11 @@ function everyKey(s: State): string {
 }
 
 function layoutKey(sid: string): string {
-  return `${KEY_LAYOUT}:${sid}`
+  return `${KEY_LEGACY_LAYOUT}:${sid}`
+}
+
+function bandKey(sid: string): string {
+  return `${KEY_BAND}:${sid}`
 }
 
 /** Clears this session's own dead window. Other sessions' keys are never touched. */
@@ -1987,7 +2064,7 @@ export function freshState(): State {
     paneBgShowFinished: true, paneBgExpandedId: null, paneBgVisited: false,
     paneBgOpen: false, bgTicker: null, bgTickCount: 0, clearGen: 0, warmGen: 0,
     paneWarmWindowMs: DEFAULT_WINDOW_MS, paneWarmReviewSeq: 0, paneWarmConfirm: null, paneCacheOutput: null,
-    layoutOverride: null, layoutSeq: 0, envSeq: 0, envLoaded: false,
+    bandOverride: null, layoutSeq: 0, envSeq: 0, envLoaded: false,
   }
 }
 
@@ -2783,7 +2860,7 @@ function renderContextPane(
   Button: ElementConstructor<ButtonProps>,
   Svg: ElementConstructor<SvgProps> | undefined,
   isDesktop: boolean,
-  placement: 'dock' | 'inline' | 'widget',
+  placement: 'dock' | 'inline' | 'widget' | 'full',
   s: State,
   actions: {
     toggleTurns: () => void
@@ -3196,7 +3273,7 @@ function renderBackgroundPane(
   Text: ElementConstructor<TextProps>,
   Button: ElementConstructor<ButtonProps>,
   isDesktop: boolean,
-  placement: 'dock' | 'inline' | 'widget',
+  placement: 'dock' | 'inline' | 'widget' | 'full',
   s: State,
   actions: {
     toggleFinished: () => void
@@ -3446,11 +3523,11 @@ function renderCachePane(
   Button: ElementConstructor<ButtonProps>,
   Select: ElementConstructor<SelectProps>,
   Svg: ElementConstructor<SvgProps> | undefined,
-  placement: 'dock' | 'inline' | 'widget',
+  placement: 'dock' | 'inline' | 'widget' | 'full',
   s: State,
   actions: {
-    envPref: EnvPref
-    selectLayout: (pref: EnvPref) => Promise<void>
+    row2Pref: Row2Pref
+    selectRow2: (pref: Row2Pref) => Promise<void>
     report: () => Promise<void>
     diagnostic: () => Promise<void>
     selectWindow: (ms: number) => void
@@ -3516,14 +3593,20 @@ function renderCachePane(
       }),
     ],
   })
-  const layoutRows = (show: boolean) => show ? 'Row 1 + Row 2' : 'Row 2 + Cache'
-  const layoutSummary = s.layoutOverride
-    ? `Override: ${s.layoutOverride === 'show' ? 'Windows' : 'macOS'} (${layoutRows(s.layoutOverride === 'show')})`
-    : actions.envPref === 'show' || actions.envPref === 'hide'
-      ? `Auto · config ${actions.envPref} (${layoutRows(actions.envPref === 'show')})`
+  // T1 keeps the pane's single Layout select, mapped onto the Row 2 vocabulary
+  // only (`windows`/`macos`/`auto`); Row 1's visibility is the separate
+  // row1Environment setting and is not touched from here. The two-control Band
+  // layout block is a later ticket. The footnote names the effective Row 2 preset
+  // so the select's Auto value can still disclose what it resolves to.
+  const row2Name = (p: 'windows' | 'macos') => (p === 'windows' ? 'Windows' : 'macOS')
+  const row2Override = s.bandOverride?.row2 ?? null
+  const layoutSummary = row2Override != null
+    ? `Override: ${row2Name(resolveRow2(row2Override, s.platform))} layout`
+    : actions.row2Pref !== 'auto'
+      ? `Config: ${row2Name(actions.row2Pref)} layout`
       : s.platform === 'macos'
-        ? `Auto · macOS (${layoutRows(false)})`
-        : `Auto · ${s.platform || 'platform unknown'} -> ${layoutRows(true)}`
+        ? 'Auto · macOS'
+        : `Auto · ${s.platform || 'platform unknown'} -> Windows`
   const rows: RenderElement[] = [
     actionRow('cache-row-report', 'View cache report', '/tw-cache-tax', [
       Button({ key: 'cache-report', label: 'View report', onPress: actions.report }),
@@ -3554,11 +3637,11 @@ function renderCachePane(
         label: 'Layout',
         options: [
           { value: 'auto', label: 'Auto' },
-          { value: 'show', label: 'Windows' },
-          { value: 'hide', label: 'macOS' },
+          { value: 'windows', label: 'Windows' },
+          { value: 'macos', label: 'macOS' },
         ],
-        value: s.layoutOverride ?? 'auto',
-        onSelect: value => actions.selectLayout(value === 'show' || value === 'hide' ? value : 'auto'),
+        value: s.bandOverride?.row2 ?? 'auto',
+        onSelect: value => actions.selectRow2(value === 'windows' || value === 'macos' ? value : 'auto'),
       }),
     ], true),
     divider('cache-div-4'),
@@ -3620,8 +3703,13 @@ function renderCachePane(
 export const register: Register = (on, options) => {
   const s = freshState()
   const claimed = new Set<string>()
-  const rawPref = options?.environmentRow
-  const envPref: EnvPref = rawPref === 'show' || rawPref === 'hide' ? rawPref : 'auto'
+  // Two independent settings with disjoint vocabularies, read once at register:
+  // Row 1 visibility (`row1Environment`, with the retired `environmentRow` read
+  // for migration) and Row 2's preset (`row2Layout`, `auto` resolving to the
+  // host platform's own look).
+  const opts = options as { row1Environment?: unknown; row2Layout?: unknown; environmentRow?: unknown } | undefined
+  const row1Env = migrateRow1(opts?.row1Environment, opts?.environmentRow)
+  const row2Pref = parseRow2Pref(opts?.row2Layout)
   const syncQueue = { tail: Promise.resolve() }
   const layoutQueue = { tail: Promise.resolve() }
   on('session.start', async ($, e, next) => {
@@ -3642,15 +3730,22 @@ export const register: Register = (on, options) => {
       }
     }
     const now = await $.clock.now()
-    let savedLayout: unknown
+    let savedBand: unknown
     if (startSid && s.clearGen === startGen && s.sid === startSid) {
-      try { savedLayout = await $.store.get(layoutKey(startSid)) } catch {}
+      try { savedBand = await $.store.get(bandKey(startSid)) } catch {}
+      // The 0.7.9 layout bytes ('show' meaning Windows layout) are dead under the
+      // split settings: cleared on read, never interpreted as Row 1 visibility.
+      try {
+        if (await $.store.get(layoutKey(startSid)) !== undefined) {
+          await $.store.delete(layoutKey(startSid))
+        }
+      } catch {}
     }
     if (s.clearGen === startGen && s.sid === startSid) {
       if (s.layoutSeq === startLayoutSeq) {
-        s.layoutOverride = savedLayout === 'show' || savedLayout === 'hide' ? savedLayout : null
+        s.bandOverride = parseBandOverride(savedBand)
       }
-      if (showEnvRow(s, effectiveEnvPref(s, envPref))) {
+      if (row1Visible(effectiveRow1(s, row1Env))) {
         await refreshEnv($, s, e.cwd)
       } else {
         s.envLoaded = false
@@ -3805,7 +3900,7 @@ export const register: Register = (on, options) => {
         await $.ui.open({ id, title, focus: true })
       } catch {}
     }
-    return band(ui.Box, ui.Text, ui.Button, Svg, e.props, s, showEnvRow(s, effectiveEnvPref(s, envPref)), copy, openPane)
+    return band(ui.Box, ui.Text, ui.Button, Svg, e.props, s, row1Visible(effectiveRow1(s, row1Env)), resolveRow2(effectiveRow2(s, row2Pref), s.platform), copy, openPane)
   })
 
   on('ui.close', { id: 'tw-background' }, ($, e, next) => {
@@ -3864,15 +3959,21 @@ export const register: Register = (on, options) => {
     const { Box, Text, Button, Select } = ui
     const Svg = 'Svg' in ui ? ui.Svg : undefined
     return renderCachePane(Box, Text, Button, Select, Svg, e.props.placement, s, {
-      envPref,
-      selectLayout: async pref => {
+      row2Pref,
+      selectRow2: async pref => {
         const gen = s.clearGen
         const seq = ++s.layoutSeq
         const capturedSid = s.sid
-        const wasShown = showEnvRow(s, effectiveEnvPref(s, envPref))
-        const nextOverride: EnvPref | null = pref === 'show' || pref === 'hide' ? pref : null
-        s.layoutOverride = nextOverride
-        const nowShown = showEnvRow(s, effectiveEnvPref(s, envPref))
+        const wasShown = row1Visible(effectiveRow1(s, row1Env))
+        // The select speaks the Row 2 vocabulary only; Row 1's slot rides along
+        // in the payload so a later two-control pane can extend this callback
+        // without changing the store shape.
+        const nextOverride: BandOverride = {
+          row1: s.bandOverride?.row1 ?? null,
+          row2: pref === 'windows' || pref === 'macos' ? pref : 'auto',
+        }
+        s.bandOverride = nextOverride.row1 === null && nextOverride.row2 === 'auto' ? null : nextOverride
+        const nowShown = row1Visible(effectiveRow1(s, row1Env))
         if (!nowShown) {
           s.envSeq += 1
           s.envLoaded = false
@@ -3884,7 +3985,7 @@ export const register: Register = (on, options) => {
         const envPromise = nowShown && (!wasShown || !s.envLoaded)
           ? (async () => {
               await refreshEnv($, s, '')
-              if (s.clearGen !== gen || !showEnvRow(s, effectiveEnvPref(s, envPref))) return
+              if (s.clearGen !== gen || !row1Visible(effectiveRow1(s, row1Env))) return
               try { $.ui.invalidate('ui.render') } catch {}
             })()
           : Promise.resolve()
@@ -3895,14 +3996,14 @@ export const register: Register = (on, options) => {
             if (s.clearGen !== gen) return
           }
           if (!targetSid) return
-          const key = layoutKey(targetSid)
+          const key = bandKey(targetSid)
           if (s.clearGen !== gen || s.layoutSeq !== seq) return
           let wrote = false
           try {
-            if (nextOverride === null) {
+            if (nextOverride.row1 === null && nextOverride.row2 === 'auto') {
               await $.store.delete(key)
             } else {
-              await $.store.set(key, nextOverride)
+              await $.store.set(key, { v: BAND_STORE_VERSION, row1: nextOverride.row1, row2: nextOverride.row2 })
               wrote = true
             }
           } catch {
@@ -4007,6 +4108,7 @@ export const register: Register = (on, options) => {
       if (prevSid) {
         try { await $.store.delete(`${KEY_DEADLINE}:${prevSid}`) } catch {}
         try { await $.store.delete(`${KEY_EVERY}:${prevSid}`) } catch {}
+        try { await $.store.delete(bandKey(prevSid)) } catch {}
         try { await $.store.delete(layoutKey(prevSid)) } catch {}
       }
       const clearGen = s.clearGen
@@ -4014,7 +4116,7 @@ export const register: Register = (on, options) => {
       try { nextSid = await $.session.id() } catch {}
       if (s.clearGen === clearGen) {
         s.sid = nextSid
-        if (showEnvRow(s, effectiveEnvPref(s, envPref))) {
+        if (row1Visible(effectiveRow1(s, row1Env))) {
           await refreshEnv($, s, '')
         } else {
           s.envLoaded = false
@@ -4404,7 +4506,7 @@ export const register: Register = (on, options) => {
       if (s.history.length > HISTORY) s.history = s.history.slice(-HISTORY)
     }
     // Before arm(): its paint, armed or not, is what redraws the band with the new values.
-    if (showEnvRow(s, effectiveEnvPref(s, envPref))) {
+    if (row1Visible(effectiveRow1(s, row1Env))) {
       await refreshEnv($, s, '')
     } else {
       s.envLoaded = false
