@@ -804,6 +804,29 @@
   [data-view="spacing"] .legend-bar.spacing-only { display: flex; }
   [data-view="spacing"] .inspector-card.spacing-only { display: grid; }
   .band-layout-title { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
+  /* Edge candidates: how the wash + track meet the host card's rounded border.
+     Drawn at 2x (radius 20, padding 21/16, bleed -16, track 8) so the corner
+     treatment is legible at a glance. */
+  .edge-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; margin: 2px 0 8px; }
+  .edge-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+  .edge-card h4 { font-size: 12px; font-weight: 600; margin: 0 0 7px; }
+  .edge-card p { font-size: 11.5px; color: var(--text-secondary); margin: 7px 0 0; }
+  .edge-host { position: relative; background: var(--card-bg); border: 1px solid var(--border-strong); border-radius: 20px; padding: 21px 16px; overflow: hidden; height: 116px; width: 210px; }
+  .edge-host.unmasked { overflow: visible; }
+  .edge-band { position: relative; height: 74px; }
+  .edge-wash { position: absolute; top: 0; bottom: 0; left: 0; right: 0; display: flex; }
+  .edge-wash > i { display: block; height: 100%; }
+  .edge-wash .fill { width: 64%; background: rgba(124, 167, 233, 0.22); }
+  .edge-wash .rest { flex: 1; }
+  .edge-track { position: absolute; left: 0; right: 0; bottom: 0; height: 8px; background: #464747; }
+  .edge-track > i { display: block; height: 100%; width: 64%; background: #7ca7e9; }
+  .edge-bleed { position: absolute; top: -16px; bottom: -16px; left: -16px; right: -16px; display: flex; }
+  .edge-bleed > i { display: block; height: 100%; }
+  .edge-bleed .fill { width: 64%; background: rgba(124, 167, 233, 0.22); }
+  .edge-bleed .rest { flex: 1; }
+  .edge-track-out { position: absolute; bottom: -16px; left: -16px; right: -16px; height: 8px; background: #464747; }
+  .edge-track-out > i { display: block; height: 100%; width: 64%; background: #7ca7e9; }
+  .edge-rounded .edge-bleed, .edge-rounded .edge-track-out { border-radius: 18px; overflow: hidden; }
   .proposal-settings { flex-wrap: wrap; gap: 14px 28px; margin: 0 0 14px; }
   .proposal-setting { flex: 1 1 220px; }
   .proposal-setting label { display: block; font-weight: 600; margin-bottom: 4px; }
@@ -960,6 +983,41 @@
       </div>
       <p class="proposal-note proposal-only">Native footer (folder · Local · branch) stays outside the band — unaffected by Row 1.</p>
       <p class="proposal-note proposal-only" id="propGeoNote">Rounded edge: proposed geometry only — one smooth edge instead of the 2-layer stepped look in the screenshot. Cause on Desktop 19 unverified; not an installed fix. Mac preset keeps its pinned look.</p>
+
+      <h3 class="band-layout-title proposal-only">Edge candidates — which one is your screenshot?</h3>
+      <div class="edge-grid proposal-only">
+        <div class="edge-card">
+          <h4>1 · Today (Desktop 19)</h4>
+          <div class="edge-host unmasked">
+            <div class="edge-band">
+              <div class="edge-bleed"><i class="fill"></i><i class="rest"></i></div>
+              <div class="edge-track-out"><i></i></div>
+            </div>
+          </div>
+          <p>Band reaches the border with square corners, over the card's rounded corner — the stepped / two-layer look you screenshotted.</p>
+        </div>
+        <div class="edge-card">
+          <h4>2 · A — host card masks it</h4>
+          <div class="edge-host">
+            <div class="edge-band">
+              <div class="edge-wash"><i class="fill"></i><i class="rest"></i></div>
+              <div class="edge-track"><i></i></div>
+            </div>
+          </div>
+          <p>Band stays inside the card; the host's own rounded border does the rounding. Simplest fix — no plugin-side clipping.</p>
+        </div>
+        <div class="edge-card">
+          <h4>3 · B — plugin rounds its own edge</h4>
+          <div class="edge-host unmasked edge-rounded">
+            <div class="edge-band">
+              <div class="edge-bleed"><i class="fill"></i><i class="rest"></i></div>
+              <div class="edge-track-out"><i></i></div>
+            </div>
+          </div>
+          <p>Band still reaches the border, but the plugin rounds wash + track to one silhouette (SVG clip). What the mock above shows.</p>
+        </div>
+      </div>
+      <p class="proposal-note proposal-only">Which of these three matches the red-circled edge in your Desktop 19 screenshot? If it is 1, then the fix is either 2 or 3 — 2 is cheaper, 3 keeps the band reaching the border.</p>
 
       <details class="sample-disclosure proposal-only">
         <summary>Sample data &amp; playback</summary>

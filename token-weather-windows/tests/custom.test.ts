@@ -1231,17 +1231,8 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'waterline-bleed', position: 'absolute', top: -1, bottom: -1, left: -1, right: -1, flexDirection: 'row', alignItems: 'stretch' },
-          children: [
-            {
-              type: 'Box',
-              props: { key: 'waterline-tint', flexGrow: 552, backgroundColor: 'rgba(124, 167, 233, 0.11)' },
-            },
-            {
-              type: 'Box',
-              props: { key: 'waterline-rest', flexGrow: 448 },
-            },
-          ],
+          props: { key: 'waterline-bleed', position: 'absolute', top: -1, bottom: -1, left: -1, right: -1 },
+          children: [{ type: 'Svg' }],
         },
         {
           type: 'Box',
@@ -1333,11 +1324,8 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'waterline-bleed', position: 'absolute', top: -1, bottom: -1, left: -1, right: -1, flexDirection: 'row', alignItems: 'stretch' },
-          children: [
-            { type: 'Box', props: { key: 'waterline-tint', flexGrow: 552 } },
-            { type: 'Box', props: { key: 'waterline-rest', flexGrow: 448 } },
-          ],
+          props: { key: 'waterline-bleed', position: 'absolute', top: -1, bottom: -1, left: -1, right: -1 },
+          children: [{ type: 'Svg' }],
         },
         {
           type: 'Box',
@@ -2329,35 +2317,97 @@ describe('waterline and mid-turn step updates (T7)', () => {
     await $.session.start(bandSession)
     await $.turn.complete(turn())
 
+    // Auto on a Windows host resolves to the Windows preset, whose paint is
+    // two no-viewBox Svgs: the wash clipped to the card's rounded rectangle
+    // and the track with its bottom corners rounded at the same radius.
+    const trackOf = (band: Awaited<ReturnType<typeof bandOf>>) =>
+      String(band?.svgs.find(s => String(s.alt).startsWith('Context '))?.source ?? '')
+    const washOf = (band: Awaited<ReturnType<typeof bandOf>>) =>
+      String(band?.svgs.find(s => !String(s.alt).startsWith('Context '))?.source ?? '')
+
     const idle = await bandOf($, { isWorking: false })
     const bleed = findByKey(idle?.tree, 'waterline-bleed')
-    expect(bleed?.props).toMatchObject({ position: 'absolute', top: -1, bottom: -1, left: -1, right: -1, flexDirection: 'row', alignItems: 'stretch' })
-    const tint = findByKey(idle?.tree, 'waterline-tint')
-    expect(tint?.props).toMatchObject({ flexGrow: 838, backgroundColor: 'rgba(213, 135, 186, 0.11)' })
-    const rest = findByKey(idle?.tree, 'waterline-rest')
-    expect(rest?.props).toMatchObject({ flexGrow: 162 })
+    expect(bleed?.props).toMatchObject({ position: 'absolute', top: -1, bottom: -1, left: -1, right: -1 })
+    expect(findByKey(idle?.tree, 'waterline-tint')).toBeUndefined()
+    // The wash keeps the 1/1000ths split as a percentage (838/1000 -> 83.8%).
+    const wash = washOf(idle)
+    expect(wash).toContain('rx="9" ry="9"')
+    expect(wash).toContain('<rect x="0" y="0" width="83.8%" height="100%" fill="rgba(213, 135, 186, 0.11)"/>')
     const content = findByKey(idle?.tree, 'band-content')
     expect(content?.props).toMatchObject({ position: 'absolute', top: 0, left: 0, right: 0 })
-    expect(idle?.svgs).toHaveLength(1)
-    const idleSvg = String(idle?.svgs[0]?.source ?? '')
-    expect(idleSvg).toContain('fill="#d587ba"')
-    expect(idleSvg).toContain('fill="#ffffff"')
-    expect(idleSvg).not.toContain('@keyframes')
+    expect(idle?.svgs).toHaveLength(2)
+    // The track: percentage widths, the px bar/tick geometry intact, no
+    // viewBox anywhere, and the rounded-silhouette clip wrapping the paint.
+    const idleTrack = trackOf(idle)
+    expect(idleTrack).toContain('<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="20">')
+    expect(idleTrack).not.toContain('viewBox')
+    expect(idleTrack).toContain('<g clip-path="url(#tw-round-clip)"><rect x="0" y="5.5" width="100%" height="14.5" fill="#464747"/>')
+    expect(idleTrack).toContain('<rect x="0" y="5.5" width="83.8%" height="14.5" fill="#d587ba"/>')
+    expect(idleTrack).toMatch(/<rect x="[\d.]+%" y="3\.5" width="2" height="16\.5" fill="#ffffff"\/>/)
+    expect(idleTrack).not.toContain('@keyframes')
 
     const working = await bandOf($, { isWorking: true })
-    const workingSvg = String(working?.svgs[0]?.source ?? '')
-    expect(workingSvg).toContain('@keyframes sweep')
-    expect(workingSvg).toContain('@keyframes pulse')
-    expect(workingSvg).toContain('<linearGradient id="tw-sweep"')
-    for (const svg of [idleSvg, workingSvg]) {
-      expect(svg).toContain('<rect x="0" y="5.5" width="1000" height="14.5" fill="#464747"/>')
-      expect(svg).toContain('<rect x="0" y="5.5" width="838" height="14.5" fill="#d587ba"/>')
-      expect(svg).toMatch(/<rect x="\d+" y="3\.5" width="2" height="16\.5" fill="#ffffff"\/>/)
+    const workingTrack = trackOf(working)
+    expect(workingTrack).toContain('@keyframes sweep')
+    expect(workingTrack).toContain('@keyframes pulse')
+    expect(workingTrack).toContain('<linearGradient id="tw-sweep"')
+    for (const svg of [idleTrack, workingTrack]) {
+      expect(svg).toContain('<rect x="0" y="5.5" width="100%" height="14.5" fill="#464747"/>')
+      expect(svg).toContain('<rect x="0" y="5.5" width="83.8%" height="14.5" fill="#d587ba"/>')
+      expect(svg).toMatch(/<rect x="[\d.]+%" y="3\.5" width="2" height="16\.5" fill="#ffffff"\/>/)
     }
-    expect(workingSvg).toContain('<clipPath id="tw-fill"><rect x="0" y="5.5" width="838" height="14.5"/></clipPath>')
-    expect(workingSvg).toContain('<g clip-path="url(#tw-fill)"><rect class="s" x="0" y="5.5" width="240" height="14.5" fill="url(#tw-sweep)"/></g>')
-    expect(workingSvg).toContain('<rect class="p" x="831" y="5.5" width="7" height="14.5" fill="#ffffff"/>')
-    expect(workingSvg).toContain('@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}')
+    // The sweep travels in percentages of its own width, baked per render:
+    // from fully off left to the fill's right edge (838/240 of the sweep's
+    // own 24%-wide rect).
+    expect(workingTrack).toContain('@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(349%)}}')
+    expect(workingTrack).toContain('<clipPath id="tw-fill"><rect x="0" y="5.5" width="83.8%" height="14.5"/></clipPath>')
+    expect(workingTrack).toContain('<g clip-path="url(#tw-fill)"><rect class="s" x="0" y="5.5" width="24%" height="14.5" fill="url(#tw-sweep)"/></g>')
+    expect(workingTrack).toContain('<rect class="p" x="83.1%" y="5.5" width="0.7%" height="14.5" fill="#ffffff"/>')
+    expect(workingTrack).toContain('@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}')
+  })
+
+  test('the Windows preset paints wash and track as one rounded, flush silhouette', async ($, on) => {
+    mock.clock(on, { now: START })
+    world(on, { live: { tokens: 428900 }, rawMax: 512000 })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+    const band = await bandOf($, { isWorking: false })
+
+    // Flush: both paint layers keep the -1 insets, reaching the card border.
+    expect(findByKey(band?.tree, 'waterline-bleed')?.props).toMatchObject({ position: 'absolute', top: -1, bottom: -1, left: -1, right: -1 })
+    expect(findByKey(band?.tree, 'waterline-track-wrap')?.props).toMatchObject({ position: 'absolute', bottom: -1, left: -1, right: -1 })
+    // Rounded: the wash clips to the card's rounded rect and the track's
+    // bottom corners round at the same radius, both rx 9.
+    const wash = String(band?.svgs.find(s => !String(s.alt).startsWith('Context '))?.source ?? '')
+    expect(wash).toContain('<clipPath id="tw-wash-clip"><rect x="0" y="0" width="100%" height="100%" rx="9" ry="9"/></clipPath>')
+    expect(wash).toContain('<g clip-path="url(#tw-wash-clip)">')
+    const track = String(band?.svgs.find(s => String(s.alt).startsWith('Context '))?.source ?? '')
+    expect(track).toContain('<clipPath id="tw-round-clip"><rect x="0" y="-100" width="100%" height="120" rx="9" ry="9"/></clipPath>')
+    expect(track).toContain('<g clip-path="url(#tw-round-clip)">')
+    // No stretched viewBox and no aspect hack anywhere in the new paint: user
+    // units are the viewport's own px, so the radius stays circular.
+    expect(track).not.toContain('viewBox')
+    expect(track).not.toContain('preserveAspectRatio')
+  })
+
+  test('the macOS preset renders the pinned legacy waterline byte for byte', { options: { row2Layout: 'macos' } }, async ($, on) => {
+    mock.clock(on, { now: START })
+    world(on, { live: { tokens: 428900 }, rawMax: 512000 })
+    await $.session.start(bandSession)
+    await $.turn.complete(turn())
+
+    const band = await bandOf($, { isWorking: false })
+    const track = String(band?.svgs.find(s => String(s.alt).startsWith('Context '))?.source ?? '')
+    // The pinned Mac look, exactly the strings shipped before the Windows
+    // preset gained its rounded silhouette: the stretched 1000-unit viewBox,
+    // px widths, the 3px bar at y=8.5, the tick one px-unit shy of the
+    // threshold. Nothing here may change when the Windows paint does.
+    expect(track).toBe('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none"><rect x="0" y="8.5" width="1000" height="11.5" fill="#464747"/><rect x="0" y="8.5" width="838" height="11.5" fill="#d587ba"/><rect x="960" y="6.5" width="2" height="13.5" fill="#ffffff"/></svg>')
+    // Its wash is the Box split at the same 1/1000ths, not an Svg.
+    const bleed = findByKey(band?.tree, 'waterline-bleed')
+    expect(bleed?.props).toMatchObject({ position: 'absolute', top: -1, bottom: -1, left: -1, right: -1, flexDirection: 'row', alignItems: 'stretch' })
+    expect(findByKey(bleed, 'waterline-tint')?.props).toMatchObject({ flexGrow: 838, backgroundColor: 'rgba(213, 135, 186, 0.11)' })
+    expect(findByKey(bleed, 'waterline-rest')?.props).toMatchObject({ flexGrow: 162 })
   })
 
   test('terminal surface falls back to Box/Text waterline without Svg or hex background washes', async ($, on) => {
@@ -2407,7 +2457,8 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     const wide = await bandOf($, { columns: 120 })
     expect(w.diffs).toEqual([])
     expect(w.runs).toEqual([])
-    expect(wide?.svgs).toHaveLength(2)
+    // Row 1's branch icon, the Windows wash, and the track.
+    expect(wide?.svgs).toHaveLength(3)
     expect(wide?.svgs.map(s => s.alt)).toContain('Branch')
     expect(findByKey(wide?.tree, 'env-diff')).toBeUndefined()
     expect(findByKey(wide?.tree, 'env-diff-wrap')).toBeUndefined()
@@ -2438,7 +2489,7 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
       { text: '0', weight: 'bold', dimColor: undefined },
       { text: '/0 ', weight: 'regular', dimColor: true },
     ])
-    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="5.5" width="1000" height="14.5"')
+    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="5.5" width="100%" height="14.5"')
     expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="3.5" width="2" height="16.5"')
     const cacheBtn = wide?.buttons.find(b => b.key === 'band-cache')
     expect(cacheBtn?.props).toMatchObject({ variant: 'secondary' })
@@ -4599,13 +4650,18 @@ describe('band override store in the Cache pane (T11 seam; row2-only in T1, two-
     const pane = await paneOf($, 'tw-cache')
     const trackOf = async () => String((await bandOf($))?.svgs.find(s => String(s.alt).startsWith('Context '))?.source ?? '')
 
-    // Default: Auto on a Windows host resolves to the Windows 4px bar geometry.
-    expect(await trackOf()).toContain('<rect x="0" y="5.5" width="1000" height="14.5" fill="#464747"/>')
-    expect(await trackOf()).toMatch(/<rect x="\d+" y="3\.5" width="2" height="16\.5" fill="#ffffff"\/>/)
+    // Default: Auto on a Windows host resolves to the Windows preset — no
+    // viewBox, the base bar stretched to 100%, the px bar/tick geometry intact.
+    expect(await trackOf()).toContain('<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="20">')
+    expect(await trackOf()).not.toContain('viewBox')
+    expect(await trackOf()).toContain('<rect x="0" y="5.5" width="100%" height="14.5" fill="#464747"/>')
+    expect(await trackOf()).toMatch(/<rect x="[\d.]+%" y="3\.5" width="2" height="16\.5" fill="#ffffff"\/>/)
 
-    // The macOS preset repaints with the macOS clip geometry (3px bar).
+    // The macOS preset repaints with the macOS clip geometry (3px bar), the
+    // stretched viewBox intact.
     await pane.select('cache-row2-select', 'macos')
     await settle()
+    expect(await trackOf()).toContain('viewBox="0 0 1000 20" preserveAspectRatio="none"')
     expect(await trackOf()).toContain('<rect x="0" y="8.5" width="1000" height="11.5" fill="#464747"/>')
     expect(await trackOf()).toMatch(/<rect x="\d+" y="6\.5" width="2" height="13\.5" fill="#ffffff"\/>/)
     // Geometry only: Row 1 visibility is still row1Environment's business.
@@ -4613,7 +4669,8 @@ describe('band override store in the Cache pane (T11 seam; row2-only in T1, two-
 
     await pane.select('cache-row2-select', 'windows')
     await settle()
-    expect(await trackOf()).toContain('<rect x="0" y="5.5" width="1000" height="14.5" fill="#464747"/>')
+    expect(await trackOf()).toContain('<rect x="0" y="5.5" width="100%" height="14.5" fill="#464747"/>')
+    expect(await trackOf()).not.toContain('viewBox')
     await pane.unmount()
   })
 
