@@ -803,6 +803,7 @@
   [data-view="spacing"] .options-bar.spacing-only { display: flex; }
   [data-view="spacing"] .legend-bar.spacing-only { display: flex; }
   [data-view="spacing"] .inspector-card.spacing-only { display: grid; }
+  .band-layout-title { font-size: 13px; font-weight: 600; margin: 0 0 6px; }
   .proposal-settings { flex-wrap: wrap; gap: 14px 28px; margin: 0 0 14px; }
   .proposal-setting { flex: 1 1 220px; }
   .proposal-setting label { display: block; font-weight: 600; margin-bottom: 4px; }
@@ -822,6 +823,10 @@
   /* Windows preset: one rounded clipping boundary holds BOTH the wash and the
      track, so both clip to the same smooth silhouette (proposed geometry to
      match the updated Windows Desktop 19.28495.1 card edge). */
+  /* band-root goes static so the boundary's inset: 0 resolves against the host
+     card: the wash + waterline reach the card's rounded border (one silhouette),
+     instead of floating inside the card's padding. */
+  [data-view="proposal"] .band-root[data-boundary="rounded"] { position: static; }
   [data-view="proposal"] .band-root[data-boundary="rounded"] .proposal-boundary {
     display: block;
     position: absolute;
@@ -934,17 +939,18 @@
         <div class="scene gallery-grid" id="galleryGrid" hidden></div>
       </div>
 
+      <h3 class="band-layout-title proposal-only">Band layout</h3>
       <div class="proposal-settings proposal-only">
         <div class="proposal-setting">
-          <label for="propEnv">Row 1 environment</label>
+          <label for="propEnv">Row 1 · Environment details</label>
           <select class="ctrl-select" id="propEnv">
-            <option value="hide" selected>Hide — band starts at weather row</option>
-            <option value="show">Show — folder · branch + slot</option>
+            <option value="hide" selected>Hide</option>
+            <option value="show">Show</option>
           </select>
           <p>Hide: no Row 1, no gap. Show: folder · branch (click to copy). Never touches Row 2.</p>
         </div>
         <div class="proposal-setting">
-          <label for="propPreset">Row 2 visual preset</label>
+          <label for="propPreset">Row 2 · Layout</label>
           <select class="ctrl-select" id="propPreset">
             <option value="windows" selected>Windows</option>
             <option value="macos">macOS</option>
@@ -1602,7 +1608,7 @@
   function cachePaneHtml(prefix, proposalSync = false) {
     let bandRow;
     if (proposalSync) {
-      bandRow = `<div class="cache-row" style="border-bottom:0;"><div><strong>Band layout</strong><span class="sub" id="${prefix}BandSub">${proposalBandSub()}</span></div><div class="cache-options"><select class="ctrl-select" id="${prefix}Env" title="Row 1 environment (folder + branch)"><option value="hide"${state.propEnvRow === 'hide' ? ' selected' : ''}>Hide Row 1</option><option value="show"${state.propEnvRow === 'show' ? ' selected' : ''}>Show Row 1</option></select><select class="ctrl-select" id="${prefix}Preset" title="Row 2 visual preset"><option value="windows"${state.propPreset === 'windows' ? ' selected' : ''}>Windows</option><option value="macos"${state.propPreset === 'macos' ? ' selected' : ''}>macOS</option></select></div></div>`;
+      bandRow = `<div class="cache-row" style="border-bottom:0;flex-direction:column;align-items:stretch;gap:4px;"><div><strong>Band layout</strong><span class="sub" id="${prefix}BandSub">${proposalBandSub()}</span></div><div class="cache-options" style="justify-content:space-between;width:100%;"><span>Row 1 · Environment details</span><select class="ctrl-select" id="${prefix}Env" title="Row 1 environment (folder + branch)"><option value="hide"${state.propEnvRow === 'hide' ? ' selected' : ''}>Hide</option><option value="show"${state.propEnvRow === 'show' ? ' selected' : ''}>Show</option></select></div><div class="cache-options" style="justify-content:space-between;width:100%;"><span>Row 2 · Layout</span><select class="ctrl-select" id="${prefix}Preset" title="Row 2 layout preset"><option value="windows"${state.propPreset === 'windows' ? ' selected' : ''}>Windows</option><option value="macos"${state.propPreset === 'macos' ? ' selected' : ''}>macOS</option></select></div></div>`;
     } else {
       const eff = effectivePlatform();
       const sub = state.layoutOverride === 'show'
@@ -1709,15 +1715,30 @@
       </div>
       <div class="pane-card">
         <div class="pane-card-head"><span>Cache</span><code>tw-cache</code></div>
-        <div class="pane-card-body">${cachePaneHtml('inline')}</div>
+        <div class="pane-card-body">${cachePaneHtml('inline', true)}</div>
       </div>
     `;
     const inlineWin = document.getElementById('inlineWin');
-    const inlineLayout = document.getElementById('inlineLayout');
+    const inlineEnv = document.getElementById('inlineEnv');
+    const inlinePreset = document.getElementById('inlinePreset');
     inlineWin.value = state.warmWindow;
-    inlineLayout.value = state.layoutOverride;
     inlineWin.onchange = e => { state.warmWindow = e.target.value; };
-    inlineLayout.onchange = e => { state.layoutOverride = e.target.value; render(); };
+    if (inlineEnv && inlinePreset) {
+      inlineEnv.value = state.propEnvRow;
+      inlinePreset.value = state.propPreset;
+      inlineEnv.onchange = e => {
+        state.propEnvRow = e.target.value;
+        const propEnvEl = document.getElementById('propEnv');
+        if (propEnvEl) propEnvEl.value = state.propEnvRow;
+        render();
+      };
+      inlinePreset.onchange = e => {
+        state.propPreset = e.target.value;
+        const propPresetEl = document.getElementById('propPreset');
+        if (propPresetEl) propPresetEl.value = state.propPreset;
+        render();
+      };
+    }
     panesGrid.querySelectorAll('[data-cache-act]').forEach(btn => {
       btn.onclick = () => {
         const act = btn.dataset.cacheAct;
