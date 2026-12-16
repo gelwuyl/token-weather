@@ -4,7 +4,7 @@
 
 Every long-running agent session lives under atmospheric pressure. Context accumulates turn by turn, the prompt cache cools in the silence between human thoughts, and autocompaction looms at the window's edge. `token-weather` gives this invisible physics a visible, unobtrusive horizon right where you compose your next thought:
 
-- **The AbovePrompt band** charts the live weather of your context window: a platform-aware environment/action row (Windows/non-macOS) or compact Row 2 `[Cache]` placement (macOS), a forecast-matched context waterline with live mid-turn `turn.step` fill, remaining headroom before `/autocompact`, turn cache efficiency, token generation speed, and interactive `Cache`, `Background`, and `Context & compaction` panes (with the expanded 12-turn trajectory chart and trend/pace summary).
+- **The AbovePrompt band** charts the live weather of your context window: an optional folder + branch row (Row 1, hidden by default), a platform-aware Row 2 silhouette (`Windows` / `macOS` / `Auto`), a permanent `[ X/T | Y/T ]` + `Cache` cluster at the row's end, a forecast-matched context waterline with live mid-turn `turn.step` fill, remaining headroom before `/autocompact`, turn cache efficiency, token generation speed, and interactive `Cache`, `Background`, and `Context & compaction` panes (with the expanded 12-turn trajectory chart and trend/pace summary).
 - **The status line** anchors persistent telemetry beside the model picker: `unarmed` or `on` with absolute clock times for the next ping and window expiry, plus cumulative session cache reads and hit rate (`session <tokens>, <hit>% hit`) — or, where no connected surface can paint the band, the context facts themselves.
 - **A notice** briefly supersedes the status line when a threshold is breached or an action demands attention: cold resumes, expiring caches, and unbudgeted writes.
 
@@ -31,7 +31,7 @@ than running both: disable/uninstall `token-weather@token-weather`, then install
 `token-weather-windows@token-weather`. Never enable both identities at once:
 the second one declines the shared `/tw-*` commands with a log notice, draws no
 band, and writes no status line (so the old identity could keep running instead
-of `0.7.9`). Warming state does not migrate automatically — re-arm `/tw-keepwarm`
+of `0.7.10`). Warming state does not migrate automatically — re-arm `/tw-keepwarm`
 in the new plugin. The macOS plugin (`token-weather-mac`) is separate and
 unaffected.
 
@@ -90,27 +90,32 @@ The search halts once the bracket narrows to a two-minute margin, locking into t
 
 ## The band
 
-### Environment row & platform layout (Windows 0.7.9 / Mac 0.7.8)
+### Band layout (Windows 0.7.10 / Mac 0.7.10)
 
-Two sibling plugins in `.claude-plugin/marketplace.json` serve Windows/Linux (`token-weather-windows` 0.7.9, engine `2.1.330+`) and Claude for Mac `2.37337.1` (`token-weather-mac`, engine `2.1.295`), both using `environmentRow` (`"auto" | "show" | "hide"`, default `"auto"`) and a live **Layout** (`Auto` / `Windows` / `macOS`) `Select` inside the **Cache** pane (persisted per session in `$.store` and applied immediately via `$.ui.invalidate('ui.render')` without restart):
+Two sibling plugins in `.claude-plugin/marketplace.json` serve Windows/Linux (`token-weather-windows` 0.7.10, engine `2.1.330+`) and Claude for Mac `2.37337.1` (`token-weather-mac`, engine `2.1.295`). The band's shape is two independent settings, settable in the manifest and live in the **Cache** pane's **Band layout** block (per-session override in `$.store`, applied immediately via `$.ui.invalidate('ui.render')` without restart):
 
-- **Windows / non-macOS (`"auto"` or `"show"`, or `Layout: Windows`):** Row 1 sits above Row 2 (`paddingX: 0`, `gap: 'xs'`, `env-row` `justifyContent: 'space-between'` with `columnGap: 10`, Desktop `marginLeft: -1` on the folder button so `📁` aligns flush with `☁`):
+- **Row 1 · Environment details** (`Show` / `Hide`) — the folder + branch row above the weather row. **Default `Hide`** (was shown under the old `environmentRow: "auto"` default; explicit legacy `show`/`hide` migrates as-is, `auto` becomes hidden — set `row1Environment: "show"` for the old look). On surfaces without `Select` this control is a Button cycle.
+- **Row 2 · Layout** (`Windows` / `macOS` / `Auto`) — the weather row's silhouette preset. **Default `Auto`** = the host platform's own look. `Windows` is the flush + rounded edge (the wash and waterline reach the host card's border and round its bottom corners, `CARD_RADIUS` 9); `macOS` is the classic bar. The preset chooses the silhouette only; bar geometry follows the host plugin's measured constants. The pane's `Auto` clears the per-session override and follows the manifest setting.
 
-```text
-📁  observatory  ·  <branch-svg> feat/env-band                                2/2 | 1/4  Cache
-☁  Cloudy  164.1k / 362k (45%)  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s
-```
-
-- **macOS (`"auto"` on `platform === 'macos'`, `"hide"`, or `Layout: macOS`):** Row 1 is omitted. `token-weather-mac` (`0.7.8`) places `[ X/T | Y/T ]` + `[Cache]` at the end of Row 2 right after `<speed> tok/s` (`band-sizer.paddingBottom: 0` above the `3px` waterline track); `token-weather-windows` (`0.7.9`) places `[Cache]` at the end of Row 2:
+With Row 1 hidden (the default), the band is one row — the background counter and `Cache` live permanently at its end in every combination:
 
 ```text
 ☁  Cloudy  164.1k / 362k (45%)  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s  0/0 | 0/0  Cache
 ```
 
+With Row 1 shown, it holds folder + branch only, above the weather row:
+
+```text
+📁  observatory  ·  <branch-svg> feat/env-band
+☁  Cloudy  164.1k / 362k (45%)  ·  177.9k (49.1%) to go    4 calls / cache 1.5M / 97% · 40 tok/s  0/0 | 0/0  Cache
+```
+
 On Row 1 (when shown):
-- **Folder & branch (left):** The folder is the last segment of the **session's project root**, including its own worktree, not the main checkout. Pressing it copies the full root path. The branch button (with an outline branch `Svg` on Desktop or `🌿` on terminal) copies the full branch name; detached Git HEAD is shown as `@1b1279d` and copies `1b1279d` without the decorative `@`. A folder outside a repository has no branch button or separator. If the host reports no root, Row 1 is omitted and `[Cache]` moves to Row 2.
-- **`[ X/T | Y/T ]` & `Cache` (flushed right, `env-actions` `gap: 1`):** Split live/turn counters (`live` bright / `/turn` dimmed): `X` counts currently active subagents/teammates (`pending`, `running`, `waiting`) from `$.agent.list()` and `T` counts unique subagents spawned/active this turn; `Y` counts currently running shells/monitors (both foreground in-flight `Bash`/`Monitor` calls and background `Bash`/`Monitor` tasks) and `T` counts main-loop `Bash`/`Monitor` calls plus non-reused `preview_start` servers started this turn (decremented on same-turn `preview_stop`). Turn totals reset on the next user prompt while still-running background tasks remain counted (pre-load shells, Terminal panel tabs, and Workflow workers are excluded). Pressing it toggles the read-only **Background tasks** pane showing `Running` tasks (active subagents with model name, running background shells/monitors, and main-loop in-flight calls with a live elapsed ticker) plus a collapsible `Finished` history reconstructed from `$.session.messages()` (with subagent child calls nested inside their parent agent card).
-- **`Cache` (right of `[ X/T | Y/T ]`, or end of Row 2 on macOS):** Toggles the **Cache** pane with live context/cache summary, three structured command rows (`View report`, `Run diagnostic`, and `Window` `Select` + `Review warming` with explicit two-step confirmation before arming `/tw-keepwarm`), and a **Band layout** `Select` (`Auto` / `Windows` / `macOS`) for 1-click live layout switching without restart.
+- **Folder & branch (left):** The folder is the last segment of the **session's project root**, including its own worktree, not the main checkout. Pressing it copies the full root path. The branch button (with an outline branch `Svg` on Desktop or `🌿` on terminal) copies the full branch name; detached Git HEAD is shown as `@1b1279d` and copies `1b1279d` without the decorative `@`. A folder outside a repository has no branch button or separator. If the host reports no root, Row 1 is omitted.
+
+At the end of Row 2 (always):
+- **`[ X/T | Y/T ]` (background counter):** Split live/turn counters (`live` bright / `/turn` dimmed): `X` counts currently active subagents/teammates (`pending`, `running`, `waiting`) from `$.agent.list()` and `T` counts unique subagents spawned/active this turn; `Y` counts currently running shells/monitors (both foreground in-flight `Bash`/`Monitor` calls and background `Bash`/`Monitor` tasks) and `T` counts main-loop `Bash`/`Monitor` calls plus non-reused `preview_start` servers started this turn (decremented on same-turn `preview_stop`). Turn totals reset on the next user prompt while still-running background tasks remain counted (pre-load shells, Terminal panel tabs, and Workflow workers are excluded). Pressing it toggles the read-only **Background tasks** pane showing `Running` tasks (active subagents with model name, running background shells/monitors, and main-loop in-flight calls with a live elapsed ticker) plus a collapsible `Finished` history reconstructed from `$.session.messages()` (with subagent child calls nested inside their parent agent card).
+- **`Cache`:** Toggles the **Cache** pane with live context/cache summary, three structured command rows (`View report`, `Run diagnostic`, and `Window` `Select` + `Review warming` with explicit two-step confirmation before arming `/tw-keepwarm`), and the **Band layout** block (the two controls above) for 1-click live layout switching without restart.
 
 Long labels shorten to keep Row 1 on one line; their accessible names and copy payloads remain complete. Environment readings refresh at start, after a completed main turn, and on `/clear`, including while warming is armed. A host directory move appears at the next refresh. A shell-only `cd` does not change the session project root.
 

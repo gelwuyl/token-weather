@@ -45,22 +45,16 @@ on this branch, commits `a81cd66`, `503f1b7`): **Band layout** = two settings �
   end of Row 2** (weather-right action cluster), independent of Row 1 — in both
   presets and all four setting combinations (converging on the shape the Mac
   plugin already ships when Row 1 is absent).
-- **Windows preset edge — goal committed, mechanism evidence-gated:** the wash
-  and the track must meet the card's rounded border as one silhouette. Layout
-  `Box` cannot round corners (engine declarations: `overflow` only; `radius`
-  exists only on theme box rules). Candidate mechanisms, in test order:
-  1. **Host masking first** — the preview's defect was the coloured band being
-     *inset* inside the card padding, not an unclipped corner; test whether
-     repositioning the bleed under the host card's own rounded border lets the
-     host mask the edges with no plugin clip at all.
-  2. **Rounded ends in the existing track SVG** (arc end caps at the card
-     radius) plus corner treatment on the wash boxes.
-  3. **Full-band wash `Svg` with a pixel-accurate rounded-rect clip** — last
-     resort: the track SVG is `viewBox="0 0 1000 20" preserveAspectRatio="none"`
-     (corners scale elliptically; the plugin knows `bodyColumns`, not pixels).
-  Gate this ticket on one live Desktop `19.28495.1` capture of the current
-  bleed against the host card edge. The macOS preset keeps today's wash/track
-  treatment byte-identical.
+- **Windows preset edge — settled as flush + rounded (user's Edge-candidates
+  decision):** the wash and the track meet the card's rounded border as one
+  silhouette — the band reaches the border and rounds its own bottom corners.
+  Layout `Box` cannot round corners (engine declarations: `overflow` only;
+  `radius` exists only on theme box rules), and the stretched
+  `viewBox="0 0 1000 20" preserveAspectRatio="none"` track scales corners
+  elliptically (the plugin knows `bodyColumns`, not pixels), so both paints run
+  as **no-viewBox SVGs** (percentage widths, px-unit `rx` → true circular
+  corners) sharing one card-radius constant (9px, adjustable after the live
+  check). The macOS preset keeps its wash/track treatment byte-identical.
 - **Cache pane Band layout block** (both plugins): two controls —
   "Row 1 · Environment details" and "Row 2 · Layout" — wired to the store
   override + render-invalidate (existing live-switch pattern). On the Mac

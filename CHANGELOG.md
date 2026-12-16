@@ -2,6 +2,20 @@
 
 All notable changes to `token-weather` (formerly `token-tax-weather`) are documented in this file.
 
+## [0.7.10] — 2026-12-17 (Band layout redesign — independent Row 1 / Row 2 settings, both plugins)
+
+### Added
+- **Band layout block in the Cache pane (both plugins):** Two independent controls — **Row 1 · Environment details** (`Show` / `Hide`) and **Row 2 · Layout** (`Windows` / `macOS` / `Auto`) — wired to a per-session override in `$.store` (`token-weather:band:<sid>`, versioned `{v: 1, row1, row2}` payload) that wins over the manifest settings; the subtitle discloses Override vs Config resolution. Selecting `Auto` clears the Row 2 override and follows the configured default. On surfaces without `Select` (`token-weather-mac`, engine `2.1.295`) both controls fall back to Button cycles over their own vocabularies. Settings also live in the manifest as `row1Environment` and `row2Layout` on both plugins.
+- **Flush + rounded band edge (`token-weather-windows` Windows preset):** The wash and waterline paint through no-viewBox SVGs clipped to the host card's rounded silhouette (`CARD_RADIUS` 9, adjustable), so the band reaches the card border and rounds its own bottom corners — fixing the stepped "2 layers" edge on Windows Desktop 19. The macOS preset's paint is byte-identical to 0.7.8.
+
+### Changed
+- **Default changed: the environment row is now hidden by default.** Previously `environmentRow: "auto"` (the old default) showed Row 1 on Windows/non-macOS; the new `row1Environment` default is `"hide"` and legacy `"auto"` migrates to hidden. An explicit legacy `"show"` / `"hide"` is honored as-is. **Check `row1Environment: show` if you want the old look.**
+- **Row 1 is folder + branch only (both plugins):** The `[ X/T | Y/T ]` background counter and the `Cache` button move to a permanent place at the end of Row 2 (after `tok/s`), in every combination of the two settings — they no longer ride along with Row 1.
+- **`environmentRow` deprecated:** kept declared one release so existing values migrate (`row1Environment` replaces it); it will be removed in a future release. Stale 0.7.8 per-session layout bytes (`token-weather:layout:*`) are cleared on read and never applied.
+- **Row 2 · Layout presets:** `Windows` = the flush+rounded 4px bar (Windows host y-constants on Windows, the Mac host's own y-constants on Mac); `macOS` = the classic stretched-viewBox 3px bar; `Auto` = the host platform's own look. The preset chooses the silhouette only; bar geometry follows the host plugin's measured constants.
+- **Version alignment:** `token-weather-mac` jumps 0.7.8 → 0.7.10 to align with `token-weather-windows` (0.7.9 was a Windows-only release).
+
+
 ## [Mac 0.7.8] — 2026-11-29 (Finished-subagent grey subtitle in Background tasks, macOS)
 
 ### Changed
