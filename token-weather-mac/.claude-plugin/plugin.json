@@ -6,10 +6,24 @@
     "name": "Local User"
   },
   "userConfig": {
+    "row1Environment": {
+      "type": "string",
+      "title": "Row 1 · Environment details",
+      "description": "Show or hide the folder and branch row above context weather. Defaults to hidden; the Row 2 counter and Cache button are always on the weather row.",
+      "options": ["show", "hide"],
+      "default": "hide"
+    },
+    "row2Layout": {
+      "type": "string",
+      "title": "Row 2 · Layout",
+      "description": "Row 2 rendering preset: Windows, macOS, or auto (the host platform's own look).",
+      "options": ["windows", "macos", "auto"],
+      "default": "auto"
+    },
     "environmentRow": {
       "type": "string",
-      "title": "Environment row",
-      "description": "Show the folder, branch, and background row above context weather (auto hides it on macOS and places Cache on the weather row).",
+      "title": "Environment row (deprecated)",
+      "description": "Deprecated: use Row 1 · Environment details (row1Environment). Read for one release to migrate an explicit show or hide; auto now means hidden.",
       "options": ["auto", "show", "hide"],
       "default": "auto"
     }
