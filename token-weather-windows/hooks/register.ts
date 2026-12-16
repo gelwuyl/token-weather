@@ -3533,7 +3533,9 @@ function renderCachePane(
   placement: 'dock' | 'inline' | 'widget' | 'full',
   s: State,
   actions: {
+    row1Pref: Row1Pref
     row2Pref: Row2Pref
+    selectRow1: (pref: Row1Pref) => Promise<void>
     selectRow2: (pref: Row2Pref) => Promise<void>
     report: () => Promise<void>
     diagnostic: () => Promise<void>
@@ -3600,20 +3602,77 @@ function renderCachePane(
       }),
     ],
   })
-  // T1 keeps the pane's single Layout select, mapped onto the Row 2 vocabulary
-  // only (`windows`/`macos`/`auto`); Row 1's visibility is the separate
-  // row1Environment setting and is not touched from here. The two-control Band
-  // layout block is a later ticket. The footnote names the effective Row 2 preset
-  // so the select's Auto value can still disclose what it resolves to.
+  // The two-control Band layout block (the accepted preview shape): each select
+  // speaks only its own row's vocabulary. Row 1's Hide/Show always writes an
+  // explicit per-session override — the pane never produces row1: null. Row 2's
+  // Auto means *no override*: it drops row2 from the payload so the durable
+  // userConfig rules again. The dim footnote lines name each row's effective
+  // state and which source — Override, Config, Auto — it resolved from. Row 1
+  // has no Auto and no separate "default" form: the host delivers userConfig
+  // with manifest defaults filled in, so an untouched default is already the
+  // configured value and `Config` names it truthfully.
   const row2Name = (p: 'windows' | 'macos') => (p === 'windows' ? 'Windows' : 'macOS')
+  const row1Eff = effectiveRow1(s, actions.row1Pref)
   const row2Override = s.bandOverride?.row2 ?? null
-  const layoutSummary = row2Override != null
+  const row1Line = s.bandOverride?.row1 != null
+    ? `Row 1: Override ${row1Eff === 'show' ? 'Show' : 'Hide'}`
+    : `Row 1: ${row1Eff === 'show' ? 'Show' : 'Hide'} (config)`
+  // A riding-along `row2: 'auto'` is the no-override neutral (T1 semantics), not
+  // an override — only windows/macos name one.
+  const row2Line = row2Override === 'windows' || row2Override === 'macos'
     ? `Override: ${row2Name(resolveRow2(row2Override, s.platform))} layout`
     : actions.row2Pref !== 'auto'
       ? `Config: ${row2Name(actions.row2Pref)} layout`
       : s.platform === 'macos'
         ? 'Auto · macOS'
         : `Auto · ${s.platform || 'platform unknown'} -> Windows`
+  const bandControlRow = (key: string, name: string, select: RenderElement): RenderElement => Box({
+    key,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 1,
+    children: [Text({ children: name }), select],
+  })
+  const bandLayoutBlock = Box({
+    key: 'cache-row-layout',
+    flexDirection: 'column',
+    paddingY: 'xs',
+    gap: 'xs',
+    children: [
+      Box({
+        key: 'cache-band-head',
+        flexDirection: 'column',
+        children: [
+          Text({ weight: 'medium', children: 'Band layout' }),
+          Text({ dimColor: true, size: 'footnote', children: row1Line }),
+          Text({ dimColor: true, size: 'footnote', children: row2Line }),
+        ],
+      }),
+      bandControlRow('cache-row1-row', 'Row 1 · Environment details', Select({
+        key: 'cache-row1-select',
+        label: 'Row 1',
+        options: [
+          { value: 'hide', label: 'Hide' },
+          { value: 'show', label: 'Show' },
+        ],
+        value: row1Eff,
+        onSelect: value => actions.selectRow1(value === 'show' ? 'show' : 'hide'),
+      })),
+      bandControlRow('cache-row2-row', 'Row 2 · Layout', Select({
+        key: 'cache-row2-select',
+        label: 'Row 2',
+        options: [
+          { value: 'auto', label: 'Auto' },
+          { value: 'windows', label: 'Windows' },
+          { value: 'macos', label: 'macOS' },
+        ],
+        value: s.bandOverride?.row2 ?? 'auto',
+        onSelect: value => actions.selectRow2(value === 'windows' || value === 'macos' ? value : 'auto'),
+      })),
+    ],
+  })
   const rows: RenderElement[] = [
     actionRow('cache-row-report', 'View cache report', '/tw-cache-tax', [
       Button({ key: 'cache-report', label: 'View report', onPress: actions.report }),
@@ -3638,19 +3697,7 @@ function renderCachePane(
       ...(s.deadline ? [Button({ key: 'cache-warm-off', label: 'Turn off warming', onPress: actions.stopWarm })] : []),
     ]),
     divider('cache-div-3'),
-    actionRow('cache-row-layout', 'Band layout', layoutSummary, [
-      Select({
-        key: 'cache-layout-select',
-        label: 'Layout',
-        options: [
-          { value: 'auto', label: 'Auto' },
-          { value: 'windows', label: 'Windows' },
-          { value: 'macos', label: 'macOS' },
-        ],
-        value: s.bandOverride?.row2 ?? 'auto',
-        onSelect: value => actions.selectRow2(value === 'windows' || value === 'macos' ? value : 'auto'),
-      }),
-    ], true),
+    bandLayoutBlock,
     divider('cache-div-4'),
   ].filter((el): el is RenderElement => el !== null)
   const children: RenderElement[] = [
@@ -3965,64 +4012,97 @@ export const register: Register = (on, options) => {
     const ui = $.ui.resolve(e)
     const { Box, Text, Button, Select } = ui
     const Svg = 'Svg' in ui ? ui.Svg : undefined
+    // The shared tail of both Band layout selects: the override and repaint land
+    // immediately, while persistence runs one store write at a time in selection
+    // order, requires a confirmed nonempty SID, and only cleans up keys this
+    // write actually landed. Each write carries the whole {v, row1, row2} payload
+    // snapshotted at selection, so a row2 change transports the standing row1
+    // override and vice versa — the two selects can never clobber each other —
+    // and the retired layout key is never written.
+    const persistBand = (gen: number, seq: number, capturedSid: string, nextOverride: BandOverride) =>
+      async (): Promise<void> => {
+        let targetSid = capturedSid || s.sid
+        if (!targetSid) {
+          try { targetSid = await $.session.id() } catch {}
+          if (s.clearGen !== gen) return
+        }
+        if (!targetSid) return
+        const key = bandKey(targetSid)
+        if (s.clearGen !== gen || s.layoutSeq !== seq) return
+        let wrote = false
+        try {
+          if (nextOverride.row1 === null && nextOverride.row2 === 'auto') {
+            await $.store.delete(key)
+          } else {
+            await $.store.set(key, { v: BAND_STORE_VERSION, row1: nextOverride.row1, row2: nextOverride.row2 })
+            wrote = true
+          }
+        } catch {
+          return
+        }
+        if (s.clearGen !== gen) {
+          if (wrote) {
+            try { await $.store.delete(key) } catch {}
+          }
+          return
+        }
+      }
+    // The shared Row 1 visibility tail: a now-hidden Row 1 invalidates any env
+    // read in flight (bumping envSeq so a stale answer cannot land on the band)
+    // and a shown one refreshes the environment under the same clearGen guard
+    // before repainting.
+    const bandEnvTransition = (gen: number, wasShown: boolean) => {
+      const nowShown = row1Visible(effectiveRow1(s, row1Env))
+      if (!nowShown) {
+        s.envSeq += 1
+        s.envLoaded = false
+      }
+      try { $.ui.invalidate('ui.render') } catch {}
+      return nowShown && (!wasShown || !s.envLoaded)
+        ? (async () => {
+            await refreshEnv($, s, '')
+            if (s.clearGen !== gen || !row1Visible(effectiveRow1(s, row1Env))) return
+            try { $.ui.invalidate('ui.render') } catch {}
+          })()
+        : Promise.resolve()
+    }
     return renderCachePane(Box, Text, Button, Select, Svg, e.props.placement, s, {
+      row1Pref: row1Env,
       row2Pref,
+      selectRow1: async pref => {
+        const gen = s.clearGen
+        const seq = ++s.layoutSeq
+        const capturedSid = s.sid
+        const wasShown = row1Visible(effectiveRow1(s, row1Env))
+        // The select speaks the Row 1 vocabulary only and always writes an
+        // explicit override (the pane never produces row1: null); Row 2's slot
+        // rides along from the standing override, never clobbered.
+        const nextOverride: BandOverride = {
+          row1: pref,
+          row2: s.bandOverride?.row2 ?? 'auto',
+        }
+        s.bandOverride = nextOverride
+        const envPromise = bandEnvTransition(gen, wasShown)
+        const persist = persistBand(gen, seq, capturedSid, nextOverride)
+        const persisted = layoutQueue.tail.then(persist, persist)
+        layoutQueue.tail = persisted
+        await Promise.all([persisted, envPromise])
+      },
       selectRow2: async pref => {
         const gen = s.clearGen
         const seq = ++s.layoutSeq
         const capturedSid = s.sid
         const wasShown = row1Visible(effectiveRow1(s, row1Env))
-        // The select speaks the Row 2 vocabulary only; Row 1's slot rides along
-        // in the payload so a later two-control pane can extend this callback
-        // without changing the store shape.
+        // The select speaks the Row 2 vocabulary only ('auto' clears the
+        // override); Row 1's slot rides along from the standing override, never
+        // clobbered.
         const nextOverride: BandOverride = {
           row1: s.bandOverride?.row1 ?? null,
           row2: pref === 'windows' || pref === 'macos' ? pref : 'auto',
         }
         s.bandOverride = nextOverride.row1 === null && nextOverride.row2 === 'auto' ? null : nextOverride
-        const nowShown = row1Visible(effectiveRow1(s, row1Env))
-        if (!nowShown) {
-          s.envSeq += 1
-          s.envLoaded = false
-        }
-        try { $.ui.invalidate('ui.render') } catch {}
-        // The override, repaint, and env refresh run immediately without waiting on
-        // store persistence; store writes run one at a time in selection order, require
-        // a confirmed nonempty SID, and only clean up keys this callback actually wrote.
-        const envPromise = nowShown && (!wasShown || !s.envLoaded)
-          ? (async () => {
-              await refreshEnv($, s, '')
-              if (s.clearGen !== gen || !row1Visible(effectiveRow1(s, row1Env))) return
-              try { $.ui.invalidate('ui.render') } catch {}
-            })()
-          : Promise.resolve()
-        const persist = async (): Promise<void> => {
-          let targetSid = capturedSid || s.sid
-          if (!targetSid) {
-            try { targetSid = await $.session.id() } catch {}
-            if (s.clearGen !== gen) return
-          }
-          if (!targetSid) return
-          const key = bandKey(targetSid)
-          if (s.clearGen !== gen || s.layoutSeq !== seq) return
-          let wrote = false
-          try {
-            if (nextOverride.row1 === null && nextOverride.row2 === 'auto') {
-              await $.store.delete(key)
-            } else {
-              await $.store.set(key, { v: BAND_STORE_VERSION, row1: nextOverride.row1, row2: nextOverride.row2 })
-              wrote = true
-            }
-          } catch {
-            return
-          }
-          if (s.clearGen !== gen) {
-            if (wrote) {
-              try { await $.store.delete(key) } catch {}
-            }
-            return
-          }
-        }
+        const envPromise = bandEnvTransition(gen, wasShown)
+        const persist = persistBand(gen, seq, capturedSid, nextOverride)
         const persisted = layoutQueue.tail.then(persist, persist)
         layoutQueue.tail = persisted
         await Promise.all([persisted, envPromise])
