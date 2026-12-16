@@ -1301,8 +1301,6 @@ const ENV_CHROME = 4
 const ENV_SEPARATOR = '  ·  '
 const ENV_LEAD = 4
 const ENV_MIN_NAME = 4
-// The gap between env-left, the action buttons and the diff counts, in cells.
-const ENV_ROW_GAP = 10
 const BRANCH_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#c6c1ba" stroke-width="1.4"><path d="M4 11V5m0 5c0-3 7 0 7-5"/><circle cx="4" cy="3.5" r="1.5"/><circle cx="4" cy="12.5" r="1.5"/><circle cx="11" cy="3.5" r="1.5"/></svg>'
 
 function cacheButton(
@@ -1317,12 +1315,7 @@ function cacheButton(
   })
 }
 
-/**
- * Row 1 (Environment & actions): folder + branch on the left; bold `[ X/T | Y/T ]`
- * (live/turn subagents and shells/monitors/previews) and `Cache` left-aligned after
- * branch; optional right-aligned diff counts. Null when hidden (`row1Environment`
- * `'hide'`, the default) or when the host reports no project root.
- */
+/** Live and turn totals behind the bold `[ X/T | Y/T ]` counter on Row 2. */
 function bgCounts(s: State): { liveX: number; turnX: number; liveY: number; turnY: number } {
   const inFlightAgents = s.inFlightTasks.filter(t => t.kind === 'Agent').length
   const inFlightShells = s.inFlightTasks.filter(t => t.kind === 'Bash' || t.kind === 'Monitor').length
@@ -1331,6 +1324,39 @@ function bgCounts(s: State): { liveX: number; turnX: number; liveY: number; turn
   const liveY = s.bgTasks.length + inFlightShells
   const turnY = Math.max(s.turnShellIds.length + s.turnPreviewIds.length, liveY)
   return { liveX, turnX, liveY, turnY }
+}
+
+/** The bg counter Button, drawn at the end of Row 2 whatever Row 1 shows. */
+function bgCountsButton(
+  Text: ElementConstructor<TextProps>,
+  Button: ElementConstructor<ButtonProps>,
+  openPane: (id: string, press: UiPressArgument) => Promise<void>,
+  s: State,
+): RenderElement {
+  const counts = bgCounts(s)
+  return Button({
+    key: 'env-bg',
+    variant: 'secondary',
+    onPress: press => openPane('tw-background', press),
+    children: [
+      ' ',
+      Text({ weight: 'bold', children: String(counts.liveX) }),
+      Text({ dimColor: true, weight: 'regular', children: `/${counts.turnX} | ` }),
+      Text({ weight: 'bold', children: String(counts.liveY) }),
+      Text({ dimColor: true, weight: 'regular', children: `/${counts.turnY} ` }),
+    ],
+  })
+}
+
+/**
+ * The Row 2 action cluster's estimated width in cells: the counter's display
+ * text plus Button chrome, the one-cell gap between the two Buttons, and Cache
+ * with its chrome. Row 1 no longer reserves anything for it.
+ */
+function actionClusterEst(s: State): number {
+  const counts = bgCounts(s)
+  const bgDisplay = ` ${counts.liveX}/${counts.turnX} | ${counts.liveY}/${counts.turnY} `
+  return bgDisplay.length + ENV_CHROME + 1 + ('Cache'.length + ENV_CHROME)
 }
 
 function pushUnique(list: string[], id: string) {
@@ -1370,6 +1396,13 @@ function parsePreviewStart(result: unknown): { id: string; reused: boolean } | n
   return { id: idMatch[1], reused: reusedMatch?.[1] === 'true' }
 }
 
+/**
+ * Row 1 (Environment): folder + branch, each with its copy action, and nothing
+ * else — the bold `[ X/T | Y/T ]` counter (live/turn subagents and shells,
+ * monitors, previews) and `Cache` live permanently at the end of Row 2, in
+ * every combination of the two layout settings. Null when hidden
+ * (`row1Environment` `'hide'`, the default) or when the host reports no project root.
+ */
 function envRow(
   Box: ElementConstructor<BoxProps>,
   Text: ElementConstructor<TextProps>,
@@ -1379,20 +1412,14 @@ function envRow(
   s: State,
   showEnv: boolean,
   copy: (text: string, press: UiPressArgument, label: string) => Promise<void>,
-  openPane: (id: string, press: UiPressArgument) => Promise<void>,
 ): RenderElement | null {
   if (!showEnv || (!s.rootPath && !s.folder)) return null
   const folder = s.folder || s.rootPath
   const branch = s.branch
   const room = columns - ENV_INSET
-  const counts = bgCounts(s)
-  const liveX = String(counts.liveX)
-  const turnX = String(counts.turnX)
-  const liveY = String(counts.liveY)
-  const turnY = String(counts.turnY)
-  const bgDisplay = ` ${liveX}/${turnX} | ${liveY}/${turnY} `
-  const rightWidth = (bgDisplay.length + ENV_CHROME) + 1 + ('Cache'.length + ENV_CHROME)
-  const leftRoom = Math.max(room - rightWidth - ENV_ROW_GAP, ENV_CHROME + ENV_LEAD + ENV_MIN_NAME)
+  // The action cluster lives at Row 2's end, so Row 1's whole width budget
+  // serves folder and branch; the truncation floors are unchanged.
+  const leftRoom = Math.max(room, ENV_CHROME + ENV_LEAD + ENV_MIN_NAME)
   const branchLead = Svg ? 2 : ENV_LEAD
   const aloneName = Math.max(leftRoom - ENV_CHROME - ENV_LEAD, ENV_MIN_NAME)
   const pairName = leftRoom - (ENV_CHROME + ENV_LEAD) - (ENV_CHROME + branchLead) - widthOf(ENV_SEPARATOR)
@@ -1453,31 +1480,12 @@ function envRow(
     }
   }
   const leftBox = Box({ key: 'env-left', flexDirection: 'row', flexWrap: 'nowrap', flexShrink: 1, minWidth: 0, children: leftChildren })
-  const actionButtons: RenderElement[] = [
-    Button({
-      key: 'env-bg',
-      variant: 'secondary',
-      onPress: press => openPane('tw-background', press),
-      children: [
-        ' ',
-        Text({ weight: 'bold', children: liveX }),
-        Text({ dimColor: true, weight: 'regular', children: `/${turnX} | ` }),
-        Text({ weight: 'bold', children: liveY }),
-        Text({ dimColor: true, weight: 'regular', children: `/${turnY} ` }),
-      ],
-    }),
-    cacheButton(Button, openPane),
-  ]
-  const actionsBox = Box({ key: 'env-actions', flexDirection: 'row', flexShrink: 0, alignItems: 'center', gap: 1, children: actionButtons })
   return Box({
     key: 'env-row',
     flexDirection: 'row',
     flexWrap: 'nowrap',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    columnGap: ENV_ROW_GAP,
     minWidth: 0,
-    children: [leftBox, actionsBox],
+    children: [leftBox],
   })
 }
 
@@ -1548,9 +1556,10 @@ function band(
     )
   }
   const weatherLeft = Box({ key: 'weather-left', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', children: parts })
-  const env = envRow(Box, Text, Button, Svg, columns, s, showEnv, copy, openPane)
-  // Right-aligned turn telemetry: calls / cache tokens / hit% · speed tok/s.
-  // When Row 1 is omitted (`row1Environment: 'hide'` or unknown root), [Cache] sits at the end of Row 2.
+  const env = envRow(Box, Text, Button, Svg, columns, s, showEnv, copy)
+  // Right-aligned turn telemetry (calls / cache tokens / hit% · speed tok/s)
+  // followed by the action cluster: the `[ X/T | Y/T ]` counter and `Cache` sit
+  // permanently at the end of Row 2, whatever Row 1 shows.
   const rightParts: RenderElement[] = []
   if (s.calls > 0) rightParts.push(dim(turnCacheText(s)))
   const speed = fmtSpeed(s.speedToksPerSec)
@@ -1558,32 +1567,28 @@ function band(
     if (rightParts.length) rightParts.push(dim(' · '))
     rightParts.push(dim(speed))
   }
-  if (!env) {
-    if (rightParts.length) rightParts.push(dim('  '))
-    rightParts.push(cacheButton(Button, openPane))
-  }
-  const weather = rightParts.length
-    ? Box({
-        key: 'weather-row',
+  if (rightParts.length) rightParts.push(dim('  '))
+  rightParts.push(bgCountsButton(Text, Button, openPane, s), dim(' '), cacheButton(Button, openPane))
+  const weather = Box({
+    key: 'weather-row',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    columnGap: 2,
+    children: [
+      weatherLeft,
+      Box({
+        key: 'weather-right',
         flexDirection: 'row',
         flexWrap: 'wrap',
-        justifyContent: 'space-between',
+        flexGrow: 1,
+        justifyContent: 'flex-end',
         alignItems: 'center',
-        columnGap: 2,
-        children: [
-          weatherLeft,
-          Box({
-            key: 'weather-right',
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            flexGrow: 1,
-            justifyContent: 'flex-end',
-            alignItems: 'center',
-            children: rightParts,
-          }),
-        ],
-      })
-    : Box({ key: 'weather-row', flexDirection: 'row', children: [weatherLeft] })
+        children: rightParts,
+      }),
+    ],
+  })
   const ratio = s.window > 0 ? Math.min(1, Math.max(0, s.ctx / s.window)) : 0
   const usedW = Math.round(ratio * 1000)
   if (Svg) {
@@ -1591,14 +1596,16 @@ function band(
     const leftEst = desktopCells(`${f.icon}  ${f.word}  ${fmtTok(s.ctx)} / ${fmtTok(s.window)} (${s.percent}%)`)
       + desktopCells(headroomText ? '  ·  ' + headroomText : '')
       + (headroomText ? 1 : 0)
+    // The action cluster rides on Row 2 permanently, so its width is always part
+    // of the right-side estimate and the flow sizer reserves a row whenever the
+    // whole Row 2 no longer fits on one line.
     const rightEst = desktopCells(s.calls > 0 ? turnCacheText(s) : '')
       + desktopCells(speed ? (s.calls > 0 ? ' · ' : '') + speed : '')
-      + desktopCells(!env ? (rightParts.length > 1 ? '  ' : '') + 'Cache' : '')
-      + (!env ? 4 : 0)
-    const gapCells = rightParts.length > 0 ? 2 : 0
+      + actionClusterEst(s)
+    const gapCells = 2
     const weatherRows = leftEst > columns
-      ? Math.min(3, Math.ceil(leftEst / Math.max(20, columns)) + (rightParts.length > 0 ? 1 : 0))
-      : rightParts.length > 0 && leftEst + gapCells + rightEst > columns
+      ? Math.min(3, Math.ceil(leftEst / Math.max(20, columns)) + 1)
+      : leftEst + gapCells + rightEst > columns
         ? 2
         : 1
     // Keep a flow sizer first, then the full-bleed tint and bottom track, and

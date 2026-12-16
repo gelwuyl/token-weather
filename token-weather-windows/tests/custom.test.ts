@@ -1187,7 +1187,7 @@ describe('the band above the prompt', () => {
     await $.turn.complete(turn())
     const band = await bandOf($)
     // Text-only reading cannot see a Button's label; the structural query can.
-    expect(band?.buttons.map(b => b.key)).toEqual(['env-folder', 'env-branch', 'env-bg', 'band-cache', 'weather-headroom'])
+    expect(band?.buttons.map(b => b.key)).toEqual(['env-folder', 'env-branch', 'weather-headroom', 'env-bg', 'band-cache'])
     expect(band?.buttons.slice(0, 2).map(b => b.label)).toEqual([expect.stringContaining('proj'), 'feat/x'])
     expect(w.roots.length).toBeGreaterThan(0)
     expect(w.detects.map(fixturePath)).toContain('/home/dev/proj')
@@ -1254,7 +1254,7 @@ describe('the band above the prompt', () => {
           children: [
             {
               type: 'Box',
-              props: { key: 'env-row', flexDirection: 'row', flexWrap: 'nowrap', justifyContent: 'space-between', columnGap: 10, minWidth: 0 },
+              props: { key: 'env-row', flexDirection: 'row', flexWrap: 'nowrap', minWidth: 0 },
               children: [
                 {
                   type: 'Box',
@@ -1284,10 +1284,6 @@ describe('the band above the prompt', () => {
                     },
                   ],
                 },
-                {
-                  type: 'Box',
-                  props: { key: 'env-actions', flexDirection: 'row', flexShrink: 0, gap: 1 },
-                },
               ],
             },
             { type: 'Box', props: { key: 'weather-row', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 2 } },
@@ -1304,7 +1300,7 @@ describe('the band above the prompt', () => {
     })
     // Weather grammar is untouched, and no row asks for a line limit.
     expect(band?.weatherLeft).toBe('☂  Showers  200k / 362k (55%)  ·  142k (39.2%) to go')
-    expect(band?.weatherRight).toBe('1 call / cache 200k / 99%')
+    expect(band?.weatherRight).toBe('1 call / cache 200k / 99%  0/0 | 0/0  ')
     expect(band?.text).not.toMatch(/proj|feat/)
     expect(JSON.stringify(band?.tree)).not.toContain('maxLines')
   })
@@ -1326,7 +1322,7 @@ describe('the band above the prompt', () => {
     await $.turn.complete(turn())
     const band = await bandOf($, { columns: 120 })
     expect(envRowOf(band)).toBeUndefined()
-    expect(band?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'band-cache'])
+    expect(band?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'env-bg', 'band-cache'])
     expect(band?.tree).toMatchObject({
       type: 'Box',
       props: { key: 'band-root', flexDirection: 'column', position: 'relative' },
@@ -1351,7 +1347,7 @@ describe('the band above the prompt', () => {
         {
           type: 'Box',
           props: { key: 'band-content', position: 'absolute', top: 0, left: 0, right: 0, flexDirection: 'column', paddingX: 0, gap: 'xs' },
-          children: [{ type: 'Box', props: { key: 'weather-row', flexDirection: 'row' } }],
+          children: [{ type: 'Box', props: { key: 'weather-row', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', columnGap: 2 } }],
         },
       ],
     })
@@ -1376,22 +1372,27 @@ describe('the band above the prompt', () => {
     expect(w.copies.map(c => c.text)).toEqual([FOLDER_PATH, LONG_BRANCH])
   })
 
-  test('at the smallest width that fits both beside actions, folder and branch each keep four cells', { options: { row1Environment: 'show' } }, async ($, on) => {
+  test('at the smallest width that fits both names on Row 1, folder and branch each keep four cells', { options: { row1Environment: 'show' } }, async ($, on) => {
     mock.clock(on, { now: START })
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    // Right actions take 25 cells (with gap: 1) + ENV_ROW_GAP 10 = 35; 27 left cells leave 8 for names (4 each).
-    const edge = await bandOf($, { columns: 62 })
+    // Row 1's whole width serves the names now: at 27 columns pairName is 8,
+    // exactly the two 4-cell floors (ENV_MIN_NAME).
+    const edge = await bandOf($, { columns: 27 })
     expect(envShown(edge)).toEqual(['📁  a-v…', '  ·  ', 'fea…'])
+    // The action cluster is not on Row 1 at any width.
+    expect(findByKey(edge?.tree, 'env-actions')).toBeUndefined()
   })
 
-  test('a branch that cannot keep four cells beside the folder is dropped whole, with its separator', { options: { row1Environment: 'show' } }, async ($, on) => {
+  test('a branch that cannot keep four cells beside the folder is dropped whole', { options: { row1Environment: 'show' } }, async ($, on) => {
     mock.clock(on, { now: START })
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const under = await bandOf($, { columns: 61 })
+    // Below 27 columns pairName falls under 2 * ENV_MIN_NAME, so the branch is
+    // dropped and the folder keeps the truncated-alone width.
+    const under = await bandOf($, { columns: 26 })
     expect(envShown(under)).toEqual(['📁  a-very-long-proje…'])
     expect(envButtons(under).map(b => b.key)).toEqual(['env-folder'])
   })
@@ -1401,10 +1402,11 @@ describe('the band above the prompt', () => {
     wideWorld(on)
     await $.session.start(bandSession)
     await $.turn.complete(turn())
-    const narrow = await bandOf($, { columns: 49 })
-    expect(envShown(narrow)).toEqual(['📁  a-ver…'])
+    // The folder takes what it needs down to the branch's floor (ENV_MIN_NAME).
+    const narrow = await bandOf($, { columns: 30 })
+    expect(envShown(narrow)).toEqual(['📁  a-very…', '  ·  ', 'fea…'])
     expect(envRowOf(narrow)).toMatchObject({ type: 'Box', props: { flexDirection: 'row', flexWrap: 'nowrap' } })
-    expect(envButtons(narrow).map(b => b.key)).toEqual(['env-folder'])
+    expect(envButtons(narrow).map(b => b.key)).toEqual(['env-folder', 'env-branch'])
   })
 
   test('the folder name keeps four cells however small the pane reports', { options: { row1Environment: 'show' } }, async ($, on) => {
@@ -1972,7 +1974,7 @@ describe('the session read total', () => {
     // Turn 2: warm read (100k read, 0 write -> cumulative 100k / 200k = 50% hit)
     await $.turn.complete(turn({ usage: usage({ input_tokens: 0, cache_read_input_tokens: 100000, cache_creation_input_tokens: 0 }) }))
     const band = await bandOf($)
-    expect(band?.weatherRight).toBe('1 call / cache 100k / 100%')
+    expect(band?.weatherRight).toBe('1 call / cache 100k / 100%  0/0 | 0/0  ')
     expect(w.status.at(-1)).toBe('unarmed · session 100k, 50% hit')
     await $.session.end({ reason: 'clear', sessionId: 'S1', resume: {} as any })
     expect(w.status.at(-1)).toBe('unarmed · no context yet')
@@ -2011,7 +2013,7 @@ describe('approved band and status split', () => {
     // The fixture's threshold stands in for the engine's: `rawMax` less 20000, so
     // 362k less 20k against a 200k context leaves 142k to go.
     expect(band?.weatherLeft).toBe('☂  Showers  200k / 362k (55%)  ·  142k (39.2%) to go')
-    expect(band?.weatherRight).toBe('1 call / cache 200k / 99%')
+    expect(band?.weatherRight).toBe('1 call / cache 200k / 99%  0/0 | 0/0  ')
     // No warming state, ping, money, sparkline, trend, or hints in band
     expect(band?.text).not.toMatch(/tw-keepwarm|ping|left|\$|\/tw-keepwarm|\/tw-cache-tax|steady|[▁▂▃▄▅▆▇█]/)
 
@@ -2238,7 +2240,8 @@ describe('approved band and status split', () => {
     const w = world(on, { rawMax: 362000 })
     await $.session.start(bandSession)
     const band = await bandOf($)
-    expect(band?.text).toBe('☀  Clear  0 / 362k (0%)')
+    // Row 1 is hidden and there is no telemetry, so Row 2 ends with the counter and Cache.
+    expect(band?.text).toBe('☀  Clear  0 / 362k (0%)  0/0 | 0/0  ')
     expect(band?.text).not.toContain('cache')
     expect(band?.text).not.toContain('usage')
     expect(band?.text).not.toMatch(/tw-keepwarm|ping|left|\$|\/tw-keepwarm|\/tw-cache-tax/)
@@ -2287,7 +2290,7 @@ describe('waterline and mid-turn step updates (T7)', () => {
     expect(w.invalidations.length).toBeGreaterThan(beforeStep)
     const mid = await bandOf($, { isWorking: true })
     expect(mid?.weatherLeft).toBe('☁  Cloudy  250.1k / 512k (49%)  ·  241.9k (47.2%) to go')
-    expect(mid?.weatherRight).toBe('1 call / cache 200k / 99%')
+    expect(mid?.weatherRight).toBe('1 call / cache 200k / 99%  0/0 | 0/0  ')
 
     // Subagent turn.step must not overwrite the main context bar.
     await callStep($, 0, 'subagent-1')
@@ -2373,7 +2376,7 @@ describe('waterline and mid-turn step updates (T7)', () => {
 })
 
 describe('Row 1 expansion and platform-aware layout (T8)', () => {
-  test('Desktop Row 1 shows branch Svg, right-flushed [ X/T | Y/T ], and Cache without vcs.diff', { options: { row1Environment: 'show' } }, async ($, on) => {
+  test("Desktop Row 1 keeps folder + branch with the branch Svg while [ X/T | Y/T ] and Cache sit at Row 2's end, without vcs.diff", { options: { row1Environment: 'show' } }, async ($, on) => {
     mock.clock(on, { now: START })
     const agent = (id: string, type: string, description: string, status: AgentInfo['status'], taskStatus: AgentInfo['taskStatus']): AgentInfo => ({
       id, type, description, status, kind: 'local_agent', taskStatus, label: description, startTime: START, cwd: '/home/dev/proj', tokenCount: 0, tokenSamples: [], hasRow: true,
@@ -2408,10 +2411,16 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     expect(wide?.svgs.map(s => s.alt)).toContain('Branch')
     expect(findByKey(wide?.tree, 'env-diff')).toBeUndefined()
     expect(findByKey(wide?.tree, 'env-diff-wrap')).toBeUndefined()
+    // Row 1 is folder + branch only: no action cluster of its own.
     expect(findByKey(wide?.tree, 'env-row')).toMatchObject({
       type: 'Box',
-      props: { key: 'env-row', justifyContent: 'space-between', columnGap: 10 },
+      props: { key: 'env-row', flexDirection: 'row', flexWrap: 'nowrap', minWidth: 0 },
     })
+    expect(findByKey(wide?.tree, 'env-actions')).toBeUndefined()
+    // The action cluster lives at the end of Row 2, after the turn telemetry.
+    const rightNode = findByKey(wide?.tree, 'weather-right')
+    expect(findByKey(rightNode, 'env-bg')).toBeDefined()
+    expect(rightNode?.children?.at(-1)).toMatchObject({ type: 'Button', props: { key: 'band-cache', label: 'Cache' } })
     const bgBtn = wide?.buttons.find(b => b.key === 'env-bg')
     expect(bgBtn?.label).toBe(' 2/2 | 0/0 ')
     expect(bgBtn?.props).toMatchObject({ variant: 'secondary' })
@@ -2435,10 +2444,11 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     expect(cacheBtn?.props).toMatchObject({ variant: 'secondary' })
     expect(cacheBtn?.props?.plain).toBeUndefined()
 
-    // Narrow width keeps folder, branch, [ x | y ], and Cache on Row 1.
+    // Narrow width: Row 1 keeps folder + branch; the counter and Cache stay at Row 2's end.
     const narrow = await bandOf($, { columns: 62 })
     expect(findByKey(narrow?.tree, 'env-diff')).toBeUndefined()
-    expect(narrow?.buttons.map(b => b.key)).toEqual(['env-folder', 'env-branch', 'env-bg', 'band-cache', 'weather-headroom'])
+    expect(findByKey(narrow?.tree, 'env-actions')).toBeUndefined()
+    expect(narrow?.buttons.map(b => b.key)).toEqual(['env-folder', 'env-branch', 'weather-headroom', 'env-bg', 'band-cache'])
   })
 
   test('terminal surface uses bright/dim contrast on [ X/T | Y/T ] and never calls vcs.diff', { options: { row1Environment: 'show' } }, async ($, on) => {
@@ -2616,7 +2626,7 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     })
   })
 
-  test('macOS omits Row 1 and places Cache at the end of Row 2 after tok/s', async ($, on) => {
+  test('macOS omits Row 1 and places the counter and Cache at the end of Row 2 after tok/s', async ($, on) => {
     mock.clock(on, { now: START })
     const w = world(on, {
       platform: 'macos',
@@ -2631,17 +2641,18 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     // Even before the first turn completes, Cache is accessible on Row 2.
     const initial = await bandOf($, { columns: 120 })
     expect(findByKey(initial?.tree, 'env-row')).toBeUndefined()
-    expect(initial?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'band-cache'])
+    expect(initial?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'env-bg', 'band-cache'])
     expect(w.diffs).toEqual([])
 
     await callStep($, 0)
     await $.turn.complete(turn())
     const afterTurn = await bandOf($, { columns: 120 })
     expect(findByKey(afterTurn?.tree, 'env-row')).toBeUndefined()
-    expect(afterTurn?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'band-cache'])
+    expect(afterTurn?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'env-bg', 'band-cache'])
     const rightNode = findByKey(afterTurn?.tree, 'weather-right')
     expect(rightNode?.props).toMatchObject({ flexWrap: 'wrap', flexGrow: 1, justifyContent: 'flex-end' })
     expect(afterTurn?.weatherRight).toContain('tok/s')
+    expect(findByKey(rightNode, 'env-bg')).toBeDefined()
     expect(rightNode?.children?.at(-1)).toMatchObject({ type: 'Button', props: { key: 'band-cache', label: 'Cache' } })
   })
 
@@ -2657,7 +2668,7 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     await $.session.start(bandSession)
     const band = await bandOf($, { columns: 120 })
     expect(findByKey(band?.tree, 'env-row')).toBeUndefined()
-    expect(band?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'band-cache'])
+    expect(band?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'env-bg', 'band-cache'])
   })
 
   test('legacy environmentRow auto maps to the hidden default, on Windows too', { options: { environmentRow: 'auto' } }, async ($, on) => {
@@ -2672,7 +2683,7 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     await $.session.start(bandSession)
     const band = await bandOf($, { columns: 120 })
     expect(findByKey(band?.tree, 'env-row')).toBeUndefined()
-    expect(band?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'band-cache'])
+    expect(band?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'env-bg', 'band-cache'])
   })
 
   test('legacy environmentRow show migrates to Row 1 shown, overriding even a macOS host', { options: { environmentRow: 'show' } }, async ($, on) => {
@@ -2687,8 +2698,8 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     await $.session.start(bandSession)
     const band = await bandOf($, { columns: 120 })
     expect(findByKey(band?.tree, 'env-row')).toBeDefined()
-    // Row 1 keeps exactly today's composition when shown: folder + branch + actions.
-    expect(band?.buttons.map(b => b.key)).toEqual(['env-folder', 'env-branch', 'env-bg', 'band-cache', 'weather-headroom'])
+    // Row 1 keeps folder + branch only; the counter and Cache sit at Row 2's end.
+    expect(band?.buttons.map(b => b.key)).toEqual(['env-folder', 'env-branch', 'weather-headroom', 'env-bg', 'band-cache'])
   })
 
   test('legacy environmentRow hide keeps Row 1 hidden', { options: { environmentRow: 'hide' } }, async ($, on) => {
@@ -2703,7 +2714,7 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     await $.session.start(bandSession)
     const band = await bandOf($, { columns: 120 })
     expect(findByKey(band?.tree, 'env-row')).toBeUndefined()
-    expect(band?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'band-cache'])
+    expect(band?.buttons.map(b => b.key)).toEqual(['weather-headroom', 'env-bg', 'band-cache'])
   })
 
   test('row1Environment show wins over a legacy hide', { options: { row1Environment: 'show', environmentRow: 'hide' } }, async ($, on) => {
@@ -2744,8 +2755,75 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     await $.session.start(bandSession)
     const band = await bandOf($, { columns: 120 })
     expect(findByKey(band?.tree, 'env-row')).toBeDefined()
-    expect(band?.buttons.map(b => b.key)).toEqual(['env-folder', 'env-branch', 'env-bg', 'band-cache', 'weather-headroom'])
+    expect(band?.buttons.map(b => b.key)).toEqual(['env-folder', 'env-branch', 'weather-headroom', 'env-bg', 'band-cache'])
   })
+})
+
+describe('the action cluster lives permanently at the end of Row 2 (T2)', () => {
+  const LONG_ROOT = '/home/dev/a-very-long-project-folder'
+  const LONG_BRANCH = 'feature/some-long-branch-name'
+  const gitCopyT2 = (root: string, branch: string): VcsDetectResult => ({
+    vcs: 'git', root, mainRoot: null, revision: 'abc1234', branch, defaultBranch: null, remote: null,
+  })
+  // Every combination of the two independent settings, each written in both key
+  // orders so neither setting can be read as depending on the other's position.
+  const combinations = [
+    { row1Environment: 'show', row2Layout: 'windows' },
+    { row2Layout: 'windows', row1Environment: 'show' },
+    { row1Environment: 'show', row2Layout: 'macos' },
+    { row2Layout: 'macos', row1Environment: 'show' },
+    { row1Environment: 'hide', row2Layout: 'windows' },
+    { row2Layout: 'windows', row1Environment: 'hide' },
+    { row1Environment: 'hide', row2Layout: 'macos' },
+    { row2Layout: 'macos', row1Environment: 'hide' },
+  ] as const
+
+  for (const options of combinations) {
+    test(`counter and Cache sit in weather-right for ${JSON.stringify(options)}`, { options: { ...options } }, async ($, on) => {
+      mock.clock(on, { now: START })
+      world(on, {
+        live: { tokens: 200000 },
+        rawMax: 512000,
+        root: LONG_ROOT,
+        vcs: gitCopyT2(LONG_ROOT, LONG_BRANCH),
+      })
+      await $.session.start(bandSession)
+      await $.turn.complete(turn())
+
+      const wide = await bandOf($, { columns: 120 })
+      const envRowNode = findByKey(wide?.tree, 'env-row')
+      const rightNode = findByKey(wide?.tree, 'weather-right')
+      // The cluster is in weather-right, after the turn telemetry, Cache last.
+      expect(findByKey(rightNode, 'env-bg')).toBeDefined()
+      expect(rightNode?.children?.at(-1)).toMatchObject({ type: 'Button', props: { key: 'band-cache', label: 'Cache' } })
+      expect(findByKey(envRowNode, 'env-bg')).toBeUndefined()
+      expect(findByKey(envRowNode, 'band-cache')).toBeUndefined()
+      expect(findByKey(envRowNode, 'env-actions')).toBeUndefined()
+      if (options.row1Environment === 'show') {
+        // Row 1 holds only folder + branch with their copy actions.
+        expect(envRowNode).toBeDefined()
+        expect(findByKey(envRowNode, 'env-folder')).toBeDefined()
+        expect(findByKey(envRowNode, 'env-branch')).toBeDefined()
+      } else {
+        expect(envRowNode).toBeUndefined()
+      }
+
+      // Narrow width: the floors hold and Row 1 stays clear of the cluster.
+      const narrow = await bandOf($, { columns: 27 })
+      expect(findByKey(narrow?.tree, 'env-actions')).toBeUndefined()
+      const narrowRight = findByKey(narrow?.tree, 'weather-right')
+      expect(findByKey(narrowRight, 'env-bg')).toBeDefined()
+      expect(narrowRight?.children?.at(-1)).toMatchObject({ type: 'Button', props: { key: 'band-cache' } })
+      if (options.row1Environment === 'show') {
+        const envLeft = findByKey(narrow?.tree, 'env-left')
+        expect(textElements(envLeft).map(shownText)).toEqual(['📁  a-v…', '  ·  ', 'fea…'])
+        expect(findByKey(envLeft, 'env-bg')).toBeUndefined()
+        expect(findByKey(envLeft, 'band-cache')).toBeUndefined()
+      } else {
+        expect(findByKey(narrow?.tree, 'env-row')).toBeUndefined()
+      }
+    })
+  }
 })
 
 async function paneOf(
@@ -3054,7 +3132,7 @@ describe('interactive panes (T9)', () => {
     })
     await $.session.start(bandSession)
     await $.turn.complete(turn({ usage: usage({ input_tokens: 100, cache_read_input_tokens: 9900, cache_creation_input_tokens: 0 }) }))
-    expect((await bandOf($))?.weatherRight).toBe('1 call / cache 9.9k / 99%')
+    expect((await bandOf($))?.weatherRight).toBe('1 call / cache 9.9k / 99%  0/0 | 0/0  ')
 
     // Zero-input step must NOT wipe live context to 0; it refreshes from $.session.usage() instead.
     live.tokens = 25000
@@ -3065,7 +3143,7 @@ describe('interactive panes (T9)', () => {
     // Usage-less turn.complete after 2 steps must NOT mix 2 calls with previous turn's cache 9.9k.
     await callStep($, 1)
     await $.turn.complete(turn({ usage: undefined }))
-    expect((await bandOf($))?.weatherRight).toBe('1 call / cache 9.9k / 99%')
+    expect((await bandOf($))?.weatherRight).toBe('1 call / cache 9.9k / 99%  0/0 | 0/0  ')
     expect(w.status.at(-1)).toContain('session 9.9k, 99% hit')
   })
 
@@ -4444,10 +4522,11 @@ describe('band override store in the Cache pane (T11 seam, row2-only in T1)', ()
     vcs: { vcs: 'git', root: '/work', mainRoot: null, revision: 'abc1234', branch: 'main', defaultBranch: null, remote: null } as VcsDetectResult,
     diff: { base: 'head', files: [{ path: 'a.ts', renamedFrom: null, added: 10, removed: 2, isBinary: false, isUntracked: false }] } as VcsDiffResult,
   }
-  // With the approved default (Row 1 hidden) the band carries only Row 2's
-  // headroom + Cache; Row 1 shows up only when row1Environment says so.
-  const DEFAULT_BAND = ['weather-headroom', 'band-cache']
-  const ROW1_SHOWN = ['env-folder', 'env-branch', 'env-bg', 'band-cache', 'weather-headroom']
+  // With the approved default (Row 1 hidden) the band carries Row 2's headroom
+  // plus the permanent action cluster (counter + Cache); Row 1 shows up only
+  // when row1Environment says so, and then holds just folder + branch.
+  const DEFAULT_BAND = ['weather-headroom', 'env-bg', 'band-cache']
+  const ROW1_SHOWN = ['env-folder', 'env-branch', 'weather-headroom', 'env-bg', 'band-cache']
   const settle = async () => { for (let i = 0; i < 40; i++) await flush() }
   const keysOf = (band: Awaited<ReturnType<typeof bandOf>>) => band?.buttons.map(b => b.key)
   const layoutProps = (pane: { tree: unknown }) => findByKey(pane.tree, 'cache-layout-select')?.props as
@@ -4758,7 +4837,7 @@ describe('band override store in the Cache pane (T11 seam, row2-only in T1)', ()
     // Row 1 stays per config (hidden by default); the select returns to Auto.
     const cleared = await bandOf($)
     expect(findByKey(cleared?.tree, 'env-row')).toBeUndefined()
-    expect(keysOf(cleared)).toEqual(['band-cache'])
+    expect(keysOf(cleared)).toEqual(['env-bg', 'band-cache'])
     expect(layoutProps(await pane.read())).toMatchObject({ value: 'auto' })
     await pane.unmount()
   })
