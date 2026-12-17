@@ -4743,11 +4743,11 @@ describe('band override store in the Cache pane (T5: two-control Band layout blo
     const trackOf = async () => String((await bandState()).svgs.find(s => String(s.alt).startsWith('Context '))?.source ?? '')
 
     // The waterline is the stretched source in every combination. The preset
-    // picks the bar geometry: the Windows thin line (9.5/10.5) vs the pinned
-    // classic (8.5/11.5, byte-identical to the Mac look). usedW 391 -> fill
-    // 391 units.
+    // picks the bar geometry: the Windows thin line (9.5->10.5, one unit at
+    // the pinned 20px box) vs the pinned classic (8.5/11.5, byte-identical to
+    // the Mac look). usedW 391 -> fill 391 units.
     const expectTrack = async (preset: 'windows' | 'macos') => {
-      const [barY, barH, tickY, tickH] = preset === 'windows' ? ['9.5', '10.5', '7.5', '12.5'] : ['8.5', '11.5', '6.5', '13.5']
+      const [barY, barH, tickY, tickH] = preset === 'windows' ? ['9.5', '1', '7.5', '5'] : ['8.5', '11.5', '6.5', '13.5']
       expect(await trackOf()).toContain('viewBox="0 0 1000 20" preserveAspectRatio="none"')
       expect(await trackOf()).toContain(`<rect x="0" y="${barY}" width="1000" height="${barH}" fill="#464747"/>`)
       expect(await trackOf()).toContain(`<rect x="0" y="${barY}" width="391" height="${barH}" fill="#78bccd"/>`)
@@ -4755,18 +4755,20 @@ describe('band override store in the Cache pane (T5: two-control Band layout blo
     }
 
     // Default: Auto on the macOS host resolves to the macOS preset — the Box
-    // split wash (one Svg beside it) and the pinned classic bar.
+    // split wash and the pinned classic bar (byte-identical to the Mac look).
     await expectTrack('macos')
     expect((await bandState()).svgs).toHaveLength(1)
     expect(findByKey((await bandState()).tree, 'waterline-tint')).toBeDefined()
+    expect(findByKey((await bandState()).tree, 'waterline-corner')).toBeUndefined()
 
-    // The Windows preset swaps the wash to the Svg tint (two Svgs) and the bar
-    // to the thin line.
+    // The Windows preset swaps the bar to the thin line and adds the corner
+    // over-reach; the wash split stays the Box paint (one Svg — the track).
     await pane.select('cache-row2-select', 'windows')
     await settle()
     await expectTrack('windows')
-    expect((await bandState()).svgs).toHaveLength(2)
-    expect(findByKey((await bandState()).tree, 'waterline-tint')).toBeUndefined()
+    expect((await bandState()).svgs).toHaveLength(1)
+    expect(findByKey((await bandState()).tree, 'waterline-tint')).toBeDefined()
+    expect(findByKey((await bandState()).tree, 'waterline-corner')).toBeDefined()
     // Geometry only: Row 1 visibility is still row1Environment's business.
     expect(findByKey((await bandState()).tree, 'env-row')).toBeUndefined()
 

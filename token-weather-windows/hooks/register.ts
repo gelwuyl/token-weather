@@ -956,10 +956,15 @@ function forecastFor(percent: number) {
 // `usedW/sweepW` sweeps cover the fill, baked in per render because the
 // source is rebuilt every paint.
 function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: boolean, usedW: number, preset: 'windows' | 'macos'): { source: string; alt: string } {
+  // The Windows preset's pair values are the bar's top/bottom edges (the bar
+  // spans 9.5->10.5 — one unit, the thin line at the pinned 20px box — and the
+  // tick spans 7.5->12.5, two units beyond it), emitted as y/height with
+  // height = bottom - top. The macOS preset keeps its pinned y/height bytes
+  // (the 0.7.x classic look on engine 2.1.295) and must never change.
   const barY = preset === 'windows' ? '9.5' : '8.5'
-  const barH = preset === 'windows' ? '10.5' : '11.5'
+  const barH = preset === 'windows' ? '1' : '11.5'
   const tickY = preset === 'windows' ? '7.5' : '6.5'
-  const tickH = preset === 'windows' ? '12.5' : '13.5'
+  const tickH = preset === 'windows' ? '5' : '13.5'
   const limitX = s.compactAt != null && s.window > 0
     ? Math.min(998, Math.max(0, Math.round(Math.min(1, Math.max(0, s.compactAt / s.window)) * 1000) - 1))
     : null
@@ -975,20 +980,16 @@ function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: bo
   const alt = s.compactAt != null && s.window > 0
     ? `Context ${s.percent}%, compact at ${Math.round((s.compactAt / s.window) * 100)}%`
     : `Context ${s.percent}%`
+  // The Windows preset pins the markup's own height: without it the engine's
+  // sandboxed frame fell back to the markup's default-width aspect (~6px) on
+  // some renders and the 1-unit bar nearly vanished. The macOS preset keeps
+  // its pinned root-tag bytes.
+  const rootOpen = preset === 'windows'
+    ? '<svg xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 0 1000 20" preserveAspectRatio="none">'
+    : '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none">'
   return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none">${style}<rect x="0" y="${barY}" width="1000" height="${barH}" fill="#464747"/>${fill}${pending}${tick}</svg>`,
+    source: `${rootOpen}${style}<rect x="0" y="${barY}" width="1000" height="${barH}" fill="#464747"/>${fill}${pending}${tick}</svg>`,
     alt,
-  }
-}
-
-// The Windows preset's wash: one full-band Svg tint at the same 1/1000ths
-// split the Box paint used (percentage = usedW/10, so the wash edge and the
-// track fill still align to the exact same pixel). No viewBox, for the same
-// reason as the track; no corner clip — the host card's mask rounds it.
-function waterlineWashSvg(f: (typeof FORECAST)[number], usedW: number): { source: string; alt: string } {
-  return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><rect x="0" y="0" width="${usedW / 10}%" height="100%" fill="${f.wash}"/></svg>`,
-    alt: '',
   }
 }
 
@@ -1652,20 +1653,38 @@ function band(
     ]
     if (usedW > 0) {
       if (row2Preset === 'windows') {
-        // The Windows preset paints the whole bleed as one Svg. The top/left
-        // insets over-reach past the band box on purpose: the tint must extend
-        // under the card's top/left border ring (the -1 insets stop short
-        // there and left a dark wedge at the corner), and the host card's own
-        // rounded mask cuts the excess at its border.
-        const wash = waterlineWashSvg(f, usedW)
+        // The Windows preset's wash: the Box-split tint/rest sits at the
+        // track's own insets (left/right/bottom -1) so the tint edge lands on
+        // the same pixel as the track fill — the earlier full-band Svg tint
+        // boxed at an intrinsic width and stopped at the band's front portion.
+        // The top over-reach (-6) rides on the tint box and a fixed 5px corner
+        // strip covers the left ring (always inside the tint region for any
+        // usedW > 0). The tint must extend under the card's top/left border
+        // ring — the -1 insets stop short there and left a dark wedge at the
+        // corner — and the host card's own rounded mask cuts the excess.
         rootChildren.push(Box({
           key: 'waterline-bleed',
           position: 'absolute',
           top: -6,
           bottom: -1,
-          left: -6,
+          left: -1,
           right: -1,
-          children: [Svg({ source: wash.source, alt: wash.alt })],
+          flexDirection: 'row',
+          alignItems: 'stretch',
+          children: [
+            Box({ key: 'waterline-tint', flexGrow: usedW, backgroundColor: f.wash, children: [] }),
+            ...(usedW < 1000 ? [Box({ key: 'waterline-rest', flexGrow: 1000 - usedW, children: [] })] : []),
+          ],
+        }))
+        rootChildren.push(Box({
+          key: 'waterline-corner',
+          position: 'absolute',
+          top: -6,
+          bottom: -1,
+          left: -6,
+          width: 5,
+          backgroundColor: f.wash,
+          children: [],
         }))
       } else {
         // The macOS preset keeps the Box split paint: exact 1/1000ths
