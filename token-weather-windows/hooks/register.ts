@@ -957,21 +957,22 @@ function forecastFor(percent: number) {
 // source is rebuilt every paint.
 function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: boolean, usedW: number, preset: 'windows' | 'macos'): { source: string; alt: string } {
   // The Windows preset's pair values are the bar's top/bottom edges measured
-  // from the frame's BOTTOM (the bar spans 8.5->11.5 up from the bottom —
-  // three units, the 3px bar — and the tick spans 6.5->13.5, two units beyond
-  // it), emitted as y/height with height = bottom - top inside a 240px frame.
+  // from the frame's BOTTOM (the bar spans 7.5->11.5 up from the bottom —
+  // four units, the 4px bar grown downward with the top edge fixed at 11.5 —
+  // and the tick spans 5.5->13.5, two units beyond it on both sides), emitted
+  // as y/height with height = bottom - top inside a 240px frame.
   // The tall frame is the wash's reach: the wash rect and the fill share this
   // one viewBox and this one frame, so the tint edge IS the fill edge — the
   // engine gives this frame the full band width every render while any
   // second, sibling frame or flex box it tried collapse-shrinks to its ~300px
-  // default. The bar/tick keep their exact pixel distance from the bottom.
+  // default. The bar/tick sit at exact pixel distances from the bottom.
   // The macOS preset keeps its pinned y/height bytes and 20px frame (the
   // 0.7.x classic look on engine 2.1.295) and must never change.
   const frameH = preset === 'windows' ? 240 : 20
   const barY = preset === 'windows' ? '228.5' : '8.5'
-  const barH = preset === 'windows' ? '3' : '11.5'
+  const barH = preset === 'windows' ? '4' : '11.5'
   const tickY = preset === 'windows' ? '226.5' : '6.5'
-  const tickH = preset === 'windows' ? '7' : '13.5'
+  const tickH = preset === 'windows' ? '8' : '13.5'
   const limitX = s.compactAt != null && s.window > 0
     ? Math.min(998, Math.max(0, Math.round(Math.min(1, Math.max(0, s.compactAt / s.window)) * 1000) - 1))
     : null

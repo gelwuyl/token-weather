@@ -4748,11 +4748,11 @@ describe('band override store in the Cache pane (T5: two-control Band layout blo
     const trackOf = async () => String((await bandState()).svgs.find(s => String(s.alt).startsWith('Context '))?.source ?? '')
 
     // The waterline is the stretched source in every combination. The preset
-    // picks the bar geometry: the Windows 3px line (8.5->11.5, three units at
-    // the pinned 20px box) vs the pinned classic (8.5/11.5, byte-identical to
+    // picks the bar geometry: the Windows 4px line (7.5->11.5, four units
+    // grown downward) vs the pinned classic (8.5/11.5, byte-identical to
     // the Mac look). usedW 391 -> fill 391 units.
     const expectTrack = async (preset: 'windows' | 'macos') => {
-      const [barY, barH, tickY, tickH, vb] = preset === 'windows' ? ['228.5', '3', '226.5', '7', '240'] : ['8.5', '11.5', '6.5', '13.5', '20']
+      const [barY, barH, tickY, tickH, vb] = preset === 'windows' ? ['228.5', '4', '226.5', '8', '240'] : ['8.5', '11.5', '6.5', '13.5', '20']
       expect(await trackOf()).toContain(`viewBox="0 0 1000 ${vb}" preserveAspectRatio="none"`)
       expect(await trackOf()).toContain(`<rect x="0" y="${barY}" width="1000" height="${barH}" fill="#464747"/>`)
       expect(await trackOf()).toContain(`<rect x="0" y="${barY}" width="391" height="${barH}" fill="#78bccd"/>`)
@@ -4766,7 +4766,7 @@ describe('band override store in the Cache pane (T5: two-control Band layout blo
     expect(findByKey((await bandState()).tree, 'waterline-tint')).toBeDefined()
     expect(findByKey((await bandState()).tree, 'waterline-corner')).toBeUndefined()
 
-    // The Windows preset swaps the bar to the 3px line and paints the wash as
+    // The Windows preset swaps the bar to the 4px line and paints the wash as
     // a rect inside the track's own frame (the tint edge is the fill edge by
     // construction), plus the corner over-reach patch.
     await pane.select('cache-row2-select', 'windows')

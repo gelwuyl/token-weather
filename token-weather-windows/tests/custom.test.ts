@@ -2330,16 +2330,16 @@ describe('waterline and mid-turn step updates (T7)', () => {
     expect(idle?.svgs).toHaveLength(1)
     // The track is the stretched 1000-unit viewBox source in a 240px frame:
     // viewBox units for widths (the wash rect and the fill at the same usedW,
-    // so the tint edge IS the fill edge), the Windows preset's 3px bar as the
-    // 228.5->231.5 pair (8.5->11.5 measured up from the frame's bottom — the
-    // same pixels as the pinned 20px box), the tick 226.5->233.5, no
+    // so the tint edge IS the fill edge), the Windows preset's 4px bar as the
+    // 228.5->232.5 pair (7.5->11.5 measured up from the frame's bottom —
+    // grown downward with the top edge fixed), the tick 226.5->234.5, no
     // plugin-side corner clip.
     const idleTrack = trackOf(idle)
     expect(idleTrack).toContain('<svg xmlns="http://www.w3.org/2000/svg" height="240" viewBox="0 0 1000 240" preserveAspectRatio="none">')
     expect(idleTrack).toContain('<rect x="0" y="0" width="838" height="240" fill="rgba(213, 135, 186, 0.05)"/>')
-    expect(idleTrack).toContain('<rect x="0" y="228.5" width="1000" height="3" fill="#464747"/>')
-    expect(idleTrack).toContain('<rect x="0" y="228.5" width="838" height="3" fill="#d587ba"/>')
-    expect(idleTrack).toMatch(/<rect x="\d+" y="226\.5" width="2" height="7" fill="#ffffff"\/>/)
+    expect(idleTrack).toContain('<rect x="0" y="228.5" width="1000" height="4" fill="#464747"/>')
+    expect(idleTrack).toContain('<rect x="0" y="228.5" width="838" height="4" fill="#d587ba"/>')
+    expect(idleTrack).toMatch(/<rect x="\d+" y="226\.5" width="2" height="8" fill="#ffffff"\/>/)
     expect(idleTrack).not.toContain('@keyframes')
 
     const working = await bandOf($, { isWorking: true })
@@ -2349,16 +2349,16 @@ describe('waterline and mid-turn step updates (T7)', () => {
     expect(workingTrack).toContain('<linearGradient id="tw-sweep"')
     for (const svg of [idleTrack, workingTrack]) {
       expect(svg).toContain('<rect x="0" y="0" width="838" height="240" fill="rgba(213, 135, 186, 0.05)"/>')
-      expect(svg).toContain('<rect x="0" y="228.5" width="1000" height="3" fill="#464747"/>')
-      expect(svg).toContain('<rect x="0" y="228.5" width="838" height="3" fill="#d587ba"/>')
-      expect(svg).toMatch(/<rect x="\d+" y="226\.5" width="2" height="7" fill="#ffffff"\/>/)
+      expect(svg).toContain('<rect x="0" y="228.5" width="1000" height="4" fill="#464747"/>')
+      expect(svg).toContain('<rect x="0" y="228.5" width="838" height="4" fill="#d587ba"/>')
+      expect(svg).toMatch(/<rect x="\d+" y="226\.5" width="2" height="8" fill="#ffffff"\/>/)
     }
     // The sweep travels px across its own width, baked per render: from fully
     // off left (-240px) to the fill's right edge (838px).
     expect(workingTrack).toContain('@keyframes sweep{from{transform:translateX(-240px)}to{transform:translateX(838px)}}')
-    expect(workingTrack).toContain('<clipPath id="tw-fill"><rect x="0" y="228.5" width="838" height="3"/></clipPath>')
-    expect(workingTrack).toContain('<g clip-path="url(#tw-fill)"><rect class="s" x="0" y="228.5" width="240" height="3" fill="url(#tw-sweep)"/></g>')
-    expect(workingTrack).toContain('<rect class="p" x="831" y="228.5" width="7" height="3" fill="#ffffff"/>')
+    expect(workingTrack).toContain('<clipPath id="tw-fill"><rect x="0" y="228.5" width="838" height="4"/></clipPath>')
+    expect(workingTrack).toContain('<g clip-path="url(#tw-fill)"><rect class="s" x="0" y="228.5" width="240" height="4" fill="url(#tw-sweep)"/></g>')
+    expect(workingTrack).toContain('<rect class="p" x="831" y="228.5" width="7" height="4" fill="#ffffff"/>')
     expect(workingTrack).toContain('@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}')
   })
 
@@ -2488,8 +2488,8 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
       { text: '0', weight: 'bold', dimColor: undefined },
       { text: '/0 ', weight: 'regular', dimColor: true },
     ])
-    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="228.5" width="1000" height="3"')
-    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="226.5" width="2" height="7"')
+    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="228.5" width="1000" height="4"')
+    expect(wide?.svgs.find(s => String(s.alt).startsWith('Context '))?.source).toContain('y="226.5" width="2" height="8"')
     const cacheBtn = wide?.buttons.find(b => b.key === 'band-cache')
     expect(cacheBtn?.props).toMatchObject({ variant: 'secondary' })
     expect(cacheBtn?.props?.plain).toBeUndefined()
@@ -4652,10 +4652,10 @@ describe('band override store in the Cache pane (T11 seam; row2-only in T1, two-
 
     // The waterline is the stretched source in every combination — the live
     // check proved this paint crisp on Desktop 19. The preset picks the bar
-    // geometry: the Windows 3px line (8.5->11.5) vs the pinned classic
-    // (8.5/11.5, byte-identical to the Mac look). usedW 391 -> fill 391 units.
+    // geometry: the Windows 4px line (7.5->11.5, grown downward) vs the pinned
+    // classic (8.5/11.5, byte-identical to the Mac look). usedW 391 -> fill 391 units.
     const expectTrack = async (preset: 'windows' | 'macos') => {
-      const [barY, barH, tickY, tickH, vb] = preset === 'windows' ? ['228.5', '3', '226.5', '7', '240'] : ['8.5', '11.5', '6.5', '13.5', '20']
+      const [barY, barH, tickY, tickH, vb] = preset === 'windows' ? ['228.5', '4', '226.5', '8', '240'] : ['8.5', '11.5', '6.5', '13.5', '20']
       expect(await trackOf()).toContain(`viewBox="0 0 1000 ${vb}" preserveAspectRatio="none"`)
       expect(await trackOf()).toContain(`<rect x="0" y="${barY}" width="1000" height="${barH}" fill="#464747"/>`)
       expect(await trackOf()).toContain(`<rect x="0" y="${barY}" width="391" height="${barH}" fill="#78bccd"/>`)

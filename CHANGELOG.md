@@ -2,6 +2,11 @@
 
 All notable changes to `token-weather` (formerly `token-tax-weather`) are documented in this file.
 
+## [0.7.12] — 2026-12-17 (Windows-preset waterline bar 4px, grown downward)
+
+### Changed
+- **Windows preset waterline bar (`token-weather-windows` + the Windows preset of `token-weather-mac`):** the bar grows from 3px to 4px, downward only — `y="228.5"` is unchanged (the top edge is fixed, so the growth never eats into the band) and `height="3"` → `height="4"` (the bar now spans `228.5→232.5`; the bottom edge moves 1px toward the card's border). The compaction tick keeps its symmetric 2-unit wings around the new bar: `y="226.5"` fixed, `height="7"` → `height="8"` (spans `226.5→234.5`). The track wrap offset stays `-1` — thickness is a rect change, not a strip-position change. The macOS preset's emission is byte-identical and unchanged.
+
 ## [0.7.11] — 2026-12-17 (Waterline geometry fix — thin Windows bar and wash sweep restored)
 
 ### Fixed
