@@ -2,6 +2,13 @@
 
 All notable changes to `token-weather` (formerly `token-tax-weather`) are documented in this file.
 
+## [0.7.11] — 2026-12-17 (Waterline geometry fix — thin Windows bar and wash sweep restored)
+
+### Fixed
+- **Windows preset waterline thickness:** the bar now draws as the designed `9.5→10.5` top/bottom pair — the thin ~1.5px line — instead of a 10.5-unit slab (the pair was emitted as y/height where the design meant top/bottom). The tick spans `7.5→12.5`, two units beyond the bar. The macOS preset's paint is byte-identical and unchanged.
+- **Windows preset wash sweep:** the tint now advances with the waterline fill edge exactly (Box-split at the track's own insets) instead of stopping at the band's front portion — the earlier full-band Svg tint boxed at an intrinsic width instead of the band. The top/left ring over-reach is preserved (top on the tint box, left as a fixed 5px corner strip) and the host card's rounded mask still shapes the corners.
+- **Waterline render stability:** the Windows-preset track pins its markup height at 20px so the engine's sandboxed frame cannot shrink the drawing across frames (a ~6px fallback render made the thin bar flicker between looking right and looking like a slab). The mid-turn sweep/pulse animations are unchanged.
+
 ## [0.7.10] — 2026-12-17 (Band layout redesign — independent Row 1 / Row 2 settings, both plugins)
 
 ### Added
