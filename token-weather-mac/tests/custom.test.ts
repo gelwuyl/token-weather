@@ -4762,12 +4762,12 @@ describe('band override store in the Cache pane (T5: two-control Band layout blo
     expect(findByKey((await bandState()).tree, 'waterline-corner')).toBeUndefined()
 
     // The Windows preset swaps the bar to the 3px line and adds the corner
-    // over-reach; its wash is the stretched 1000-unit split (two Svgs).
+    // over-reach patch; its wash split is the same Box paint (one Svg).
     await pane.select('cache-row2-select', 'windows')
     await settle()
     await expectTrack('windows')
-    expect((await bandState()).svgs).toHaveLength(2)
-    expect(findByKey((await bandState()).tree, 'waterline-tint')).toBeUndefined()
+    expect((await bandState()).svgs).toHaveLength(1)
+    expect(findByKey((await bandState()).tree, 'waterline-tint')).toBeDefined()
     expect(findByKey((await bandState()).tree, 'waterline-corner')).toBeDefined()
     // Geometry only: Row 1 visibility is still row1Environment's business.
     expect(findByKey((await bandState()).tree, 'env-row')).toBeUndefined()

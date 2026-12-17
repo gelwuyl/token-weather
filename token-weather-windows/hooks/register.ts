@@ -993,19 +993,6 @@ function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: bo
   }
 }
 
-// The Windows preset's wash: the tint edge must land on the same pixel as the
-// track fill, so the split is drawn in the same stretched 1000-unit viewBox
-// space the track fill uses (width = usedW of 1000) inside the track's own
-// insets. No width attribute — an Svg box resolves to the slot only when the
-// markup claims no width of its own (a "100%" attribute boxed it at an
-// intrinsic default; a flex-filled Box shrank to fit across renders).
-function waterlineWashSvg(f: (typeof FORECAST)[number], usedW: number): { source: string; alt: string } {
-  return {
-    source: `<svg xmlns="http://www.w3.org/2000/svg" height="100%" viewBox="0 0 1000 20" preserveAspectRatio="none"><rect x="0" y="0" width="${usedW}" height="20" fill="${f.wash}"/></svg>`,
-    alt: '',
-  }
-}
-
 function terminalTrack(
   Box: ElementConstructor<BoxProps>,
   Text: ElementConstructor<TextProps>,
@@ -1666,35 +1653,30 @@ function band(
     ]
     if (usedW > 0) {
       if (row2Preset === 'windows') {
-        // The Windows preset's wash: the split lives in a stretched Svg at the
-        // track's own insets (left/right/bottom -1) so the tint edge lands on
-        // the same pixel as the track fill — both the full-band Svg tint with
-        // a "100%" width attribute and a flex-filled Box stopped at the band's
-        // front portion across renders (the engine boxes those at a shrink-to
-        // -fit width). The top over-reach (-6) rides the bleed box and a fixed
-        // corner strip covers the left ring (always inside the tint region for
-        // any usedW > 0). The tint must extend under the card's top/left
-        // border ring — the -1 insets stop short there and left a dark wedge
-        // at the corner — and the host card's own rounded mask cuts the excess.
-        const wash = waterlineWashSvg(f, usedW)
+        // The Windows preset's wash: the tint/rest split rides the same box
+        // width as the track fill (both at the -1 insets, so the tint edge IS
+        // the fill edge). The engine shrink-fits an absolute box whose
+        // geometry adds a sixth edge (top:-6) or a sized child, so the bleed
+        // keeps the macOS-preset shape — which spans correctly — and the
+        // corner's -6 over-reach is a fixed-width patch inside it (always in
+        // the tint region for usedW > 0). The tint must extend under the
+        // card's top/left border ring — the -1 insets stop short at the
+        // corner and left a dark wedge — and the host card's own rounded
+        // mask cuts the excess.
         rootChildren.push(Box({
           key: 'waterline-bleed',
           position: 'absolute',
-          top: -6,
+          top: -1,
           bottom: -1,
           left: -1,
           right: -1,
-          children: [Svg({ source: wash.source, alt: wash.alt })],
-        }))
-        rootChildren.push(Box({
-          key: 'waterline-corner',
-          position: 'absolute',
-          top: -6,
-          bottom: -1,
-          left: -6,
-          width: 5,
-          backgroundColor: f.wash,
-          children: [],
+          flexDirection: 'row',
+          alignItems: 'stretch',
+          children: [
+            Box({ key: 'waterline-tint', flexGrow: usedW, backgroundColor: f.wash, children: [] }),
+            ...(usedW < 1000 ? [Box({ key: 'waterline-rest', flexGrow: 1000 - usedW, children: [] })] : []),
+            Box({ key: 'waterline-corner', position: 'absolute', top: -5, bottom: 0, left: -5, width: 5, backgroundColor: f.wash, children: [] }),
+          ],
         }))
       } else {
         // The macOS preset keeps the Box split paint: exact 1/1000ths

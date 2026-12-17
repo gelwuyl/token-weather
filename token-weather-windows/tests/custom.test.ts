@@ -1231,12 +1231,8 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'waterline-bleed', position: 'absolute', top: -6, bottom: -1, left: -1, right: -1 },
-          children: [{ type: 'Svg' }],
-        },
-        {
-          type: 'Box',
-          props: { key: 'waterline-corner', position: 'absolute', top: -6, bottom: -1, left: -6, width: 5 },
+          props: { key: 'waterline-bleed', position: 'absolute', top: -1, bottom: -1, left: -1, right: -1, flexDirection: 'row', alignItems: 'stretch' },
+          children: [{ type: 'Box' }, { type: 'Box' }, { type: 'Box' }],
         },
         {
           type: 'Box',
@@ -1328,12 +1324,8 @@ describe('the band above the prompt', () => {
         },
         {
           type: 'Box',
-          props: { key: 'waterline-bleed', position: 'absolute', top: -6, bottom: -1, left: -1, right: -1 },
-          children: [{ type: 'Svg' }],
-        },
-        {
-          type: 'Box',
-          props: { key: 'waterline-corner', position: 'absolute', top: -6, bottom: -1, left: -6, width: 5 },
+          props: { key: 'waterline-bleed', position: 'absolute', top: -1, bottom: -1, left: -1, right: -1, flexDirection: 'row', alignItems: 'stretch' },
+          children: [{ type: 'Box' }, { type: 'Box' }, { type: 'Box' }],
         },
         {
           type: 'Box',
@@ -1347,7 +1339,7 @@ describe('the band above the prompt', () => {
         },
       ],
     })
-    expect(isNode(band?.tree) ? band.tree.children : null).toHaveLength(5)
+    expect(isNode(band?.tree) ? band.tree.children : null).toHaveLength(4)
     expect(band?.text).toContain('☂  Showers  200k / 362k (55%)')
   })
 
@@ -2325,27 +2317,24 @@ describe('waterline and mid-turn step updates (T7)', () => {
     await $.session.start(bandSession)
     await $.turn.complete(turn())
 
-    // Auto on a Windows host resolves to the Windows preset: a stretched
-    // 1000-unit wash tint at the track's own insets (the tint edge lands on
-    // the fill edge) beside the shared stretched-viewBox track.
+    // Auto on a Windows host resolves to the Windows preset: the Box-split
+    // wash at the track's own insets (the tint edge lands on the fill edge)
+    // beside the shared stretched-viewBox track.
     const trackOf = (band: Awaited<ReturnType<typeof bandOf>>) =>
       String(band?.svgs.find(s => String(s.alt).startsWith('Context '))?.source ?? '')
-    const washOf = (band: Awaited<ReturnType<typeof bandOf>>) =>
-      String(band?.svgs.find(s => !String(s.alt).startsWith('Context '))?.source ?? '')
 
     const idle = await bandOf($, { isWorking: false })
     const bleed = findByKey(idle?.tree, 'waterline-bleed')
-    expect(bleed?.props).toMatchObject({ position: 'absolute', top: -6, bottom: -1, left: -1, right: -1 })
-    // The wash keeps the 1/1000ths split in the fill's own viewBox space
-    // (838/1000), with the left ring strip as a fixed corner box — no corner
-    // clip anywhere (the host card's mask rounds it).
-    const wash = washOf(idle)
-    expect(wash).not.toContain('rx=')
-    expect(wash).toContain('<rect x="0" y="0" width="838" height="20" fill="rgba(213, 135, 186, 0.05)"/>')
-    expect(findByKey(idle?.tree, 'waterline-corner')?.props).toMatchObject({ position: 'absolute', top: -6, bottom: -1, left: -6, width: 5, backgroundColor: 'rgba(213, 135, 186, 0.05)' })
+    expect(bleed?.props).toMatchObject({ position: 'absolute', top: -1, bottom: -1, left: -1, right: -1, flexDirection: 'row', alignItems: 'stretch' })
+    // The wash keeps the 1/1000ths split as flex children (838/1000), with
+    // the corner's -6 over-reach as a fixed-width patch inside the bleed —
+    // no corner clip anywhere (the host card's mask rounds it).
+    expect(findByKey(idle?.tree, 'waterline-tint')?.props).toMatchObject({ flexGrow: 838, backgroundColor: 'rgba(213, 135, 186, 0.05)' })
+    expect(findByKey(idle?.tree, 'waterline-rest')?.props).toMatchObject({ flexGrow: 162 })
+    expect(findByKey(idle?.tree, 'waterline-corner')?.props).toMatchObject({ position: 'absolute', top: -5, bottom: 0, left: -5, width: 5, backgroundColor: 'rgba(213, 135, 186, 0.05)' })
     const content = findByKey(idle?.tree, 'band-content')
     expect(content?.props).toMatchObject({ position: 'absolute', top: 0, left: 0, right: 0 })
-    expect(idle?.svgs).toHaveLength(2)
+    expect(idle?.svgs).toHaveLength(1)
     // The track is the stretched 1000-unit viewBox source: viewBox units for
     // widths (the 1/1000ths split exact), the Windows preset's 3px bar as the
     // 8.5->11.5 top/bottom pair (three units at the pinned 20px box), the tick
@@ -2383,12 +2372,12 @@ describe('waterline and mid-turn step updates (T7)', () => {
     await $.turn.complete(turn())
     const band = await bandOf($, { isWorking: false })
 
-    // Flush: the wash over-reaches at top/left (under the card's border ring —
-    // the top on the tint box, the left as the fixed 5px corner strip) and the
-    // track keeps its -1 insets, reaching the card border. The wash split sits
-    // at the track's own insets so its edge lands on the fill edge exactly.
-    expect(findByKey(band?.tree, 'waterline-bleed')?.props).toMatchObject({ position: 'absolute', top: -6, bottom: -1, left: -1, right: -1 })
-    expect(findByKey(band?.tree, 'waterline-corner')?.props).toMatchObject({ position: 'absolute', top: -6, bottom: -1, left: -6, width: 5 })
+    // Flush: the wash over-reaches at the corner (under the card's border
+    // ring — a fixed patch inside the bleed) and the track keeps its -1
+    // insets, reaching the card border. The wash split sits at the track's
+    // own insets so its edge lands on the fill edge exactly.
+    expect(findByKey(band?.tree, 'waterline-bleed')?.props).toMatchObject({ position: 'absolute', top: -1, bottom: -1, left: -1, right: -1, flexDirection: 'row', alignItems: 'stretch' })
+    expect(findByKey(band?.tree, 'waterline-corner')?.props).toMatchObject({ position: 'absolute', top: -5, bottom: 0, left: -5, width: 5 })
     expect(findByKey(band?.tree, 'waterline-track-wrap')?.props).toMatchObject({ position: 'absolute', bottom: -1, left: -1, right: -1 })
     // Rounded: the host card's own mask shapes the corners — the paint carries
     // no plugin-side corner clip (the live check showed it cutting a smaller
@@ -2469,8 +2458,8 @@ describe('Row 1 expansion and platform-aware layout (T8)', () => {
     const wide = await bandOf($, { columns: 120 })
     expect(w.diffs).toEqual([])
     expect(w.runs).toEqual([])
-    // Row 1's branch icon, the stretched wash tint, and the track.
-    expect(wide?.svgs).toHaveLength(3)
+    // Row 1's branch icon and the track (the wash is Box paint).
+    expect(wide?.svgs).toHaveLength(2)
     expect(wide?.svgs.map(s => s.alt)).toContain('Branch')
     expect(findByKey(wide?.tree, 'env-diff')).toBeUndefined()
     expect(findByKey(wide?.tree, 'env-diff-wrap')).toBeUndefined()
@@ -4675,16 +4664,17 @@ describe('band override store in the Cache pane (T11 seam; row2-only in T1, two-
       expect(await trackOf()).toContain(`<rect x="960" y="${tickY}" width="2" height="${tickH}" fill="#ffffff"/>`)
     }
 
-    // The Windows preset paints the wash as the stretched 1000-unit split
-    // (two Svgs) and adds the corner over-reach and the pinned 20px root.
+    // Both presets paint the wash as the Box split (one Svg — the track).
+    // The Windows preset adds the corner over-reach patch and the pinned 20px
+    // root.
     await expectTrack('windows')
-    expect((await bandState()).svgs).toHaveLength(2)
-    expect(findByKey((await bandState()).tree, 'waterline-tint')).toBeUndefined()
+    expect((await bandState()).svgs).toHaveLength(1)
+    expect(findByKey((await bandState()).tree, 'waterline-tint')).toBeDefined()
     expect(findByKey((await bandState()).tree, 'waterline-corner')).toBeDefined()
     expect(await trackOf()).toContain('<svg xmlns="http://www.w3.org/2000/svg" height="20"')
 
-    // The macOS preset keeps the pinned Box-split wash (one Svg, no corner
-    // strip) and the pinned classic geometry (its root tag bytes unchanged).
+    // The macOS preset keeps the pinned Box-split wash (no corner patch) and
+    // the pinned classic geometry (its root tag bytes unchanged).
     await pane.select('cache-row2-select', 'macos')
     await settle()
     await expectTrack('macos')
@@ -4698,7 +4688,7 @@ describe('band override store in the Cache pane (T11 seam; row2-only in T1, two-
     await pane.select('cache-row2-select', 'windows')
     await settle()
     await expectTrack('windows')
-    expect((await bandState()).svgs).toHaveLength(2)
+    expect((await bandState()).svgs).toHaveLength(1)
     expect(findByKey((await bandState()).tree, 'waterline-corner')).toBeDefined()
     await pane.unmount()
   })
