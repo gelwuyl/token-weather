@@ -4752,8 +4752,8 @@ describe('band override store in the Cache pane (T5: two-control Band layout blo
     // the pinned 20px box) vs the pinned classic (8.5/11.5, byte-identical to
     // the Mac look). usedW 391 -> fill 391 units.
     const expectTrack = async (preset: 'windows' | 'macos') => {
-      const [barY, barH, tickY, tickH] = preset === 'windows' ? ['8.5', '3', '6.5', '7'] : ['8.5', '11.5', '6.5', '13.5']
-      expect(await trackOf()).toContain('viewBox="0 0 1000 20" preserveAspectRatio="none"')
+      const [barY, barH, tickY, tickH, vb] = preset === 'windows' ? ['228.5', '3', '226.5', '7', '240'] : ['8.5', '11.5', '6.5', '13.5', '20']
+      expect(await trackOf()).toContain(`viewBox="0 0 1000 ${vb}" preserveAspectRatio="none"`)
       expect(await trackOf()).toContain(`<rect x="0" y="${barY}" width="1000" height="${barH}" fill="#464747"/>`)
       expect(await trackOf()).toContain(`<rect x="0" y="${barY}" width="391" height="${barH}" fill="#78bccd"/>`)
       expect(await trackOf()).toContain(`<rect x="960" y="${tickY}" width="2" height="${tickH}" fill="#ffffff"/>`)
@@ -4767,17 +4767,15 @@ describe('band override store in the Cache pane (T5: two-control Band layout blo
     expect(findByKey((await bandState()).tree, 'waterline-corner')).toBeUndefined()
 
     // The Windows preset swaps the bar to the 3px line and paints the wash as
-    // a second wrap-spanning Svg (the track is the first), plus the corner
-    // over-reach patch.
+    // a rect inside the track's own frame (the tint edge is the fill edge by
+    // construction), plus the corner over-reach patch.
     await pane.select('cache-row2-select', 'windows')
     await settle()
     await expectTrack('windows')
-    expect((await bandState()).svgs).toHaveLength(2)
-    expect(findByKey((await bandState()).tree, 'waterline-wash-wrap')).toBeDefined()
+    expect((await bandState()).svgs).toHaveLength(1)
     expect(findByKey((await bandState()).tree, 'waterline-tint')).toBeUndefined()
     expect(findByKey((await bandState()).tree, 'waterline-corner')).toBeDefined()
-    const washOf = async () => String((await bandState()).svgs.find(s => s.alt === 'wash')?.source ?? '')
-    expect(await washOf()).toContain('<rect x="0" y="0" width="391" height="120" fill="rgba(120, 188, 205, 0.10)"/>')
+    expect(await trackOf()).toContain('<rect x="0" y="0" width="391" height="240" fill="rgba(120, 188, 205, 0.10)"/>')
     // Geometry only: Row 1 visibility is still row1Environment's business.
     expect(findByKey((await bandState()).tree, 'env-row')).toBeUndefined()
 

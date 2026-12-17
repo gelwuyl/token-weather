@@ -956,14 +956,21 @@ function forecastFor(percent: number) {
 // `usedW/sweepW` sweeps cover the fill, baked in per render because the
 // source is rebuilt every paint.
 function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: boolean, usedW: number, preset: 'windows' | 'macos'): { source: string; alt: string } {
-  // The Windows preset's pair values are the bar's top/bottom edges (the bar
-  // spans 8.5->11.5 — three units, the 3px bar at the pinned 20px box — and
-  // the tick spans 6.5->13.5, two units beyond it), emitted as y/height with
-  // height = bottom - top. The macOS preset keeps its pinned y/height bytes
-  // (the 0.7.x classic look on engine 2.1.295) and must never change.
-  const barY = preset === 'windows' ? '8.5' : '8.5'
+  // The Windows preset's pair values are the bar's top/bottom edges measured
+  // from the frame's BOTTOM (the bar spans 8.5->11.5 up from the bottom —
+  // three units, the 3px bar — and the tick spans 6.5->13.5, two units beyond
+  // it), emitted as y/height with height = bottom - top inside a 240px frame.
+  // The tall frame is the wash's reach: the wash rect and the fill share this
+  // one viewBox and this one frame, so the tint edge IS the fill edge — the
+  // engine gives this frame the full band width every render while any
+  // second, sibling frame or flex box it tried collapse-shrinks to its ~300px
+  // default. The bar/tick keep their exact pixel distance from the bottom.
+  // The macOS preset keeps its pinned y/height bytes and 20px frame (the
+  // 0.7.x classic look on engine 2.1.295) and must never change.
+  const frameH = preset === 'windows' ? 240 : 20
+  const barY = preset === 'windows' ? '228.5' : '8.5'
   const barH = preset === 'windows' ? '3' : '11.5'
-  const tickY = preset === 'windows' ? '6.5' : '6.5'
+  const tickY = preset === 'windows' ? '226.5' : '6.5'
   const tickH = preset === 'windows' ? '7' : '13.5'
   const limitX = s.compactAt != null && s.window > 0
     ? Math.min(998, Math.max(0, Math.round(Math.min(1, Math.max(0, s.compactAt / s.window)) * 1000) - 1))
@@ -971,6 +978,13 @@ function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: bo
   const sweepW = Math.min(240, Math.max(40, Math.round(usedW * 0.35)))
   const style = isWorking && usedW > 0
     ? `<style>@keyframes sweep{from{transform:translateX(-${sweepW}px)}to{transform:translateX(${usedW}px)}}@keyframes pulse{0%,100%{opacity:.2}50%{opacity:.9}}.s{animation:sweep 1.65s linear infinite}.p{animation:pulse 1.8s ease-in-out infinite}@media (prefers-reduced-motion:reduce){.s,.p{animation:none;display:none}}</style><defs><clipPath id="tw-fill"><rect x="0" y="${barY}" width="${usedW}" height="${barH}"/></clipPath><linearGradient id="tw-sweep" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#ffffff" stop-opacity="0"/><stop offset="50%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient></defs>`
+    : ''
+  // The wash rides the fill's own frame and viewBox (Windows preset only —
+  // the macOS preset keeps its Box-split wash): one rect at usedW of the same
+  // 1000 units the fill's clip maps, painted behind the bar. Its edge is the
+  // fill edge exactly, and it advances with it every render.
+  const wash = preset === 'windows' && usedW > 0
+    ? `<rect x="0" y="0" width="${usedW}" height="${frameH}" fill="${f.wash}"/>`
     : ''
   const fill = usedW > 0 ? `<rect x="0" y="${barY}" width="${usedW}" height="${barH}" fill="${f.mark}"/>` : ''
   const pending = isWorking && usedW > 0
@@ -982,13 +996,13 @@ function waterlineTrackSvg(s: State, f: (typeof FORECAST)[number], isWorking: bo
     : `Context ${s.percent}%`
   // The Windows preset pins the markup's own height: without it the engine's
   // sandboxed frame fell back to the markup's default-width aspect (~6px) on
-  // some renders and the 1-unit bar nearly vanished. The macOS preset keeps
-  // its pinned root-tag bytes.
+  // some renders and the bar nearly vanished. The macOS preset keeps its
+  // pinned root-tag bytes.
   const rootOpen = preset === 'windows'
-    ? '<svg xmlns="http://www.w3.org/2000/svg" height="20" viewBox="0 0 1000 20" preserveAspectRatio="none">'
+    ? `<svg xmlns="http://www.w3.org/2000/svg" height="${frameH}" viewBox="0 0 1000 ${frameH}" preserveAspectRatio="none">`
     : '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 20" preserveAspectRatio="none">'
   return {
-    source: `${rootOpen}${style}<rect x="0" y="${barY}" width="1000" height="${barH}" fill="#464747"/>${fill}${pending}${tick}</svg>`,
+    source: `${rootOpen}${style}${wash}<rect x="0" y="${barY}" width="1000" height="${barH}" fill="#464747"/>${fill}${pending}${tick}</svg>`,
     alt,
   }
 }
@@ -1653,46 +1667,26 @@ function band(
     ]
     if (usedW > 0) {
       if (row2Preset === 'windows') {
-        // The Windows preset's wash rides the same wrap geometry as the track
-        // fill — the only structure the engine span-fills reliably (bottom
-        // edge + left/right insets + one Svg child with a numeric px height;
-        // any absolute box that sets BOTH vertical edges shrink-fits to the
-        // engine's ~280px default box). The wash rect spans usedW of the same
-        // 1000-unit viewBox the fill's clip uses, over the same wrap width,
-        // so the tint edge IS the fill edge by construction. The 120px reach
-        // covers the tallest band plus the -1 insets; the host card's rounded
-        // mask cuts anything above it. The corner patch keeps the -1 insets
-        // from leaving a dark wedge under the card's top/left border ring
-        // (same pixels as the 0.7.11 first rounds: -6/-1/-6/5 in band-root
-        // units of ch/lh).
-        rootChildren.push(
-          Box({
-            key: 'waterline-wash-wrap',
-            position: 'absolute',
-            bottom: -1,
-            left: -1,
-            right: -1,
-            flexDirection: 'column',
-            children: [
-              Svg({
-                source: `<svg xmlns="http://www.w3.org/2000/svg" height="120" viewBox="0 0 1000 120" preserveAspectRatio="none"><rect x="0" y="0" width="${usedW}" height="120" fill="${f.wash}"/></svg>`,
-                alt: 'wash',
-                height: 120,
-                isInteractive: true,
-              }),
-            ],
-          }),
-          Box({
-            key: 'waterline-corner',
-            position: 'absolute',
-            top: -6,
-            bottom: -1,
-            left: -6,
-            width: 5,
-            backgroundColor: f.wash,
-            children: [],
-          }),
-        )
+        // The Windows preset's wash is painted inside the track frame itself
+        // (see waterlineTrackSvg): the frame is the only element the engine
+        // span-fills to the full band width every render — any sibling frame
+        // or flex box collapses to its ~300px default — and the wash rect and
+        // the fill share that frame's viewBox, so the tint edge IS the fill
+        // edge. What remains here is the corner over-reach patch: the -1
+        // insets stop short under the card's top/left border ring and leave a
+        // dark wedge; this fixed-width patch (ch/lh units, same pixels as the
+        // first 0.7.11 rounds) covers the ring strip and the host card's
+        // rounded mask cuts the excess.
+        rootChildren.push(Box({
+          key: 'waterline-corner',
+          position: 'absolute',
+          top: -6,
+          bottom: -1,
+          left: -6,
+          width: 5,
+          backgroundColor: f.wash,
+          children: [],
+        }))
       } else {
         // The macOS preset keeps the Box split paint: exact 1/1000ths
         // (`usedW : 1000 - usedW`) so the wash edge and track fill align to
@@ -1733,7 +1727,7 @@ function band(
         left: -1,
         right: -1,
         flexDirection: 'column',
-        children: [Svg({ source: track.source, alt: track.alt, height: 20, isInteractive: true })],
+        children: [Svg({ source: track.source, alt: track.alt, height: row2Preset === 'windows' ? 240 : 20, isInteractive: true })],
       }),
       Box({
         key: 'band-content',
