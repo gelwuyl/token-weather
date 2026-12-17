@@ -1696,31 +1696,46 @@ function band(
     ]
     if (usedW > 0) {
       if (row2Preset === 'windows') {
-        // The Windows preset's wash: the tint/rest split rides the same box
-        // width as the track fill (both at the -1 insets, so the tint edge IS
-        // the fill edge). The engine shrink-fits an absolute box whose
-        // geometry adds a sixth edge (top:-6) or a sized child, so the bleed
-        // keeps the macOS-preset shape — which spans correctly — and the
-        // corner's -6 over-reach is a fixed-width patch inside it (always in
-        // the tint region for usedW > 0). The tint must extend under the
-        // card's top/left border ring — the -1 insets stop short at the
-        // corner and left a dark wedge — and the host card's own rounded
-        // mask cuts the excess.
-        rootChildren.push(Box({
-          key: 'waterline-bleed',
-          position: 'absolute',
-          top: -1,
-          bottom: -1,
-          left: -1,
-          right: -1,
-          flexDirection: 'row',
-          alignItems: 'stretch',
-          children: [
-            Box({ key: 'waterline-tint', flexGrow: usedW, backgroundColor: f.wash, children: [] }),
-            ...(usedW < 1000 ? [Box({ key: 'waterline-rest', flexGrow: 1000 - usedW, children: [] })] : []),
-            Box({ key: 'waterline-corner', position: 'absolute', top: -5, bottom: 0, left: -5, width: 5, backgroundColor: f.wash, children: [] }),
-          ],
-        }))
+        // The Windows preset's wash rides the same wrap geometry as the track
+        // fill — the only structure the engine span-fills reliably (bottom
+        // edge + left/right insets + one Svg child with a numeric px height;
+        // any absolute box that sets BOTH vertical edges shrink-fits to the
+        // engine's ~280px default box). The wash rect spans usedW of the same
+        // 1000-unit viewBox the fill's clip uses, over the same wrap width,
+        // so the tint edge IS the fill edge by construction. The 120px reach
+        // covers the tallest band plus the -1 insets; the host card's rounded
+        // mask cuts anything above it. The corner patch keeps the -1 insets
+        // from leaving a dark wedge under the card's top/left border ring
+        // (same pixels as the 0.7.11 first rounds: -6/-1/-6/5 in band-root
+        // units of ch/lh).
+        rootChildren.push(
+          Box({
+            key: 'waterline-wash-wrap',
+            position: 'absolute',
+            bottom: -1,
+            left: -1,
+            right: -1,
+            flexDirection: 'column',
+            children: [
+              Svg({
+                source: `<svg xmlns="http://www.w3.org/2000/svg" height="120" viewBox="0 0 1000 120" preserveAspectRatio="none"><rect x="0" y="0" width="${usedW}" height="120" fill="${f.wash}"/></svg>`,
+                alt: 'wash',
+                height: 120,
+                isInteractive: true,
+              }),
+            ],
+          }),
+          Box({
+            key: 'waterline-corner',
+            position: 'absolute',
+            top: -6,
+            bottom: -1,
+            left: -6,
+            width: 5,
+            backgroundColor: f.wash,
+            children: [],
+          }),
+        )
       } else {
         // The macOS preset keeps the Box split paint: exact 1/1000ths
         // (`usedW : 1000 - usedW`) so the wash edge and track fill align to
